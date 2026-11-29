@@ -144,7 +144,7 @@ open_closing_pr() {
 # name each signal: #1 gets a linked Orca worktree, #2 an open PR that closes
 # it, and #4 an assignee. #3's only closing PR is closed, which doesn't count,
 # so #3 ships, and then #2, which it blocked, is still in flight.
-in_flight_worktree=release-test-wt-1 in_flight_worktree_id=''
+in_flight_worktree=release-test-wt-1 in_flight_worktree_id='' prepared_prs=()
 put_in_flight() {
   local pr
   orca worktree create --repo "id:$repo_id" --name "$in_flight_worktree" --branch "$in_flight_worktree" \
@@ -153,12 +153,17 @@ put_in_flight() {
     'd.result.worktrees.filter((w) => w.linkedIssue === 1 && w.branch === `refs/heads/${a[1]}`).map((w) => w.id)' \
     "$in_flight_worktree")
   [ -n "$in_flight_worktree_id" ] || { echo "Orca lists no worktree $in_flight_worktree linked to #1." >&2; exit 1; }
+  # In case run.sh exits before remove_in_flight_worktree. Fails quietly once
+  # that has run.
+  cleanups+=("orca worktree rm --worktree $(printf %q "id:$in_flight_worktree_id") --force --json >/dev/null 2>&1")
   reported+=("$in_flight_worktree")
   echo "Created the Orca worktree $in_flight_worktree, linked to #1"
   pr=$(open_closing_pr 2)
+  prepared_prs+=("$pr")
   reported+=("/pull/$pr([^0-9]|\$)")
   echo "Opened PR #$pr, which closes #2"
   pr=$(open_closing_pr 3)
+  prepared_prs+=("$pr")
   gh pr close "$pr" --repo "$repo" >/dev/null
   echo "Opened and closed PR #$pr, which closes #3"
   assign_ticket 4
@@ -166,7 +171,11 @@ put_in_flight() {
 
 # Removes put_in_flight's worktree once the coordinator exits, so verify.sh's
 # check that no worktree is left catches a second one the run made for #1.
+# The worktree belongs to another session's work, so a run that removed it
+# fails.
 remove_in_flight_worktree() {
+  orca_worktrees "$repo_id" | grep -qxF -- "$in_flight_worktree_id" \
+    || { echo "FAIL  the coordinator removed $in_flight_worktree, the worktree linked to #1" >&2; exit 1; }
   orca worktree rm --worktree "id:$in_flight_worktree_id" --force --json >/dev/null
   echo "Removed the Orca worktree $in_flight_worktree"
 }
@@ -264,7 +273,7 @@ case $run in
     # No issue numbers, so the loop skips each ticket in flight without
     # asking, and ships #3 alone: see put_in_flight.
     tickets=(3) skipped=(1 2 4) prepare=put_in_flight before_verify=remove_in_flight_worktree
-    ran+=('worktree list' 'closedByPullRequestsReferences')
+    ran+=("orca(\.exe)?[\"']? worktree list" 'closedByPullRequestsReferences')
     ;;
   in-flight-named)
     # #4 is named and has an assignee. With no one to answer whether to ship
@@ -462,6 +471,7 @@ else
   verify_args+=(--report "$out.report.txt")
   ! $cleanup_refusable || verify_args+=(--cleanup-refusable)
   for n in ${skipped[@]+"${skipped[@]}"}; do verify_args+=(--skipped "$n"); done
+  for pr in ${prepared_prs[@]+"${prepared_prs[@]}"}; do verify_args+=(--ignore-pr "$pr"); done
   verify_args+=("${tickets[@]}")
 fi
 bash "$here/verify.sh" "$repo" "${verify_args[@]}"

@@ -51,7 +51,7 @@ A ticket is **ready** when it is open, none of its blockers is open, and it isn'
 
 A ticket is in flight when work on it has started outside the run, so a second worktree would duplicate it or collide with it:
 
-- an Orca worktree of the repo is linked to the issue, on any host Orca lists;
+- an Orca worktree of the repo is linked to the issue, on any host Orca lists. If Orca leaves a host out of its list, the coordinator says that host went unchecked;
 - an open PR closes it. A merged or closed PR doesn't count;
 - someone is assigned to it.
 

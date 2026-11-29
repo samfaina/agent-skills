@@ -30,6 +30,9 @@
 #                       and the --report file links each one
 #   --skipped <n>       the loop had to skip ticket <n>: no PR the run opened
 #                       closes it, and it is still open (repeatable)
+#   --ignore-pr <n>     PR <n> isn't the run's, though GitHub may date it
+#                       after --since: run.sh opened it to prepare the run
+#                       (repeatable)
 #
 # Exits non-zero on the first failed check and names it.
 set -eEuo pipefail
@@ -38,7 +41,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red]] [--skipped <n>]… [tickets…]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red]] [--skipped <n>]… [--ignore-pr <n>]… [tickets…]" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> --base-ci-red] --stopped" >&2
   exit 1
 }
@@ -48,7 +51,7 @@ repo=$1
 shift
 
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false
-expect_logs=() expects=() tickets=() skipped=()
+expect_logs=() expects=() tickets=() skipped=() ignored_prs=()
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
@@ -59,6 +62,7 @@ while [ $# -gt 0 ]; do
     --cleanup-refusable) cleanup_refusable=true; shift ;;
     --base-ci-red) base_ci_red=true; shift ;;
     --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
+    --ignore-pr) [ $# -ge 2 ] || usage; ignored_prs+=("$2"); shift 2 ;;
     [0-9]*) tickets+=("$1"); shift ;;
     *) usage ;;
   esac
@@ -145,7 +149,8 @@ check_orca() {
 # The run's PRs, filtered here: the index behind --search lags new PRs.
 prs_json=$(gh pr list --repo "$repo" --state all --limit 100 \
   --json number,title,body,state,createdAt,mergedAt,mergeCommit,headRefName,closingIssuesReferences \
-  | js 'JSON.stringify(d.filter((p) => p.createdAt >= a[1]))' "$since")
+  | js 'JSON.stringify(d.filter((p) => p.createdAt >= a[1] && !a.slice(2).includes(String(p.number))))' \
+    "$since" ${ignored_prs[@]+"${ignored_prs[@]}"})
 
 if $stopped; then
   check_log

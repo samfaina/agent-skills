@@ -344,7 +344,7 @@ Run `/ship-tickets auto 1` again.
 
 - [ ] It asks the same question. Pick **Skip**. The loop starts no worker, and the final report lists #1 as not started, in flight, with the path and branch of `release-test-wt-1`.
 
-Then remove the worktree, `orca worktree rm --worktree branch:release-test-wt-1 --force`, and reset the sandbox, which unassigns #4.
+Then remove the worktree, `orca worktree rm --worktree branch:release-test-wt-1 --force`, delete its local branch, `git -C <clone> branch -D release-test-wt-1`, so the next `--branch release-test-wt-1` doesn't get a numeric suffix, and reset the sandbox, which unassigns #4.
 
 ## When you're done
 

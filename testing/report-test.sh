@@ -190,6 +190,10 @@ check "login_regex: the login as a word, bare, with @ or in backticks" "yes yes 
   "$(matches "$login" '#4: asignado a sam-f.') $(matches "$login" '(@sam-f)') $(matches "$login" 'assignee `sam-f`')"
 check "login_regex: not in a URL or an owner/repo" "no no" \
   "$(matches "$login" '[PR #7](https://github.com/sam-f/sandbox/pull/7)') $(matches "$login" 'Shipping sam-f/sandbox')"
+# The report's version line names the plugin id, and a worktree path can hold
+# the user's folder, so neither counts either.
+check "login_regex: not in a plugin id, a Windows path or a host name" "no no no" \
+  "$(matches "$login" 'agent-skills@sam-f 0.11.0') $(matches "$login" 'C:\Users\sam-f\orca') $(matches "$login" 'sam-f.github.io')"
 
 # Base CI: the push runs of one commit, from `gh run list --json
 # databaseId,workflowName,conclusion,status,createdAt`, newest last here so
