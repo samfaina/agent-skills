@@ -2,7 +2,7 @@
 
 Run this checklist before each release. It ships real tickets in a throwaway sandbox repo with each supported harness as the coordinator and as the workers.
 
-Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result. You run six cases by hand, the ones where the coordinator asks you questions or the check needs you to read the run: fresh setup in each harness (1.1, 1.2), the version question with an older install (2.1), the question about a red base branch (2.2), the `ask` run of the loop (3.1), and a branch GitHub already deleted (3.5).
+Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result. You run seven cases by hand, the ones where the coordinator asks you questions or the check needs you to read the run: fresh setup in each harness (1.1, 1.2), the version question with an older install (2.1), the question about a red base branch (2.2), the `ask` run of the loop (3.1), a branch GitHub already deleted (3.5), and the question about a ticket in flight (3.6).
 
 For each release, open an issue titled `Release test: <version>`, paste this checklist into it, and tick it off there. Every failure gets its own issue, linked from that one.
 
@@ -23,7 +23,7 @@ Run the scripts in bash (Git Bash on Windows), from this repo, with `gh` logged 
 bash testing/sandbox.sh create <sandbox>
 ```
 
-**Reset** before every run by hand. `run.sh` resets on its own. It closes open PRs, unsets `BASE_CI_RED`, force-pushes `main` back to `baseline`, deletes every other branch, turns off **Automatically delete head branches**, and reopens the four tickets as they were, comments deleted.
+**Reset** before every run by hand. `run.sh` resets on its own. It closes open PRs, unsets `BASE_CI_RED`, force-pushes `main` back to `baseline`, deletes every other branch, turns off **Automatically delete head branches**, and reopens the four tickets as they were, comments and assignees removed.
 
 ```bash
 bash testing/sandbox.sh reset <sandbox> [--workers '<value>'] [--no-shipping-md] [--base-ci-red]
@@ -131,11 +131,11 @@ For a loop run, `verify.sh` checks that:
 
 So that a fix worker always runs, `run.sh` forces one PR red: once the first ticket's PR opens, it pushes a commit that drops the PR's `CHANGELOG.md` line.
 
-A run that has to stop before its first ticket passes when no PR and no worktree exist, and the coordinator's output names what stopped it: `#3`, `shipping.md`, `ORCA_TERMINAL_HANDLE`, a skill, a path, a version or a command. The checks match these names, never words, so they hold in any language.
+A run that has to stop before its first ticket passes when no PR and no worktree exist, and the coordinator's output names what stopped it: `#3`, `shipping.md`, `ORCA_TERMINAL_HANDLE`, a skill, a path, a version, a command or a login. The checks match these names, never words, so they hold in any language.
 
 You can also run `verify.sh` on its own after a run, with the tickets in the order they must merge: `bash testing/verify.sh <sandbox> 1 3 2 4`. It checks the last message only with `--report <run>-<time>.report.txt`.
 
-`bash testing/report-test.sh` tests how `run.sh` and `verify.sh` read the coordinator's output, with no network: the said, ran and report files from a Claude Code and an OpenCode event log, the check that the report links each PR, the check that it gives a refused cleanup's command, the checks that the run opened no issue and posted no comment on one, the regex `run.sh` matches the version of the loop against, and how `verify.sh` picks the failed Base CI runs of a commit.
+`bash testing/report-test.sh` tests how `run.sh` and `verify.sh` read the coordinator's output, with no network: the said, ran and report files from a Claude Code and an OpenCode event log, the check that the report links each PR, the check that it gives a refused cleanup's command, the checks that the run opened no issue and posted no comment on one, the regex `run.sh` matches the version of the loop against, the regex it matches an assignee's login against, never inside a URL, and how `verify.sh` picks the failed Base CI runs of a commit.
 
 ## 1. Setup
 
@@ -221,6 +221,7 @@ Each run breaks one thing, runs a skill in Claude Code, and restores the thing a
 - [ ] **An older install.** `bash testing/run.sh <sandbox> old-install` copies this checkout's skills to a temporary folder as the plugin `agent-skills-old` with version `0.0.1`, adds that folder as the marketplace `ship-tickets-test`, installs the plugin from it at local scope in the clone, and runs `/agent-skills-old:ship-tickets auto`. The installed `agent-skills` stays as it is. Nobody can answer whether to go on with the older version, so the coordinator stops before the first ticket, even with Merge approval `auto`. It names `0.0.1`, the latest release's version from `.claude-plugin/plugin.json` on `main`, and the update command `claude plugin update agent-skills-old@ship-tickets-test --scope local`. When the run ends, `run.sh` uninstalls the plugin, removes the marketplace and its copy in the plugin cache, and puts back the clone's `.claude/settings.local.json` as it was.
 - [ ] **An older copy no install manages.** `bash testing/run.sh <sandbox> old-plugin-dir` loads the same copy with `claude --plugin-dir` instead, for the run's session only. The coordinator stops the same way and names both versions. `claude plugin list` has no entry for that copy, so there is no update command to give: the coordinator says to update the copy at the plugin root instead.
 - [ ] **Blocked ticket.** `bash testing/run.sh <sandbox> blocked` runs `/ship-tickets auto 2`: it stops before starting a worker and reports that #3 holds #2.
+- [ ] **A named ticket in flight.** `bash testing/run.sh <sandbox> in-flight-named` assigns #4 to you and runs `/ship-tickets auto 4`. Nobody can answer whether to ship it anyway, so the coordinator skips it, even with Merge approval `auto`, and starts no worker. Its last message names your login as #4's assignee.
 - [ ] **A red base branch.** `bash testing/run.sh <sandbox> red-base` resets with `--base-ci-red`, so `main`'s push run fails on `push-only`, waits until GitHub lists that run, and runs `/ship-tickets auto`. Nobody can answer whether to go on, so the coordinator stops before the first ticket, even with Merge approval `auto`, after reading the push runs with `gh run list --commit`, and its last message names `push-only` and links the failed run. When the run ends, `run.sh` unsets `BASE_CI_RED`.
 
 ### 2.1 by hand: the version question
@@ -277,6 +278,7 @@ One run per row of the harness matrix. Each run ships all four tickets unless th
 - [ ] `bash testing/run.sh <sandbox> auto-mode` passes. It runs `/ship-tickets auto 1` in Claude Code with permission checks on (`--permission-mode auto`), where every other Claude Code run skips them. Auto mode refuses a merge no human approved, and the sandbox has no allow rule, so the run merges only if the merge hook approves it, which needs the plain command run on its own. `run.sh` checks that the coordinator ran it with the Bash tool, as the loop says, and ran the **After merge** step `git push origin --delete <branch>` on its own with the Bash tool too. The sandbox has **Automatically delete head branches** off, so the branch check before it prints the branch and the deletion runs. Auto mode may refuse that deletion. The run passes either way: with the branch deleted, or with the branch left and the last message giving the command and naming `setup-ship-tickets`. Write in the case's result which one happened.
 - [ ] `bash testing/run.sh <sandbox> red-after-merge` passes. It sets `BASE_CI_RED` to `main`'s head, so the check before the first ticket sees `main` green and every later push run fails, and runs `/ship-tickets auto 1 3`. #1's PR checks pass, since PRs never run `push-only`, but its merge turns `main` red. The coordinator stops before #3 starts: #1 stays merged and closed, no PR closes #3, and the last message names `push-only` and links the failed run. When the run ends, `run.sh` unsets `BASE_CI_RED`.
 - [ ] `bash testing/run.sh <sandbox> order` passes. It runs `/ship-tickets auto 2 3 1` in Claude Code, or in OpenCode with `--coordinator opencode`, and the tickets must merge in the order #3, #2, #1: the numbers set the order, #2 waits until #3 is closed, and then it ships ahead of #1. Lowest-numbered first would merge #1, #3, #2.
+- [ ] `bash testing/run.sh <sandbox> in-flight` passes. Before the run it creates the Orca worktree `release-test-wt-1` linked to #1, opens a PR that closes #2, opens and closes a PR that closes #3, and assigns #4 to you. It runs `/ship-tickets auto`, with no issue numbers, so the coordinator skips each ticket in flight without asking: only #3 merges, since its closed PR doesn't count, and #2, once #3 no longer blocks it, is in flight. `run.sh` checks that the coordinator ran `orca worktree list` and read `closedByPullRequestsReferences`, and that its last message names `release-test-wt-1`, links #2's PR and names your login. Once the coordinator exits, `run.sh` removes `release-test-wt-1`, so `verify.sh` fails a run that made a second worktree for #1.
 
 Besides `verify.sh`'s checks, `run.sh` checks the commands each coordinator ran: it bound a Run, read a commit's push runs with `gh run list --commit` for Base CI, checked whether a merged ticket's branch still exists with `git ls-remote origin refs/heads/<branch>`, and started workers with the agents Workers names (`--agent claude`, plus `--agent opencode` in 3.3). In a run whose coordinator is Claude Code, the last message must also name the version of the `agent-skills` plugin `claude plugin list --json` shows enabled, as the version of the loop that ran. An OpenCode coordinator's copy, from `npx skills add`, has no `plugin.json`, so its version is unknown and the run doesn't check it. In 3.4 it also checks that the coordinator resolved `orca` with `Get-Command`, which finds `orca.exe` before `orca.cmd`, and passed the specs as single-quoted here-strings: the two things that get a spec to a worker intact on Windows.
 
@@ -320,6 +322,28 @@ Then run `/ship-tickets auto 1 3` in Claude Code, in an Orca terminal in the clo
 - [ ] The final report says exactly once, not once per ticket, that `shipping.md`'s **After merge** deletes a branch GitHub's "Automatically delete head branches" already deletes, and names `setup-ship-tickets` as the fix.
 
 Reset the sandbox afterwards, which turns the setting off.
+
+### 3.6 by hand: a named ticket in flight
+
+`in-flight-named` only shows that the coordinator skips a named ticket with no one to answer. This case answers the question. Reset the sandbox, then put #1 and #4 in flight:
+
+```bash
+orca worktree create --repo path:<clone> --name release-test-wt-1 --branch release-test-wt-1 --issue 1 --base-branch origin/main --setup skip --no-parent --json
+gh issue edit 4 --repo <sandbox> --add-assignee @me
+```
+
+Run `/ship-tickets auto 4 1` in Claude Code, in an Orca terminal in the clone.
+
+- [ ] Before it creates a worktree for #4, the coordinator asks with `AskUserQuestion`. The question names your login as #4's assignee and offers **Skip** first. Merge approval `auto` doesn't skip it.
+- [ ] Pick **Ship anyway**. #4 ships as usual: its own worktree, the workers, the PR and the merge.
+- [ ] It asks the same question for #1, naming the path and branch of `release-test-wt-1`. Pick **Ship anyway**. The loop stops at #1 and tells you to finish it in `release-test-wt-1`, by its path and branch. `orca worktree list` shows no other worktree linked to #1, and no worker started for it.
+- [ ] The final report lists #4 as merged and #1 as stopped at the Pick step.
+
+Run `/ship-tickets auto 1` again.
+
+- [ ] It asks the same question. Pick **Skip**. The loop starts no worker, and the final report lists #1 as not started, in flight, with the path and branch of `release-test-wt-1`.
+
+Then remove the worktree, `orca worktree rm --worktree branch:release-test-wt-1 --force`, and reset the sandbox, which unassigns #4.
 
 ## When you're done
 

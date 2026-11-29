@@ -32,9 +32,28 @@ Done when the guide is loaded, `shipping.md` is read, the ticket set is an order
 
 ### 1. Pick
 
-A ticket is **ready** when it is open and none of its blockers is open: `gh api 'repos/{owner}/{repo}/issues/<n>' --jq .issue_dependencies_summary.blocked_by` returns `0` (keep the quotes: PowerShell reads bare braces as a script block), and every issue in a `Blocked by:` line of its body is closed. Take the first ready ticket in the set's order. A ticket with any open blocker is skipped until its blockers close, and the loop takes the next ready one: with `6 2 3 1` and #6 blocked by #1, the run ships #2, #3, #1, #6.
+A ticket is **ready** when, checked in this order:
 
-Tickets left but none ready: stop and report which open blockers hold them.
+1. it is open;
+2. none of its blockers is open: `gh api 'repos/{owner}/{repo}/issues/<n>' --jq .issue_dependencies_summary.blocked_by` returns `0` (keep the quotes: PowerShell reads bare braces as a script block), and every issue in a `Blocked by:` line of its body is closed;
+3. it is not **in flight**: no work on it has started elsewhere (below).
+
+Take the first ready ticket in the set's order. A ticket with any open blocker is skipped until its blockers close, and the loop takes the next ready one: with `6 2 3 1` and #6 blocked by #1, the run ships #2, #3, #1, #6.
+
+Check whether a ticket is in flight each time it would be taken, not once before the first ticket, since work can start elsewhere during the run. It is in flight when any of these holds, and you keep the signal you found:
+
+- **An Orca worktree is linked to it.** In `orca worktree list --json`, a row whose `projectId` is `github:<owner>/<repo>` (compared without case) has `linkedIssue` equal to `<n>`. The listing covers every repo in Orca and every host its `hostScope` names, and issue numbers repeat across repos, so a row of another repo never counts. If the result says `truncated`, list again with a `--limit` above its `totalCount`. The signal is the row's `path` and `branch`.
+- **An open PR closes it.** `gh issue view <n> --json closedByPullRequestsReferences,assignees` lists the PRs that close it, merged and closed ones included, without their state. Read each one's with `gh pr view <url> --json state`. Only an `OPEN` one counts. The signal is its URL.
+- **It has an assignee.** The same `assignees` list is not empty. The signal is each assignee's `login`.
+
+What happens to an in-flight ticket depends on how the ticket set was resolved:
+
+- **No issue numbers** (every open `ready-for-agent` issue): skip it for the rest of the run, without asking, and take the next ready ticket. Say in one line which ticket you skipped and its signals.
+- **Issue numbers given:** the user may be resuming the ticket on purpose. Show them the ticket and its signals, then ask them to pick one and wait for the answer, even with Merge approval `auto`, which covers merges only; if your harness has a structured question tool, use it. **Skip** (offered first) skips it for the rest of the run, as with no issue numbers. **Ship anyway** takes it, unless an Orca worktree is linked to it: never create a second worktree for a ticket. Stop the loop at that ticket instead, and tell the user to finish it in that worktree, by its path and branch. With only an open PR or an assignee, **Ship anyway** goes on to step 2. If no one can answer, as in a non-interactive run where a question gets no reply, don't ask: skip it.
+
+Keep each skipped ticket and its signals for the final report. A skipped ticket is not checked again during the run.
+
+Tickets left but none ready, the ones skipped as in flight included: stop and report, for each one, what holds it: the open blockers holding it, or that it is in flight, with its signals.
 
 ### 2. Worktree
 
@@ -180,6 +199,7 @@ Done when the merge commit's runs have all completed and the result is kept for 
 
 Stop the loop and leave the ticket's worktree and PR exactly as they are when:
 
+- the user picks **Ship anyway** at step 1 for a ticket an Orca worktree is linked to. Create no worktree for it: the user finishes it in that one;
 - a worker settles with `--outcome failed`, or its result fails the acceptance check of its step;
 - an implement worker can't resolve the follow-ups sent back to it at step 3: it refuses the message, fails, or is gone;
 - CI is red after 2 fix workers, or no check starts within 10 minutes;
@@ -192,7 +212,7 @@ Stop the loop and leave the ticket's worktree and PR exactly as they are when:
 
 Start with the version of the loop that ran, from the version check before the first ticket: the running version whenever you read it, plus the latest release and the update command when it is older, and what couldn't be read and why. A retro then knows which loop ran. Next to it, the result of the Base CI check before the first ticket: green, no runs, skipped (`Base CI: none`), or red, with the failed jobs, the run links, and the user's **Go on** with the known failures it recorded, or the stop.
 
-Per ticket in the set: **merged** (PR link, its Base CI result, whether the user approved a merge the harness refused, the exact **After merge** command for a cleanup the harness refused, the command and its output for a cleanup that failed, and the `worktree rm` command for any removal the harness refused), **stopped** (step, evidence, what the user needs to do), or **not started** (the blockers holding it, the failed provenance check, a stop to update an older version, a stop on a red base branch, or a merge before it whose Base CI went red). For a merged or stopped ticket, also list each follow-up sent back at step 3 and how it was resolved: fixed, kept as pre-existing with the worker's reason, or unresolved because the loop stopped. Whether each kept follow-up was opened or folded comes after the report, at the **Link** step of "Follow-ups".
+Per ticket in the set: **merged** (PR link, its Base CI result, whether the user approved a merge the harness refused, the exact **After merge** command for a cleanup the harness refused, the command and its output for a cleanup that failed, and the `worktree rm` command for any removal the harness refused), **stopped** (step, evidence, what the user needs to do), or **not started** (the blockers holding it, in flight with its signals: the linked worktree's path and branch, the open PR's link, or the assignee's login, the failed provenance check, a stop to update an older version, a stop on a red base branch, or a merge before it whose Base CI went red). For a merged or stopped ticket, also list each follow-up sent back at step 3 and how it was resolved: fixed, kept as pre-existing with the worker's reason, or unresolved because the loop stopped. Whether each kept follow-up was opened or folded comes after the report, at the **Link** step of "Follow-ups".
 
 A merged ticket's Base CI result is one of:
 

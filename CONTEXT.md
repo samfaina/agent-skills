@@ -47,3 +47,7 @@ _Avoid_: merge, append, attach
 **Worker role**:
 The job a worker is started for: implement, PR or fix. A repo can run each role in a different harness.
 _Avoid_: worker type, step
+
+**In flight**:
+A ticket whose work has already started outside the run: an Orca worktree is linked to it, an open PR closes it, or it has an assignee. The loop's Pick step checks it each time it would take the ticket, and skips it, or asks first when the user named the ticket.
+_Avoid_: claimed, taken, busy

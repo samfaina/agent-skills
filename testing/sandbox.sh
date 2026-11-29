@@ -96,7 +96,7 @@ reset() {
 
   echo "Resetting tickets"
   for file in $(ls "$here"/tickets/*.md | sort -V); do
-    local n title
+    local n title login
     n=$(basename "$file" .md)
     title=$(head -n 1 "$file" | tr -d '\r' | sed 's/^# //')
     tail -n +3 "$file" | tr -d '\r' > "$work/body.md"
@@ -118,6 +118,10 @@ reset() {
       fi
     fi
 
+    # The in-flight runs assign a ticket.
+    for login in $(gh issue view "$n" --repo "$repo" --json assignees --jq '.assignees[].login'); do
+      gh issue edit "$n" --repo "$repo" --remove-assignee "$login" >/dev/null
+    done
     for label in $(gh issue view "$n" --repo "$repo" --json labels --jq '.labels[].name'); do
       if [ "$label" != ready-for-agent ]; then
         gh issue edit "$n" --repo "$repo" --remove-label "$label" >/dev/null

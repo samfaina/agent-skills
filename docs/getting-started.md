@@ -82,4 +82,4 @@ A first word of `ask` or `auto` overrides the field for one run, and issue numbe
 /ship-tickets auto 41 42 47
 ```
 
-The tickets ship in the order you list them, except that a ticket waits until its blockers close. At the end it reports each ticket as **merged** (with the PR link), **stopped** (where, why and what you need to do) or **not started** (the blockers holding it, or the failed provenance check).
+The tickets ship in the order you list them, except that a ticket waits until its blockers close. A ticket already in flight, with a linked Orca worktree, an open PR that closes it or an assignee, is skipped when you give no issue numbers, and the coordinator asks first when you name it. At the end it reports each ticket as **merged** (with the PR link), **stopped** (where, why and what you need to do) or **not started** (the blockers holding it, in flight with what it found, or the failed provenance check).
