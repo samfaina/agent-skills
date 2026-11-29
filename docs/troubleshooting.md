@@ -31,7 +31,17 @@ The default branch on the remote doesn't have the file. Run `/setup-ship-tickets
 
 ## "No ticket is ready"
 
-Every ticket left in the set has an open blocker. The report names them. Ship or close the blockers, or include them in the set.
+Every ticket left in the set has an open blocker or is in flight. The report names the blockers holding each ticket, and the signal of each one in flight. Ship or close the blockers, or include them in the set. For a ticket in flight, see the next section.
+
+## A ticket was skipped as in flight
+
+Work on the ticket had already started outside the run, and the final report lists it as not started, in flight, with what the coordinator found:
+
+- **a worktree's path and branch:** an Orca worktree is linked to the issue. Finish the ticket there, or remove the worktree with `orca worktree rm` if no one is working on it;
+- **a PR's link:** an open PR closes the issue. Merge or close that PR, or take its `Closes #<n>` out of its body;
+- **a login:** someone is assigned to the issue. Ask them, or unassign them if they aren't working on it.
+
+Then run the skill again for that ticket. When you name the ticket, the coordinator asks whether to skip it or ship it anyway. **Ship anyway** stops at a ticket with a linked worktree rather than create a second one, so finish that ticket in its worktree.
 
 ## Workers would load a different `tdd` or `code-review`
 
@@ -45,7 +55,7 @@ The implement worker couldn't load one of Matt's skills and settled as failed, n
 
 ## A worker failed
 
-A worker settled as failed, or its result didn't pass the coordinator's check (no commits, a dirty working tree, a PR without `Closes #<n>`, or a PR that is already merged or closed because an earlier branch had the same name).
+A worker settled as failed, or its result didn't pass the coordinator's check (no commits, a dirty working tree, a PR without `Closes #<n>`, or a PR that is already merged or closed because an earlier branch had the same name). The PR and fix workers never force-push, so a push the remote rejects fails the worker, as does a branch that already has an open PR, such as one you picked **Ship anyway** for. The worker's summary names the branch and quotes the error.
 
 1. Open the worktree in Orca and read the worker's terminal.
 2. Finish the ticket by hand, or fix what blocked the worker (an unclear ticket, a broken test setup) and remove the worktree with `orca worktree rm`.

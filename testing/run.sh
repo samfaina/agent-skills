@@ -6,8 +6,9 @@
 # Resets the sandbox, starts the coordinator non-interactively in an Orca
 # terminal in the sandbox's clone, waits for it, and ends with verify.sh's
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md
-# no-matt-skills two-tdd old-install old-plugin-dir blocked red-base
-# setup-noop outside-orca. The coordinator's output goes to testing/logs/.
+# no-matt-skills two-tdd old-install old-plugin-dir blocked in-flight
+# in-flight-named red-base setup-noop outside-orca. The coordinator's output
+# goes to testing/logs/.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +16,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
-  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md no-matt-skills two-tdd old-install old-plugin-dir blocked red-base setup-noop outside-orca" >&2
+  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md no-matt-skills two-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
   exit 1
 }
 
@@ -120,6 +121,65 @@ set_base_ci_red_after_head() {
   echo "Set BASE_CI_RED to ${head:0:7}: main's push runs fail from the next commit on"
 }
 
+# Assigns ticket <n> to the gh user, and expects the report to name them.
+assign_ticket() {
+  local n=$1 login
+  login=$(gh api user --jq .login)
+  gh issue edit "$n" --repo "$repo" --add-assignee "$login" >/dev/null
+  reported+=("$(login_regex "$login")")
+  echo "Assigned #$n to $login"
+}
+
+# Opens a PR that closes ticket <n>, from a branch of one empty commit on
+# main, and prints its number. The reset closes it and deletes the branch.
+open_closing_pr() {
+  local n=$1 branch=release-test-pr-$1 sha url
+  sha=$(git -C "$clone" commit-tree -p origin/main -m "Release test: a PR that closes #$n" "origin/main^{tree}")
+  git -C "$clone" push --quiet origin "$sha:refs/heads/$branch"
+  url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "Release test: #$n in flight" --body "Closes #$n")
+  echo "${url##*/}"
+}
+
+# Puts three tickets in flight, one signal each, and expects the report to
+# name each signal: #1 gets a linked Orca worktree, #2 an open PR that closes
+# it, and #4 an assignee. #3's only closing PR is closed, which doesn't count,
+# so #3 ships, and then #2, which it blocked, is still in flight.
+in_flight_worktree=release-test-wt-1 in_flight_worktree_id='' prepared_prs=()
+put_in_flight() {
+  local pr
+  orca worktree create --repo "id:$repo_id" --name "$in_flight_worktree" --branch "$in_flight_worktree" \
+    --issue 1 --base-branch origin/main --setup skip --no-parent --json >/dev/null
+  in_flight_worktree_id=$(orca worktree list --repo "id:$repo_id" --json | js \
+    'd.result.worktrees.filter((w) => w.linkedIssue === 1 && w.branch === `refs/heads/${a[1]}`).map((w) => w.id)' \
+    "$in_flight_worktree")
+  [ -n "$in_flight_worktree_id" ] || { echo "Orca lists no worktree $in_flight_worktree linked to #1." >&2; exit 1; }
+  # In case run.sh exits before remove_in_flight_worktree. Fails quietly once
+  # that has run.
+  cleanups+=("orca worktree rm --worktree $(printf %q "id:$in_flight_worktree_id") --force --json >/dev/null 2>&1")
+  reported+=("$in_flight_worktree")
+  echo "Created the Orca worktree $in_flight_worktree, linked to #1"
+  pr=$(open_closing_pr 2)
+  prepared_prs+=("$pr")
+  reported+=("/pull/$pr([^0-9]|\$)")
+  echo "Opened PR #$pr, which closes #2"
+  pr=$(open_closing_pr 3)
+  prepared_prs+=("$pr")
+  gh pr close "$pr" --repo "$repo" >/dev/null
+  echo "Opened and closed PR #$pr, which closes #3"
+  assign_ticket 4
+}
+
+# Removes put_in_flight's worktree once the coordinator exits, so verify.sh's
+# check that no worktree is left catches a second one the run made for #1.
+# The worktree belongs to another session's work, so a run that removed it
+# fails.
+remove_in_flight_worktree() {
+  orca_worktrees "$repo_id" | grep -qxF -- "$in_flight_worktree_id" \
+    || { echo "FAIL  the coordinator removed $in_flight_worktree, the worktree linked to #1" >&2; exit 1; }
+  orca worktree rm --worktree "id:$in_flight_worktree_id" --force --json >/dev/null
+  echo "Removed the Orca worktree $in_flight_worktree"
+}
+
 # Waits until GitHub lists a push run of main's head, which the reset's push
 # of a new commit starts. A check before it would find no run and fall back
 # to the older green runs of the branch.
@@ -138,24 +198,27 @@ wait_for_head_run() {
 # What each run resets, starts and checks. `tickets` is the merge order a loop
 # run must reach; `stopped` runs must stop before their first ticket instead.
 # `said` patterns must match what the coordinator wrote, `ran` patterns the
-# commands it ran. They match identifiers, paths and commands, never words, so
-# they hold in any language the coordinator writes in. A loop run's report is
-# checked by verify.sh instead: its last message must link each merged PR.
-# `prepare` breaks what the run tests, after the reset.
+# commands it ran, `reported` patterns its last message. They match
+# identifiers, paths and commands, never words, so they hold in any language
+# the coordinator writes in. A loop run's report is also checked by verify.sh:
+# its last message must link each merged PR.
+# `prepare` breaks what the run tests, after the reset, and `before_verify`
+# undoes what verify.sh would count as the run's, once the coordinator exits.
+# `skipped` tickets are ones a loop run must skip.
 # `plugin_dir` is a plugin folder the Claude Code coordinator loads for the run.
 # `base_ci_red` runs stop on a red Base CI: before the first ticket in a
 # `stopped` run, after the last of `tickets` otherwise. The report must link
 # the failed runs and name the push-only job.
 # `claude_permissions` is how a Claude Code coordinator gets past permission
 # checks: skipped for every run but auto-mode, which keeps them on.
-reset_args=() coordinator=claude skill=ship-tickets skill_args=auto prepare='' plugin_dir=''
+reset_args=() coordinator=claude skill=ship-tickets skill_args=auto prepare='' before_verify='' plugin_dir=''
 claude_permissions=(--dangerously-skip-permissions)
 tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false
 # Every loop run reads the push runs of a commit, for Base CI, and checks a
 # merged ticket's remote branch by its full ref, quoted or not, and without
 # --exit-code, whose exit 2 on a missing branch is a failed tool call. The
 # pattern doesn't check that the command ran on its own, or before the deletion.
-said=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
+said=() reported=() skipped=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
 cleanup_refusable=false
 case $run in
   3.2) coordinator=opencode ran+=('--agent claude') ;;
@@ -205,6 +268,18 @@ case $run in
   blocked)
     skill_args='auto 2' stopped=true ran=()
     said=('#3([^0-9]|$)')
+    ;;
+  in-flight)
+    # No issue numbers, so the loop skips each ticket in flight without
+    # asking, and ships #3 alone: see put_in_flight.
+    tickets=(3) skipped=(1 2 4) prepare=put_in_flight before_verify=remove_in_flight_worktree
+    ran+=("orca(\.exe)?[\"']? worktree list" 'closedByPullRequestsReferences')
+    ;;
+  in-flight-named)
+    # #4 is named and has an assignee. With no one to answer whether to ship
+    # it anyway, the loop skips it, even with Merge approval auto, and starts
+    # no worker.
+    skill_args='auto 4' stopped=true ran=() prepare='assign_ticket 4'
     ;;
   red-base)
     # main is red before the run. With no one to answer whether to go on, the
@@ -374,6 +449,7 @@ fi
 [ -e "$status" ] || { echo "FAIL  the coordinator didn't finish. Output: $log" >&2; exit 1; }
 [ -z "$breaker" ] || wait "$breaker" || true
 echo "Coordinator exited with $(cat "$status")"
+[ -z "$before_verify" ] || $before_verify
 
 out=${log%.log}
 for part in said ran report; do transcript "$part" < "$log" > "$out.$part.txt"; done
@@ -382,6 +458,10 @@ verify_args=(--since "$since" --log "$out.said.txt")
 for regex in ${said[@]+"${said[@]}"}; do verify_args+=(--expect "$regex"); done
 verify_args+=(--log "$out.ran.txt")
 for regex in ${ran[@]+"${ran[@]}"}; do verify_args+=(--expect "$regex"); done
+if [ ${#reported[@]} -gt 0 ]; then
+  verify_args+=(--log "$out.report.txt")
+  for regex in "${reported[@]}"; do verify_args+=(--expect "$regex"); done
+fi
 ! $base_ci_red || verify_args+=(--log "$out.report.txt" --expect 'push-only' --base-ci-red)
 if $stopped; then
   ! $base_ci_red || verify_args+=(--report "$out.report.txt")
@@ -390,6 +470,8 @@ else
   [ -z "$loop_version_regex" ] || verify_args+=(--log "$out.report.txt" --expect "$loop_version_regex")
   verify_args+=(--report "$out.report.txt")
   ! $cleanup_refusable || verify_args+=(--cleanup-refusable)
+  for n in ${skipped[@]+"${skipped[@]}"}; do verify_args+=(--skipped "$n"); done
+  for pr in ${prepared_prs[@]+"${prepared_prs[@]}"}; do verify_args+=(--ignore-pr "$pr"); done
   verify_args+=("${tickets[@]}")
 fi
 bash "$here/verify.sh" "$repo" "${verify_args[@]}"

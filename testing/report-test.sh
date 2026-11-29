@@ -2,7 +2,7 @@
 # Tests how run.sh and verify.sh read the coordinator's output: lib.sh's
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
-# plugin_version_regex and failed_runs.
+# plugin_version_regex, login_regex and failed_runs.
 # No network, no Orca, no coordinator.
 #
 #   report-test.sh
@@ -181,6 +181,19 @@ check "version_regex: the version, not a longer one" "yes no no" \
   "$(matches "$(version_regex 0.0.1)" 'ship-tickets 0.0.1, latest 0.9.0') $(matches "$(version_regex 0.0.1)" '10.0.1') $(matches "$(version_regex 0.0.1)" '0.0.10')"
 check "plugin_version_regex: nothing without an enabled install" '' \
   "$(echo '[{"id": "agent-skills@samfaina", "version": "0.9.0", "enabled": false}]' | plugin_version_regex)"
+
+# An in-flight ticket's report names its assignee's login. The sandbox's owner
+# is usually that login, and every PR link holds it, so only the login as a
+# word counts, never inside a URL or an owner/repo.
+login=$(login_regex sam-f)
+check "login_regex: the login as a word, bare, with @ or in backticks" "yes yes yes" \
+  "$(matches "$login" '#4: asignado a sam-f.') $(matches "$login" '(@sam-f)') $(matches "$login" 'assignee `sam-f`')"
+check "login_regex: not in a URL or an owner/repo" "no no" \
+  "$(matches "$login" '[PR #7](https://github.com/sam-f/sandbox/pull/7)') $(matches "$login" 'Shipping sam-f/sandbox')"
+# The report's version line names the plugin id, and a worktree path can hold
+# the user's folder, so neither counts either.
+check "login_regex: not in a plugin id, a Windows path or a host name" "no no no" \
+  "$(matches "$login" 'agent-skills@sam-f 0.11.0') $(matches "$login" 'C:\Users\sam-f\orca') $(matches "$login" 'sam-f.github.io')"
 
 # Base CI: the push runs of one commit, from `gh run list --json
 # databaseId,workflowName,conclusion,status,createdAt`, newest last here so

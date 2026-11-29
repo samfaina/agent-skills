@@ -68,6 +68,18 @@ version_regex() {
   printf '(^|[^0-9.])(%s)(\\.?([^0-9.]|$))\n' "$alternatives"
 }
 
+# Prints an extended regex that matches the GitHub login <login> as a word,
+# bare, after an @ or in backticks, and before a period that ends a sentence.
+# It doesn't match inside a URL or an owner/repo, such as
+# github.com/<login>/sandbox, a plugin id such as agent-skills@<login>, a
+# Windows path, or a host name: a login holds only letters, digits and
+# hyphens, and a slash, a backslash or a dot next to it means a path or a
+# name, as does an @ right after a word.
+login_regex() {
+  local edge='/\\A-Za-z0-9._'
+  printf '(^|[^%s@-]|(^|[^%s-])@)%s([^%s-]|\\.([^A-Za-z0-9_-]|$)|$)\n' "$edge" "$edge" "$1" "$edge"
+}
+
 # Prints a version_regex of each enabled agent-skills install's version, from
 # the JSON of `claude plugin list --json` on stdin. Prints nothing when none
 # is enabled.

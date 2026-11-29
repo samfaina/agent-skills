@@ -47,9 +47,17 @@ The coordinator:
 
 ## 1. Pick
 
-A ticket is **ready** when it is open and none of its blockers is: GitHub reports no open blocking issues, and every issue in a `Blocked by:` line of its body is closed. The coordinator takes the first ready ticket in the order you gave the issue numbers, or the lowest-numbered ready ticket when you gave none. A ticket with an open blocker waits until its blockers close, then takes its place in your order again: with `6 2 3 1` and #6 blocked by #1, the run ships #2, #3, #1, #6.
+A ticket is **ready** when it is open, none of its blockers is open, and it isn't already **in flight**. A blocker is open when GitHub reports an open blocking issue, or when an issue in a `Blocked by:` line of the ticket's body is open. The coordinator takes the first ready ticket in the order you gave the issue numbers, or the lowest-numbered ready ticket when you gave none. A ticket with an open blocker waits until its blockers close, then takes its place in your order again: with `6 2 3 1` and #6 blocked by #1, the run ships #2, #3, #1, #6.
 
-If tickets are left but none is ready, the loop stops and tells you which open blockers hold them.
+A ticket is in flight when work on it has started outside the run, so a second worktree would duplicate it or collide with it:
+
+- an Orca worktree of the repo is linked to the issue, on any host Orca lists. If Orca leaves a host out of its list, the coordinator says that host went unchecked;
+- an open PR closes it. A merged or closed PR doesn't count;
+- someone is assigned to it.
+
+The coordinator checks this each time it would take the ticket, since work can start during the run. When you gave no issue numbers, it skips an in-flight ticket for the rest of the run and takes the next ready one. When you named the ticket, you may be resuming it on purpose, so it asks first, even with Merge approval `auto`: **Skip** or **Ship anyway**. In a run with no one to answer, it skips it. **Ship anyway** on a ticket with a linked Orca worktree creates no second worktree: the loop stops there, and you finish the ticket in that worktree. With only an open PR or an assignee, the ticket ships as usual. See [A ticket was skipped as in flight](troubleshooting#a-ticket-was-skipped-as-in-flight).
+
+If tickets are left but none is ready, the loop stops and tells you what holds each one: the open blockers, or that it is in flight, with the worktree's path and branch, the PR's link or the assignee.
 
 ## 2. Worktree
 
