@@ -49,5 +49,5 @@ The job a worker is started for: implement, PR or fix. A repo can run each role 
 _Avoid_: worker type, step
 
 **In flight**:
-A ticket whose work has already started outside the run: an Orca worktree is linked to it, an open PR closes it, or it has an assignee. The loop's Pick step checks it each time it would take the ticket, and skips it, or asks first when the user named the ticket.
+A ticket whose work has already started outside the run: an Orca worktree is linked to it, an open PR closes it, or it has an assignee. What the coordinator found is the ticket's signal: the worktree's path and branch, the PR's link, or the assignee's login. The loop's Pick step checks it each time it would choose the ticket, and skips it, or asks first when the user named the ticket.
 _Avoid_: claimed, taken, busy

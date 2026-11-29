@@ -40,7 +40,7 @@ A ticket is **ready** when, checked in this order:
 
 Take the first ready ticket in the set's order. A ticket with any open blocker is skipped until its blockers close, and the loop takes the next ready one: with `6 2 3 1` and #6 blocked by #1, the run ships #2, #3, #1, #6.
 
-Check whether a ticket is in flight each time it would be taken, not once before the first ticket, since work can start elsewhere during the run. It is in flight when any of these holds, and you keep the signal you found:
+Check whether a ticket is in flight each time Pick would choose it, not once before the first ticket, since work can start elsewhere during the run. It is in flight when any of these holds, and you keep the signal you found:
 
 - **An Orca worktree is linked to it.** In `orca worktree list --json`, a row whose `projectId` is `github:<owner>/<repo>` (compared without case) has `linkedIssue` equal to `<n>`. The listing covers every repo in Orca and every host its `hostScope` names, and issue numbers repeat across repos, so a row of another repo never counts. If the result says `truncated`, list again with a `--limit` above its `totalCount`. The signal is the row's `path` and `branch`.
 - **An open PR closes it.** `gh issue view <n> --json closedByPullRequestsReferences,assignees` lists the PRs that close it, merged and closed ones included, without their state. Read each one's with `gh pr view <url> --json state`. Only an `OPEN` one counts. The signal is its URL.

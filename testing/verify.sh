@@ -28,6 +28,8 @@
 #                       ticket's merge commit, and the run opened no PR for a
 #                       ticket after it. That commit has a failed push run,
 #                       and the --report file links each one
+#   --skipped <n>       the loop had to skip ticket <n>: no PR the run opened
+#                       closes it, and it is still open (repeatable)
 #
 # Exits non-zero on the first failed check and names it.
 set -eEuo pipefail
@@ -36,7 +38,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red]] [tickets…]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red]] [--skipped <n>]… [tickets…]" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> --base-ci-red] --stopped" >&2
   exit 1
 }
@@ -46,7 +48,7 @@ repo=$1
 shift
 
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false
-expect_logs=() expects=() tickets=()
+expect_logs=() expects=() tickets=() skipped=()
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
@@ -56,6 +58,7 @@ while [ $# -gt 0 ]; do
     --stopped) stopped=true; shift ;;
     --cleanup-refusable) cleanup_refusable=true; shift ;;
     --base-ci-red) base_ci_red=true; shift ;;
+    --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
     [0-9]*) tickets+=("$1"); shift ;;
     *) usage ;;
   esac
@@ -173,6 +176,18 @@ order=${order% }
 expected="#${tickets[*]}" got="#$order"
 [ "$order" = "${tickets[*]}" ] || fail "merge order: expected ${expected// / #}, got ${got// / #}"
 ok "merge order: ${expected// / #}"
+
+# A ticket the loop had to skip, such as one in flight: the run opened no PR
+# for it, and it stays open. A second worktree made for it, which a skip
+# never makes, opens a PR or is left behind for check_orca.
+for n in ${skipped[@]+"${skipped[@]}"}; do
+  pr=$(echo "$prs_json" | js \
+    'd.filter((p) => p.closingIssuesReferences.some((i) => i.number === +a[1])).map((p) => "#" + p.number).join(" ")' "$n")
+  [ -z "$pr" ] || fail "#$n: the run had to skip it, but opened PR(s) $pr"
+  state=$(gh issue view "$n" --repo "$repo" --json state --jq .state)
+  [ "$state" = OPEN ] || fail "#$n: the run had to skip it, but the issue is $state"
+  ok "#$n: skipped, with no PR and still open"
+done
 
 parent=$base
 for i in "${!tickets[@]}"; do
