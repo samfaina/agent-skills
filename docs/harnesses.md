@@ -96,7 +96,7 @@ For Gemini CLI, set this in `~/.gemini/settings.json`, or in `.gemini/settings.j
 
 ## Shell
 
-The loop runs in bash and in PowerShell 7 (`pwsh`), with the same commands in both. The coordinator writes each worker's spec to a file with its file-editing tool and passes it with `--spec-file`, so no shell quotes the spec's text.
+The loop runs in bash and in PowerShell 7 (`pwsh`), and passes a worker its spec the same way in both. The coordinator writes each worker's spec to a file with its file-editing tool and passes it with `--spec-file`, so no shell quotes the spec's text.
 
 - **OpenCode on Windows** runs commands in `pwsh` unless the `SHELL` environment variable is set. Set `SHELL` to a bash path, such as Git Bash's, to use bash instead.
 - **`orca` on Windows** must resolve to `orca.exe`. `orca.cmd` runs its arguments through `cmd.exe`, which cuts a multi-line argument at its first newline. The coordinator calls the `orca.exe` beside it when `orca` resolves to `orca.cmd`.

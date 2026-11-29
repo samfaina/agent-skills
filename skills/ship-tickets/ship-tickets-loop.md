@@ -66,7 +66,7 @@ orca worktree create --name <slug> --issue <n> --base-branch origin/<base> --jso
 
 ### 3. Implement worker
 
-Pass every spec in a file, the same way in every shell. Write it with your file-editing tool (Write in Claude Code), never with a shell heredoc, here-string or redirection, to a file of its own outside the ticket's worktree: your session's scratchpad, or the OS temp directory. A file inside the worktree would leave `git status --porcelain` non-empty and fail the acceptance checks below. Name each file by ticket and role, so no spec overwrites another: `<n>-implement.md` here, then `<n>-pr.md`, and `<n>-fix-1.md`, `<n>-fix-2.md` and so on for each fix worker the ticket gets. Pass the file's absolute path, since Orca reads a relative one from the current directory:
+Pass every spec in a file, the same way in every shell. Write it with your file-editing tool (Write in Claude Code), never with a shell heredoc, here-string or redirection, to a file of its own outside the ticket's worktree: your session's scratchpad, or the OS temp directory. A file inside the worktree would leave `git status --porcelain` non-empty and fail the acceptance checks below. Name each file by ticket and role, so no spec overwrites another: `<n>-implement.md` here, then `<n>-pr.md`, and `<n>-fix-1.md`, `<n>-fix-2.md` and so on for each fix worker the ticket gets. The follow-ups sent back below go in `<n>-follow-ups.md`. Pass the file's absolute path, since Orca reads a relative one from the current directory:
 
 ```text
 orca orchestration worker-start --worktree issue:<n> --agent <implement agent> --task-title "#<n> implement" --spec-file <absolute path of <n>-implement.md> --json
