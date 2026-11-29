@@ -4,7 +4,7 @@ You are the **coordinator**: you own the ticket order, the CI wait and the merge
 
 ## Before the first ticket
 
-1. Resolve `orca` on `PATH` (`command -v orca` in POSIX shells, `(Get-Command orca).Source` in PowerShell) and load Orca's orchestration guide with `orca skills get orchestration`. On Windows it must resolve to `orca.exe`: `orca.cmd` runs arguments through `cmd.exe`, which cuts a multi-line spec at its first newline. If it resolves to `orca.cmd`, call the `orca.exe` beside it by its full path. Use this executable for every `orca` command in the run. The guide is the source of truth for every `orca orchestration` command below and for its safety floor: an empty or timed-out wait is a checkpoint, and only an accepted `worker_done` authorizes `worker-release`. Before any stop, abandon or retry, load its `references/recovery-and-cleanup.md`.
+1. Resolve `orca` on `PATH` (`command -v orca` in POSIX shells, `(Get-Command orca).Source` in PowerShell) and load Orca's orchestration guide with `orca skills get orchestration`. On Windows it must resolve to `orca.exe`: `orca.cmd` runs arguments through `cmd.exe`, which cuts a multi-line argument at its first newline. If it resolves to `orca.cmd`, call the `orca.exe` beside it by its full path. Use this executable for every `orca` command in the run. The guide is the source of truth for every `orca orchestration` command below and for its safety floor: an empty or timed-out wait is a checkpoint, and only an accepted `worker_done` authorizes `worker-release`. Before any stop, abandon or retry, load its `references/recovery-and-cleanup.md`.
 2. Read `docs/agents/shipping.md` as the remote default branch holds it, so the loop runs the same from any worktree: `git fetch origin`, then `git show origin/<default>:docs/agents/shipping.md`, where `<default>` comes from `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`. It sets the base branch, merge method, merge approval, branch naming, CI, Base CI, workers, PR format and post-merge cleanup. If the default branch lacks the file, stop and tell the user to run `setup-ship-tickets` and merge the PR it opens.
 3. Resolve the **ticket set**: the issue numbers from the arguments, in the order the user gave them, or, with none, every open issue labelled `ready-for-agent`, lowest number first.
 4. Resolve the **merge approval**, `ask` or `auto`: the override from the arguments when the user gave one, otherwise the **Merge approval** field in `shipping.md`. A file without the field means `ask`.
@@ -66,27 +66,13 @@ orca worktree create --name <slug> --issue <n> --base-branch origin/<base> --jso
 
 ### 3. Implement worker
 
-Orca takes a spec only as the literal text of `--spec`, so pass it as one argument whose backticks, quotes and `$` reach the worker unchanged. Load it into `spec` with your shell's literal multi-line form, then pass `"$spec"`. Run both lines as one command, so the variable survives to `worker-start`.
+Pass every spec in a file, the same way in every shell. Write it with your file-editing tool (Write in Claude Code), never with a shell heredoc, here-string or redirection, to a file of its own outside the ticket's worktree: your session's scratchpad, or the OS temp directory. A file inside the worktree would leave `git status --porcelain` non-empty and fail the acceptance checks below. Name each file by ticket and role, so no spec overwrites another: `<n>-implement.md` here, then `<n>-pr.md`, and `<n>-fix-1.md`, `<n>-fix-2.md` and so on for each fix worker the ticket gets. Pass the file's absolute path, since Orca reads a relative one from the current directory:
 
-In bash, a quoted heredoc. `read` exits 1 at the end of the heredoc, so keep `worker-start` on its own line rather than after `&&`:
-
-```bash
-IFS= read -r -d '' spec <<'SPEC'
-<implement spec>
-SPEC
-orca orchestration worker-start --worktree issue:<n> --agent <implement agent> --task-title "#<n> implement" --spec "$spec" --json
+```text
+orca orchestration worker-start --worktree issue:<n> --agent <implement agent> --task-title "#<n> implement" --spec-file <absolute path of <n>-implement.md> --json
 ```
 
-In PowerShell 7.3 or later, a single-quoted here-string; older versions strip the double quotes from the argument. The closing `'@` starts its own line:
-
-```powershell
-$spec = @'
-<implement spec>
-'@
-orca orchestration worker-start --worktree issue:<n> --agent <implement agent> --task-title "#<n> implement" --spec "$spec" --json
-```
-
-Pass every spec this way.
+Start every worker below this way, each from its own file. If `worker-start` fails, follow its receipt, as the guide says, and leave the file as it is.
 
 Orca titles each worker's tab `worker-<task id>`, which doesn't say which ticket or role it is. Give the tab the task title: take the worker's terminal handle from `terminal` in the `worker-start` result, then run `orca terminal rename --terminal <handle> --title "#<n> implement"`. Do the same for every worker you start below, with its own task title. The title only labels the tab, since Orca tracks the worker by its dispatch and handle. If the result has no `terminal` or the rename fails, carry on.
 
@@ -112,10 +98,10 @@ Some workers write those lines only after they settle. If the summary lacks them
 
 Keep the worker's **follow-ups** with the ticket: each line of the `follow-ups:` block in its summary, or wherever you found the `tdd:` and `code-review:` lines. You offer them after the final report (see "Follow-ups"). A summary without the block has no follow-ups: that never stops the loop or fails the acceptance check.
 
-A follow-up is work that was already wrong on `origin/<base>`. Before you release the worker, check each one against the files the branch changed, `git -C <path> diff --name-only origin/<base>..HEAD`. A follow-up that names a file in that list, or that names no file, goes back to the worker, which fixes it or shows it was already there. Send all of them in one message, its body passed as you pass a spec:
+A follow-up is work that was already wrong on `origin/<base>`. Before you release the worker, check each one against the files the branch changed, `git -C <path> diff --name-only origin/<base>..HEAD`. A follow-up that names a file in that list, or that names no file, goes back to the worker, which fixes it or shows it was already there. Send all of them in one message. Write its body to a file of its own as you write a spec, `<n>-follow-ups.md`, and pass the file's absolute path with `--body-file`:
 
 ```text
-orca orchestration send --to dispatch:<dispatch_id> --subject "Follow-ups in your diff" --body "$body"
+orca orchestration send --to dispatch:<dispatch_id> --subject "Follow-ups in your diff" --body-file <absolute path of <n>-follow-ups.md>
 ```
 
 ```text
@@ -137,7 +123,7 @@ Then `worker-release`. There is nothing to acknowledge: the `check` that returne
 
 ### 4. PR worker
 
-A fresh agent in the same worktree: `worker-start --worktree issue:<n> --agent <PR agent> --task-title "#<n> PR"` with the PR spec, passed as in step 3. On an existing worktree Orca opens a new terminal, so this agent starts with an empty context.
+A fresh agent in the same worktree: `worker-start --worktree issue:<n> --agent <PR agent> --task-title "#<n> PR"` with the PR spec, passed in its own file as in step 3. On an existing worktree Orca opens a new terminal, so this agent starts with an empty context.
 
 Accept when the `worker_done` summary names a PR, `git -C <path> status --porcelain` is empty, and `gh pr view <pr> --json state,headRefName,body` shows it `OPEN`, on the ticket's branch, with `Closes #<n>` in the body. A merged or closed PR is one an earlier branch with the same name left behind, not this ticket's. Release it with `worker-release`.
 

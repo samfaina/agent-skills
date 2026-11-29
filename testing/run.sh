@@ -230,7 +230,7 @@ case $run in
     $windows || { echo "Run 3.4 needs Windows: OpenCode runs pwsh only there." >&2; exit 1; }
     coordinator=opencode unset_shell=true skill_args='auto 3 2' tickets=(3 2)
     # pwsh finds orca.exe before orca.cmd, so a bare `orca` there runs orca.exe.
-    ran+=('--agent claude' 'Get-Command orca' "@'")
+    ran+=('--agent claude' 'Get-Command orca' '--spec-file')
     ;;
   auto-mode)
     # Auto mode refuses a merge no human approved, unless the sandbox's merge

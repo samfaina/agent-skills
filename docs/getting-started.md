@@ -14,7 +14,7 @@ nav_order: 2
 | What | Why |
 | --- | --- |
 | A [harness](harnesses) | Runs the skills, such as Claude Code or OpenCode. Your session is the coordinator. |
-| [Orca](https://github.com/stablyai/orca) | Gives each ticket its own worktree and runs the workers. Start the coordinator session from an Orca terminal. |
+| [Orca](https://github.com/stablyai/orca) 1.4.282 or later | Gives each ticket its own worktree and runs the workers. Start the coordinator session from an Orca terminal. |
 | [GitHub CLI](https://cli.github.com/) | Reads issues, opens and merges PRs, watches CI. Run `gh auth login` first. |
 | [mattpocock/skills](https://github.com/mattpocock/skills) | Workers build with its `tdd` skill and review with `code-review`. |
 
