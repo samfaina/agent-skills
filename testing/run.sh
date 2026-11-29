@@ -44,14 +44,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Breaks Claude Code's copy of Matt Pocock's skills until the run ends.
+# Breaks Claude Code's copy of Matt Pocock's skills until the run ends. The
+# same plugin can be installed at several scopes: disable each enabled install
+# that loads in the clone, at user scope or at a project or local scope whose
+# project is the clone, with its own scope.
 disable_matt_skills() {
-  local plugin
-  plugin=$(claude plugin list --json | js 'd.filter((p) => p.id.startsWith("mattpocock-skills@") && p.enabled).map((p) => p.id)')
-  [ -n "$plugin" ] || { echo "mattpocock-skills isn't installed and enabled in Claude Code." >&2; exit 1; }
-  claude plugin disable "$plugin" >/dev/null
-  cleanups+=("claude plugin enable $(printf %q "$plugin") >/dev/null && echo $(printf %q "Re-enabled $plugin")")
-  echo "Disabled $plugin"
+  local installs id scope
+  installs=$(claude plugin list --json | js 'd.filter((p) => p.id.startsWith("mattpocock-skills@") && p.enabled && (p.scope === "user" || (p.projectPath || "").replace(/\\/g, "/").toLowerCase() === a[1].toLowerCase())).map((p) => p.scope + " " + p.id)' "$clone")
+  [ -n "$installs" ] || { echo "mattpocock-skills isn't installed and enabled in Claude Code." >&2; exit 1; }
+  while read -r scope id; do
+    (cd "$clone" && claude plugin disable "$id" --scope "$scope" >/dev/null)
+    cleanups+=("(cd $(printf %q "$clone") && claude plugin enable $(printf %q "$id") --scope $scope >/dev/null) && echo $(printf %q "Re-enabled $id at $scope scope")")
+    echo "Disabled $id at $scope scope"
+  done <<<"$installs"
 }
 
 # Puts a second tdd skill where OpenCode also loads skills from, until the run
