@@ -85,11 +85,11 @@ The PR's checks were green, but the push runs of its merge commit failed on a jo
 
 ## A worker couldn't be started
 
-`worker-start` failed. The coordinator follows Orca's recovery guide and doesn't launch a duplicate. Check that Orca is running, that the session is in an Orca terminal, and that the agent id in **Workers** is one `orca orchestration worker-start --help` lists. Then run the skill again.
+`worker-start` failed. The coordinator follows Orca's recovery guide and doesn't launch a duplicate. Check that Orca is running and is 1.4.282 or later, the first version verified to take `--spec-file`, that the session is in an Orca terminal, and that the agent id in **Workers** is one `orca orchestration worker-start --help` lists. Then run the skill again.
 
 ## A worker's spec arrives cut short
 
-On Windows, `orca` resolved to `orca.cmd`, which cuts a multi-line spec at its first newline. The coordinator should call `orca.exe` instead; if it didn't, put the folder holding `orca.exe` ahead on your `PATH`. In PowerShell older than 7.3 the spec also loses its double quotes, so use PowerShell 7.3 or later. See [Shell](harnesses#shell).
+The coordinator should pass every spec in a file with `--spec-file`, which no shell or `cmd.exe` cuts. A spec cut short was passed as `--spec` text instead of a file, through an `orca` that resolved to `orca.cmd` on Windows, which cuts a multi-line argument at its first newline. The coordinator should call `orca.exe` instead; if it didn't, put the folder holding `orca.exe` ahead on your `PATH`. See [Shell](harnesses#shell).
 
 ## The loop asks before every merge
 
