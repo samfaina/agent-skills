@@ -1,6 +1,6 @@
 # Orca stays required, because it is what makes the loop harness-neutral
 
-The skills run in any harness that loads SKILL.md skills, and Orca remains a hard requirement for both the coordinator and the workers. Orca starts a worker in any of its supported agents (`worker-start --agent claude`, `opencode`, `codex`…) and gives every terminal the same orchestration commands, whatever harness runs in it. The loop therefore needs one version, and the harness differences shrink to how the coordinator asks the user and waits on CI.
+The skills run in any harness that loads SKILL.md skills, and Orca remains a hard requirement for both the coordinator and the workers. Orca starts a worker in any of its supported agents (`worker-start --agent claude`, `opencode`, `codex`…) and gives every terminal the same orchestration commands, whatever harness runs in it. The loop therefore needs one version, and the harness differences shrink to how the coordinator asks the user and waits on CI and on workers.
 
 ## Considered options
 
