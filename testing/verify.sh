@@ -206,6 +206,12 @@ for i in "${!tickets[@]}"; do
   ok "#$n: PR #$pr squash-merged as ${merge:0:7}"
   parent=$merge
 
+  # Workers write their worker_done summary to .worker-done.md in the
+  # worktree, and the coordinator deletes it: no commit may carry it.
+  ! gh api "repos/$repo/commits/$merge" --jq '.files[].filename' | grep -qx '\.worker-done\.md' \
+    || fail "#$n: PR #$pr commits .worker-done.md, the worker's summary file"
+  ok "#$n: PR #$pr doesn't commit .worker-done.md"
+
   issue_title=$(gh issue view "$n" --repo "$repo" --json title --jq .title)
   pr_title=$(echo "$pr_json" | js 'd.title')
   [ "$pr_title" = "$issue_title" ] || fail "#$n: PR #$pr title is \"$pr_title\", the issue's is \"$issue_title\""

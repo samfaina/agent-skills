@@ -292,7 +292,7 @@ Reset with ``--workers '`opencode2` (all roles)'``, and run `/ship-tickets` in C
 - [ ] Tickets ship in the order #1, #3, #2, #4. #2 waits until #3 is closed.
 - [ ] Each worktree's name follows Branch naming in `shipping.md`.
 - [ ] Each worker starts in OpenCode. Check the agent of each worker terminal in Orca.
-- [ ] The implement worker's `worker_done` summary names the `tdd` and `code-review` folders, and the coordinator accepts them as matching the provenance check.
+- [ ] The implement worker's `worker_done` summary names the `tdd` and `code-review` folders as plain paths, with no tab or other control character where a backslash belongs, and the coordinator accepts them as matching the provenance check without reading them from the worker's output. In the workers' transcripts, each `worker_done` is sent with `--body-file` and `.worker-done.md`, never with `--body`.
 - [ ] Each PR's title is the issue title, and its body has Summary, Testing and `Closes #<n>`.
 - [ ] The coordinator waits for the checks to appear, then runs the watch in the background until they finish.
 - [ ] Before each merge, `AskUserQuestion` shows the PR URL, title and size and offers Merge, Request changes and Stop.
