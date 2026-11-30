@@ -73,16 +73,16 @@ Setup asks about the fields it can't settle, and with Merge approval `ask` the l
 | OpenCode | The `question` tool. |
 | Others | Plain text in the session. Reply in the chat. |
 
-## Waiting on CI
+## Waiting on CI and workers
 
-Once the PR is open, the coordinator waits for GitHub to list the checks and then runs `gh pr checks --watch` until they finish, which can take many minutes. How it waits depends on the harness:
+Once the PR is open, the coordinator waits for GitHub to list the checks and then runs `gh pr checks --watch` until they finish, which can take many minutes. From the first worker on, it waits on each worker's messages (`orca orchestration check --wait` with an explicit `--timeout-ms`) the same way, and on a timeout waits again rather than end its turn as Orca's receipt says, since under `claude -p` or `opencode run` ending the turn ends the process. How it waits depends on the harness:
 
 | Harness | How the coordinator waits |
 | --- | --- |
-| Claude Code | Runs the watch in the background and gets notified when it exits. |
-| OpenCode | Runs the watch in the background with the shell tool's `background` option, or in the foreground, where OpenCode moves it to the background once it runs past its timeout. Either way, OpenCode tells the coordinator when it exits. |
+| Claude Code | Runs the wait in the background and gets notified when it exits. |
+| OpenCode | Runs the wait in the background with the shell tool's `background` option, or in the foreground, where OpenCode moves it to the background once it runs past its timeout. Either way, OpenCode tells the coordinator when it exits. |
 | Codex CLI | Untested. Expected to poll the command until it exits. |
-| Gemini CLI | Untested. Expected to run the watch in the background, once its settings inject the result when a background command exits (below). |
+| Gemini CLI | Untested. Expected to run the wait in the background, once its settings inject the result when a background command exits (below). |
 
 For Gemini CLI, set this in `~/.gemini/settings.json`, or in `.gemini/settings.json` in the repo:
 
