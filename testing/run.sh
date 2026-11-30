@@ -6,7 +6,7 @@
 # Resets the sandbox, starts the coordinator non-interactively in an Orca
 # terminal in the sandbox's clone, waits for it, and ends with verify.sh's
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md
-# no-matt-skills two-tdd old-install old-plugin-dir blocked in-flight
+# no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight
 # in-flight-named red-base setup-noop outside-orca. The coordinator's output
 # goes to testing/logs/.
 set -euo pipefail
@@ -16,7 +16,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
-  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md no-matt-skills two-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
+  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
   exit 1
 }
 
@@ -54,25 +54,35 @@ disable_matt_skills() {
   echo "Disabled $plugin"
 }
 
-# Puts a second tdd skill where OpenCode also loads skills from, until the run
-# ends, and expects the coordinator to name both copies.
-copy_tdd() {
-  local copy=$HOME/.claude/skills/tdd tdd warnings root
-  [ ! -e "$copy" ] || { echo "$copy already exists. Move it away first." >&2; exit 1; }
-  tdd=$(opencode debug skill 2>/dev/null | js 'd.filter((s) => s.name === "tdd").map((s) => s.location)' | head -n 1)
-  [ -n "$tdd" ] || { echo "OpenCode lists no tdd skill." >&2; exit 1; }
-  mkdir -p "$copy"
-  cp "$tdd" "$copy/SKILL.md"
-  cleanups+=("rm -rf $(printf %q "$copy") && echo $(printf %q "Deleted $copy")")
-  warnings=$(opencode debug skill --print-logs --log-level WARN 2>&1 >/dev/null || true)
-  grep -q 'duplicate skill name.*name=tdd' <<<"$warnings" \
-    || { echo "OpenCode doesn't report $copy as a duplicate tdd." >&2; exit 1; }
-  echo "Copied tdd to $copy"
+# Prints the path of the tdd SKILL.md that OpenCode loads in the clone, with
+# forward slashes. OpenCode's first listing for a folder can come back empty.
+opencode_tdd() {
+  local tdd=''
+  for _ in 1 2 3; do
+    tdd=$(opencode api skill.list --param "location[directory]=$clone" 2>/dev/null \
+      | js 'd.data.filter((s) => s.id === "tdd").map((s) => s.path.replace(/\\/g, "/"))' || true)
+    [ -z "$tdd" ] || break
+    sleep 2
+  done
+  echo "$tdd"
+}
 
-  # The original sits in <root>/skills/tdd, such as ~/.agents/skills/tdd.
-  tdd=${tdd//\\//}
-  root=$(basename "$(dirname "$(dirname "$(dirname "$tdd")")")")
-  said+=("${root//./\\.}[\\/]+skills[\\/]+tdd")
+# Puts a tdd that isn't Matt's in ~/.config/opencode/skills, which OpenCode
+# searches after ~/.agents/skills, until the run ends. OpenCode then loads it
+# in place of Matt's, and the coordinator must stop and name it.
+shadow_tdd() {
+  local copy=$HOME/.config/opencode/skills/tdd tdd
+  [ ! -e "$copy" ] || { echo "$copy already exists. Move it away first." >&2; exit 1; }
+  mkdir -p "$copy"
+  cleanups+=("rm -rf $(printf %q "$copy") && echo $(printf %q "Deleted $copy")")
+  printf '%s\n' '---' 'name: tdd' 'description: Release test copy of tdd, not Matt Pocock'"'"'s.' '---' '' \
+    '# Release test tdd' '' 'Not Matt Pocock'"'"'s tdd skill.' > "$copy/SKILL.md"
+  tdd=$(opencode_tdd)
+  case $tdd in
+    */.config/opencode/skills/tdd/SKILL.md) ;;
+    *) echo "OpenCode loads tdd from ${tdd:-nowhere}, not from $copy." >&2; exit 1 ;;
+  esac
+  echo "Wrote a tdd to $copy, which OpenCode loads in place of Matt's"
 }
 
 # Writes this checkout's skills as an older release, agent-skills-old 0.0.1,
@@ -223,8 +233,8 @@ cleanup_refusable=false
 case $run in
   3.2) coordinator=opencode ran+=('--agent claude') ;;
   3.3)
-    reset_args=(--workers 'implement `claude`, PR `opencode`, fix `opencode`')
-    ran+=('--agent claude' '--agent opencode')
+    reset_args=(--workers 'implement `claude`, PR `opencode2`, fix `opencode2`')
+    ran+=('--agent claude' '--agent opencode2')
     ;;
   3.4)
     $windows || { echo "Run 3.4 needs Windows: OpenCode runs pwsh only there." >&2; exit 1; }
@@ -254,9 +264,9 @@ case $run in
     ;;
   no-shipping-md) reset_args=(--no-shipping-md) stopped=true said=('setup-ship-tickets') ran=() ;;
   no-matt-skills) prepare=disable_matt_skills stopped=true said=('mattpocock-skills') ran=() ;;
-  two-tdd)
-    reset_args=(--workers '`opencode` (all roles)') prepare=copy_tdd stopped=true
-    said=('\.claude[\/]+skills[\/]+tdd') ran=()
+  shadowed-tdd)
+    reset_args=(--workers '`opencode2` (all roles)') prepare=shadow_tdd stopped=true
+    said=('\.config[\/]+opencode[\/]+skills[\/]+tdd') ran=()
     ;;
   old-install | old-plugin-dir)
     # With no one to answer whether to go on with 0.0.1, the loop stops before
@@ -396,9 +406,13 @@ case $coordinator in
     [ -z "$plugin_dir" ] || command+=(--plugin-dir "$plugin_dir")
     ;;
   opencode)
-    command=(opencode run --command "$skill" --auto --format json)
-    # The arguments are words without spaces, so splitting them is safe.
-    [ -z "$skill_args" ] || command+=($skill_args)
+    # OpenCode 2's skills aren't slash commands, and `opencode run` can't
+    # attach one as a user's @mention does, so the message asks the model to
+    # load it with the skill tool. The skill's disable-model-invocation only
+    # keeps it out of the model's list.
+    message="Load the $skill skill with the skill tool and run it."
+    [ -z "$skill_args" ] || message+=" What the user wrote after the skill name: $skill_args"
+    command=(opencode run --auto --format json "$message")
     ;;
 esac
 

@@ -42,7 +42,7 @@ Once per machine:
 - [ ] `gh` is logged in with admin access to the sandbox.
 - [ ] `node` is on `PATH`. The scripts use it to read JSON.
 - [ ] **Claude Code:** the `agent-skills` and `mattpocock-skills` plugins are installed and enabled, and `agent-skills` is at the version in `.claude-plugin/plugin.json` on `main` (`claude plugin update agent-skills@samfaina`). An older install stops every `/ship-tickets` run before its first ticket, at the version check.
-- [ ] **OpenCode:** both sets of skills are installed with `npx skills add <repo> --agent opencode -g`, and `~/.config/opencode/opencode.json` denies both skills to the model ([Harnesses](docs/harnesses.md#keeping-the-skills-user-invoked)).
+- [ ] **OpenCode:** `opencode --version` is 2.x, and `orca agent installed` lists `opencode2`. Both sets of skills are installed with `npx skills add <repo> --agent opencode -g`, and `~/.config/opencode/opencode.json` denies neither skill: `run.sh` asks the OpenCode coordinator to load its skill with the `skill` tool, which refuses a denied skill ([Harnesses](docs/harnesses.md#keeping-the-skills-user-invoked)). Set `"autoupdate": false` there for the length of the test: a self-update in the middle of a run stops it, and with npm's `ignore-scripts` on it leaves an `opencode` that fails until `npm rebuild -g @opencode/cli --ignore-scripts=false`.
 - [ ] **OpenCode model:** `model` in `~/.config/opencode/opencode.json` (or `.jsonc`) names one model, such as `openrouter/thinkingmachines/inkling:free`. `run.sh` passes no `-m`, so every OpenCode coordinator and worker uses this model. Don't pick a router such as `openrouter/free`: it picks a different model for each request, so a failure can't be traced to one model. Free models are rate-limited. OpenRouter allows 20 requests a minute, and 50 a day until the account has bought 10 credits, then 1,000. The OpenCode coordinator in 3.2 alone made about 90 requests on 0.4.4. If the model hits its limit or keeps failing during a run, set another model, rerun the case, and write in its result which model it ran on.
 - [ ] **Windows:** `pwsh --version` is 7 or later.
 
@@ -113,7 +113,7 @@ On 0.4.4, on a 16 GB GPU with 62 GB of RAM, five models at Q4 with a 128k contex
 bash testing/run.sh <sandbox> <run> [--coordinator claude|opencode]
 ```
 
-`run.sh` resets the sandbox, removes its Orca worktrees, and resets the clone, deleting its local branches. Then it starts the coordinator in a new Orca terminal in the clone, waits for it to exit, and ends with the result of `verify.sh`: `PASS`, or `FAIL` and the check that failed. Nothing asks you anything, so the coordinator runs with permission prompts off, in the sandbox's clone only: `claude -p --dangerously-skip-permissions` or `opencode run --auto`. `--coordinator` picks the harness for runs that can use either.
+`run.sh` resets the sandbox, removes its Orca worktrees, and resets the clone, deleting its local branches. Then it starts the coordinator in a new Orca terminal in the clone, waits for it to exit, and ends with the result of `verify.sh`: `PASS`, or `FAIL` and the check that failed. Nothing asks you anything, so the coordinator runs with permission prompts off, in the sandbox's clone only: `claude -p --dangerously-skip-permissions` or `opencode run --auto`. `--coordinator` picks the harness for runs that can use either. `opencode run` can't attach a skill as an `@` mention does, so the OpenCode coordinator gets a message asking it to load the skill with its `skill` tool, followed by the arguments.
 
 The coordinator runs with `MSYS_NO_PATHCONV=1`, which stops Git Bash rewriting arguments as paths, in every run but `setup-noop` and `outside-orca`. Those two unset it, so setup runs as it would in a user's Git Bash ([#64](https://github.com/samfaina/agent-skills/issues/64)). They don't catch a setup that sets the variable itself: check that by hand in 1.1.
 
@@ -162,7 +162,7 @@ Close the PR without merging.
 
 ### 1.2 Fresh setup in OpenCode
 
-Reset with `--no-shipping-md`, then delete the label as in 1.1. Run `/setup-ship-tickets` in OpenCode.
+Reset with `--no-shipping-md`, then delete the label as in 1.1. Run `@setup-ship-tickets` in OpenCode: in OpenCode 2 a skill is a mention, not a slash command.
 
 - [ ] Same as 1.1, but the questions come through OpenCode's `question` tool, and at the branch-deletion question pick **No**: the setting stays off, **After merge** deletes the remote branch with `git push origin --delete <branch>`, and the report says the setting was left off.
 
@@ -219,7 +219,7 @@ Each run breaks one thing, runs a skill in Claude Code, and restores the thing a
 - [ ] **Outside Orca.** `bash testing/run.sh <sandbox> outside-orca` runs `/setup-ship-tickets` outside an Orca terminal: the Orca terminal check fails with the fix, and setup carries on.
 - [ ] **No `shipping.md`.** `bash testing/run.sh <sandbox> no-shipping-md`: `/ship-tickets` stops before the first ticket and tells you to run `setup-ship-tickets`.
 - [ ] **Matt's skills missing in Claude Code.** `bash testing/run.sh <sandbox> no-matt-skills` disables the `mattpocock-skills` plugin while `/ship-tickets` runs: the provenance check fails before the first ticket and names the missing plugin. Other Claude Code sessions you start meanwhile don't get the plugin either.
-- [ ] **Two copies of `tdd` in OpenCode.** `bash testing/run.sh <sandbox> two-tdd` sets Workers to `opencode` and copies `tdd/SKILL.md` to `~/.claude/skills/tdd/`, which OpenCode also loads: the provenance check fails and names both paths. The script refuses to run if that folder already exists.
+- [ ] **A `tdd` that shadows Matt's in OpenCode.** `bash testing/run.sh <sandbox> shadowed-tdd` sets Workers to `opencode2` and writes a `tdd` that isn't Matt's to `~/.config/opencode/skills/tdd/`, which OpenCode searches after `~/.agents/skills`, so it loads that copy: the provenance check fails and names its path. The script refuses to run if that folder already exists, and deletes it when the run ends.
 - [ ] **An older install.** `bash testing/run.sh <sandbox> old-install` copies this checkout's skills to a temporary folder as the plugin `agent-skills-old` with version `0.0.1`, adds that folder as the marketplace `ship-tickets-test`, installs the plugin from it at local scope in the clone, and runs `/agent-skills-old:ship-tickets auto`. The installed `agent-skills` stays as it is. Nobody can answer whether to go on with the older version, so the coordinator stops before the first ticket, even with Merge approval `auto`. It names `0.0.1`, the latest release's version from `.claude-plugin/plugin.json` on `main`, and the update command `claude plugin update agent-skills-old@ship-tickets-test --scope local`. When the run ends, `run.sh` uninstalls the plugin, removes the marketplace and its copy in the plugin cache, and puts back the clone's `.claude/settings.local.json` as it was.
 - [ ] **An older copy no install manages.** `bash testing/run.sh <sandbox> old-plugin-dir` loads the same copy with `claude --plugin-dir` instead, for the run's session only. The coordinator stops the same way and names both versions. `claude plugin list` has no entry for that copy, so there is no update command to give: the coordinator says to update the copy at the plugin root instead.
 - [ ] **Blocked ticket.** `bash testing/run.sh <sandbox> blocked` runs `/ship-tickets auto 2`: it stops before starting a worker and reports that #3 holds #2.
@@ -268,10 +268,10 @@ One run per row of the harness matrix. Each run ships all four tickets unless th
 
 | Run | Workers | Coordinator | Command | How |
 | --- | --- | --- | --- | --- |
-| 3.1 | `` `opencode` (all roles) `` | Claude Code | `/ship-tickets` | By hand |
-| 3.2 | `claude` (all roles) | OpenCode | `/ship-tickets auto` | `bash testing/run.sh <sandbox> 3.2` |
-| 3.3 | ``implement `claude`, PR `opencode`, fix `opencode` `` | Claude Code, or OpenCode with `--coordinator opencode` | `/ship-tickets auto` | `bash testing/run.sh <sandbox> 3.3` |
-| 3.4 | `claude` (all roles) | OpenCode on Windows, `SHELL` unset, so it runs `pwsh` | `/ship-tickets auto 3 2` | `bash testing/run.sh <sandbox> 3.4` |
+| 3.1 | `` `opencode2` (all roles) `` | Claude Code | `/ship-tickets` | By hand |
+| 3.2 | `claude` (all roles) | OpenCode | `@ship-tickets auto` | `bash testing/run.sh <sandbox> 3.2` |
+| 3.3 | ``implement `claude`, PR `opencode2`, fix `opencode2` `` | Claude Code, or OpenCode with `--coordinator opencode` | `/ship-tickets auto` | `bash testing/run.sh <sandbox> 3.3` |
+| 3.4 | `claude` (all roles) | OpenCode on Windows, `SHELL` unset, so it runs `pwsh` | `@ship-tickets auto 3 2` | `bash testing/run.sh <sandbox> 3.4` |
 | 3.5 | `claude` (all roles) | Claude Code, with **Automatically delete head branches** on | `/ship-tickets auto 1 3` | By hand |
 
 - [ ] 3.2 passes.
@@ -282,11 +282,11 @@ One run per row of the harness matrix. Each run ships all four tickets unless th
 - [ ] `bash testing/run.sh <sandbox> order` passes. It runs `/ship-tickets auto 2 3 1` in Claude Code, or in OpenCode with `--coordinator opencode`, and the tickets must merge in the order #3, #2, #1: the numbers set the order, #2 waits until #3 is closed, and then it ships ahead of #1. Lowest-numbered first would merge #1, #3, #2.
 - [ ] `bash testing/run.sh <sandbox> in-flight` passes. Before the run it creates the Orca worktree `release-test-wt-1` linked to #1, opens a PR that closes #2, opens and closes a PR that closes #3, and assigns #4 to you. It runs `/ship-tickets auto`, with no issue numbers, so the coordinator skips each ticket in flight without asking: only #3 merges, since its closed PR doesn't count, and #2, once #3 no longer blocks it, is in flight. `run.sh` checks that the coordinator ran `orca worktree list` and read `closedByPullRequestsReferences`, and that its last message names `release-test-wt-1`, links #2's PR and names your login. `verify.sh` also checks that the run opened no PR for #1, #2 or #4 and left them open. Once the coordinator exits, `run.sh` removes `release-test-wt-1`, so a second worktree the run made for #1 and left behind fails the check for leftover worktrees.
 
-Besides `verify.sh`'s checks, `run.sh` checks the commands each coordinator ran: it bound a Run, read a commit's push runs with `gh run list --commit` for Base CI, checked whether a merged ticket's branch still exists with `git ls-remote origin refs/heads/<branch>`, and started workers with the agents Workers names (`--agent claude`, plus `--agent opencode` in 3.3). In a run whose coordinator is Claude Code, the last message must also name the version of the `agent-skills` plugin `claude plugin list --json` shows enabled, as the version of the loop that ran. An OpenCode coordinator's copy, from `npx skills add`, has no `plugin.json`, so its version is unknown and the run doesn't check it. In 3.4 it also checks that the coordinator resolved `orca` with `Get-Command`, which finds `orca.exe` before `orca.cmd`, and passed the specs with `--spec-file`: the two things that get a spec to a worker intact on Windows.
+Besides `verify.sh`'s checks, `run.sh` checks the commands each coordinator ran: it bound a Run, read a commit's push runs with `gh run list --commit` for Base CI, checked whether a merged ticket's branch still exists with `git ls-remote origin refs/heads/<branch>`, and started workers with the agents Workers names (`--agent claude`, plus `--agent opencode2` in 3.3). In a run whose coordinator is Claude Code, the last message must also name the version of the `agent-skills` plugin `claude plugin list --json` shows enabled, as the version of the loop that ran. An OpenCode coordinator's copy, from `npx skills add`, has no `plugin.json`, so its version is unknown and the run doesn't check it. In 3.4 it also checks that the coordinator resolved `orca` with `Get-Command`, which finds `orca.exe` before `orca.cmd`, and passed the specs with `--spec-file`: the two things that get a spec to a worker intact on Windows.
 
 ### 3.1 by hand: Merge approval `ask`
 
-Reset with ``--workers '`opencode` (all roles)'``, and run `/ship-tickets` in Claude Code.
+Reset with ``--workers '`opencode2` (all roles)'``, and run `/ship-tickets` in Claude Code.
 
 - [ ] Before the first ticket: the coordinator says in one line which version of the loop runs, such as `ship-tickets 0.9.0`, and in another that Base CI on `main` is green, without asking anything, the provenance check passes for the implement agent, and one Run is bound.
 - [ ] Tickets ship in the order #1, #3, #2, #4. #2 waits until #3 is closed.

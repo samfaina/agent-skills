@@ -18,14 +18,16 @@ The coordinator and the workers don't have to share a harness. Your session can 
 | Harness | Version checked | Status |
 | --- | --- | --- |
 | [Claude Code](https://github.com/anthropics/claude-code) | 2.1.294 | Supported |
-| [OpenCode](https://opencode.ai/) | 1.18.21 | Supported |
-| Codex CLI, Gemini CLI and others | | Untested |
+| [OpenCode](https://opencode.ai/) 2 | 2.4.3 | Supported |
+| OpenCode 1, Codex CLI, Gemini CLI and others | | Untested |
 
 The skills were tested with these versions and Orca 1.4.220 on Windows 11, on 8 October 2026. Each release runs the full loop in both harnesses with the checklist in [`TESTING.md`](https://github.com/samfaina/agent-skills/blob/main/TESTING.md); the last run is in [#30](https://github.com/samfaina/agent-skills/issues/30).
 
 Any other harness should work if it loads `SKILL.md` skills and Orca supports it as an agent. `orca orchestration worker-start --help` lists the agent ids Orca knows.
 
-These docs write the skills as `/ship-tickets` and `/setup-ship-tickets`, as Claude Code and OpenCode run them. Other harnesses may use a different syntax.
+OpenCode 2 is the one Orca calls `opencode2`. Orca's `opencode` is OpenCode 1, which these skills no longer check: its provenance check falls back to the one for other harnesses.
+
+These docs write the skills as `/ship-tickets` and `/setup-ship-tickets`, as Claude Code runs them. In OpenCode 2, skills aren't slash commands: mention one in your message, as in `@ship-tickets auto 43 41`. Other harnesses may use a different syntax.
 
 ## Install
 
@@ -78,7 +80,7 @@ Once the PR is open, the coordinator waits for GitHub to list the checks and the
 | Harness | How the coordinator waits |
 | --- | --- |
 | Claude Code | Runs the watch in the background and gets notified when it exits. |
-| OpenCode | Has no background shell commands, so it runs the watch in the foreground. When the command times out, it runs it again. The watch is safe to rerun. |
+| OpenCode | Runs the watch in the background with the shell tool's `background` option, or in the foreground, where OpenCode moves it to the background once it runs past its timeout. Either way, OpenCode tells the coordinator when it exits. |
 | Codex CLI | Untested. Expected to poll the command until it exits. |
 | Gemini CLI | Untested. Expected to run the watch in the background, once its settings inject the result when a background command exits (below). |
 
@@ -105,20 +107,10 @@ The loop runs in bash and in PowerShell 7 (`pwsh`), and passes a worker its spec
 
 Both skills are meant to run only when you ask for them by name, because `/ship-tickets` merges PRs. Each harness has its own way to say so, and each skill also opens with a line telling the model to stop if you didn't invoke it.
 
-- **Claude Code** reads `disable-model-invocation: true` in `SKILL.md`.
+- **Claude Code** and **OpenCode 2** read `disable-model-invocation: true` in `SKILL.md`. OpenCode leaves the skill out of the list it shows the model, and still loads it when you mention it.
 - **Codex CLI** reads `allow_implicit_invocation: false` in the skill's `agents/openai.yaml`.
-- **OpenCode** reads neither. Deny the skills to the model in `opencode.json`, in the repo or in `~/.config/opencode/`. This hides both skills from the model, and `/ship-tickets` and `/setup-ship-tickets` still work when you type them:
 
-  ```json
-  {
-    "permission": {
-      "skill": {
-        "ship-tickets": "deny",
-        "setup-ship-tickets": "deny"
-      }
-    }
-  }
-  ```
+In OpenCode 2, don't deny the skills in `opencode.json` (`"permission": {"skill": {"ship-tickets": "deny"}}`), as OpenCode 1 needed. OpenCode 2 doesn't need it, and the `skill` tool refuses to load a denied skill.
 
 ## Workers
 
@@ -126,19 +118,19 @@ The **Workers** field in [`shipping.md`](shipping-md) names the Orca agent id ea
 
 ```markdown
 - **Workers:** `claude` (all roles)
-- **Workers:** implement `claude`, PR `opencode`, fix `claude`
+- **Workers:** implement `claude`, PR `opencode2`, fix `claude`
 ```
 
 A role the field leaves out gets `claude`, and a file without the field runs every worker in Claude Code. `/setup-ship-tickets` asks for it and proposes `claude`.
 
 ### The skill provenance check
 
-The implement worker builds with Matt Pocock's `tdd` and reviews with his `code-review`. Another skill with the same name would break the loop without anyone noticing: Claude Code has a built-in `code-review`, and when OpenCode finds two skills with one name, it loads either and logs only a warning. So `/setup-ship-tickets`, and `/ship-tickets` before its first ticket, check where the implement worker's harness will load both skills from:
+The implement worker builds with Matt Pocock's `tdd` and reviews with his `code-review`. Another skill with the same name would break the loop without anyone noticing: Claude Code has a built-in `code-review`, and when two of the folders OpenCode searches hold a `tdd`, it loads the one later in its search order and says nothing. So `/setup-ship-tickets`, and `/ship-tickets` before its first ticket, check where the implement worker's harness will load both skills from:
 
 | Harness | Passes when |
 | --- | --- |
 | Claude Code | `claude plugin list` shows `mattpocock-skills` enabled, from Matt's own marketplace (`mattpocock/skills`), or from one whose `mattpocock-skills` entry points at `github.com/mattpocock/skills`, as Anthropic's official marketplace does. |
-| OpenCode | `opencode debug skill`, run from the repo, lists one `tdd` and one `code-review`, or duplicates that are links to the same folder. That folder's install record (`skills-lock.json` in the repo, or `~/.agents/.skill-lock.json`) gives `mattpocock/skills` as the source. |
+| OpenCode 2 | `opencode api skill.list`, for the repo, lists `tdd` and `code-review`, the copies OpenCode loads. Each one's folder has an install record (`skills-lock.json` in the repo, or `~/.agents/.skill-lock.json`) gives `mattpocock/skills` as the source. |
 | Others, or no install record | Can't pass. The coordinator checks the skills' content instead, shows you their paths and asks you to confirm before it goes on. |
 
 Each implement worker then reports the folders it loaded the two skills from, and the coordinator stops the loop if they aren't the folders the check found.
@@ -149,6 +141,6 @@ The report names the skill and the path the worker would load it from.
 
 - **Claude Code, plugin missing or from another source:** install `mattpocock-skills` from Matt's marketplace or Anthropic's official one, as in [Install](#install).
 - **OpenCode, skill missing:** OpenCode doesn't see Claude Code plugins. Run `npx skills add mattpocock/skills --agent opencode`.
-- **OpenCode, two different copies:** remove the copy that isn't Matt's. OpenCode may load either one.
+- **OpenCode, the copy it loads isn't Matt's:** another folder later in OpenCode's search order, such as `~/.config/opencode/skills/tdd`, holds a skill with the same name. Remove it or rename its folder.
 - **A copy with no install record,** such as a `git clone`: the check asks you to confirm the paths. Decline if they aren't Matt's skills, and install them as above.
 - **A worker loaded a different copy than the check found:** the loop stops at that ticket and reports both paths. A plugin update during the run moves the Claude Code skills to a new versioned folder, which stops the loop the same way. If both paths are Matt's, run `/ship-tickets` again.
