@@ -1,6 +1,6 @@
-# Ship tickets
+# Agent skills
 
-Skills that ship GitHub tickets one at a time: a coordinator session drives the loop, and Orca runs a worker for each job in the ticket's worktree.
+Skills for working through a project's tickets. `ship-tickets` ships GitHub tickets one at a time: a coordinator session drives the loop, and Orca runs a worker for each job in the ticket's worktree. `route-tickets` lays out the order to take a project's open tickets in, and stands on its own: it neither needs nor feeds the loop.
 
 ## Language
 
@@ -51,3 +51,15 @@ _Avoid_: worker type, step
 **In flight**:
 A ticket whose work has already started outside the run: an Orca worktree is linked to it, an open PR closes it, or it has an assignee. What the coordinator found is the ticket's signal: the worktree's path and branch, the PR's link, or the assignee's login. The loop's Pick step checks it each time it would choose the ticket, and skips it, or asks first when the user named the ticket.
 _Avoid_: claimed, taken, busy
+
+**Route**:
+Every open ticket of a project in the order to take it, given the project's state when `route-tickets` runs, with the action each step asks for: implement, triage, wait for information, finish, or check and close. Triaged and untriaged tickets share one route; a ticket's triage state sets its action, never its place.
+_Avoid_: plan, queue, backlog, ticket set
+
+**Natural order**:
+Open tickets by number, oldest first: the order the route starts from. A ticket leaves it only to follow its blockers, or when it is promoted.
+_Avoid_: creation order, default order
+
+**Promote**:
+Moving a ticket ahead of its natural order for a reason with evidence: it breaks things now, it fixes code a ticket ahead of it will change, or the project's direction puts it first.
+_Avoid_: prioritize, bump, reorder

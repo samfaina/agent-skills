@@ -1,12 +1,13 @@
 {
   "name": "agent-skills",
   "version": "0.12.0",
-  "description": "Sam Faina's agent skills: shipping GitHub tickets with supervised Orca workers.",
+  "description": "Sam Faina's agent skills: shipping GitHub tickets with supervised Orca workers, and laying out the order to take a project's open tickets in.",
   "author": {
     "name": "samfaina"
   },
   "repository": "https://github.com/samfaina/agent-skills",
   "skills": [
+    "./skills/route-tickets",
     "./skills/setup-ship-tickets",
     "./skills/ship-tickets"
   ]
