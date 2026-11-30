@@ -4,7 +4,7 @@ You are the **coordinator**: you own the ticket order, the CI wait and the merge
 
 ## Before the first ticket
 
-1. Resolve `orca` on `PATH` (`command -v orca` in POSIX shells, `(Get-Command orca).Source` in PowerShell) and load Orca's orchestration guide with `orca skills get orchestration`. On Windows it must resolve to `orca.exe`: `orca.cmd` runs arguments through `cmd.exe`, which cuts a multi-line argument at its first newline. If it resolves to `orca.cmd`, call the `orca.exe` beside it by its full path. Use this executable for every `orca` command in the run. The guide is the source of truth for every `orca orchestration` command below and for its safety floor: an empty or timed-out wait is a checkpoint, and only an accepted `worker_done` authorizes `worker-release`. Before any stop, abandon or retry, load its `references/recovery-and-cleanup.md`.
+1. Resolve `orca` on `PATH` (`command -v orca` in POSIX shells, `(Get-Command orca).Source` in PowerShell) and load Orca's orchestration guide with `orca skills get orchestration`. On Windows it must resolve to `orca.exe`: `orca.cmd` runs arguments through `cmd.exe`, which cuts a multi-line argument at its first newline. If it resolves to `orca.cmd`, call the `orca.exe` beside it by its full path. Use this executable for every `orca` command in the run. The guide is the source of truth for every `orca orchestration` command below, except how to wait on a worker, which follows step 3 under "For each ticket". It is also the source of truth for its safety floor: an empty or timed-out wait is a checkpoint, and only an accepted `worker_done` authorizes `worker-release`. Before any stop, abandon or retry, load its `references/recovery-and-cleanup.md`.
 2. Read `docs/agents/shipping.md` as the remote default branch holds it, so the loop runs the same from any worktree: `git fetch origin`, then `git show origin/<default>:docs/agents/shipping.md`, where `<default>` comes from `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`. It sets the base branch, merge method, merge approval, branch naming, CI, Base CI, workers, PR format and post-merge cleanup. If the default branch lacks the file, stop and tell the user to run `setup-ship-tickets` and merge the PR it opens.
 3. Resolve the **ticket set**: the issue numbers from the arguments, in the order the user gave them, or, with none, every open issue labelled `ready-for-agent`, lowest number first.
 4. Resolve the **merge approval**, `ask` or `auto`: the override from the arguments when the user gave one, otherwise the **Merge approval** field in `shipping.md`. A file without the field means `ask`.
@@ -76,7 +76,17 @@ Start every worker below this way, each from its own file. If `worker-start` fai
 
 Orca titles each worker's tab `worker-<task id>`, which doesn't say which ticket or role it is. Give the tab the task title: take the worker's terminal handle from `terminal` in the `worker-start` result, then run `orca terminal rename --terminal <handle> --title "#<n> implement"`. Do the same for every worker you start below, with its own task title. The title only labels the tab, since Orca tracks the worker by its dispatch and handle. If the result has no `terminal` or the rename fails, carry on.
 
-Then wait as the guide says (`check --wait --types worker_done,escalation,question`). Wait the same way on every worker you start below, and handle its questions and escalations as here.
+Then wait for the worker's messages the way step 5 waits on CI, the same in an interactive session and a non-interactive run:
+
+```text
+orca orchestration check --wait --types worker_done,escalation,question --timeout-ms <ms>
+```
+
+If your harness notifies you when a background command exits, run it in the background with `--timeout-ms 3600000`: in Claude Code, with the Bash tool's `run_in_background`, then wait for the notification that it exited. Otherwise run it in the foreground with a `--timeout-ms` below your harness's command timeout (Claude Code's Bash tool caps a command at 10 minutes), and run it again each time it times out. Always pass `--timeout-ms`: Orca's default timeout is shorter than most workers take.
+
+An empty or timed-out wait is a checkpoint: run the wait again. Don't follow the `next` its receipt gives ("end your turn"). Orca wakes an interactive session later, but under `claude -p` or `opencode run` ending your turn ends the process, and the run stops with the worker still working. So while a worker you started has no accepted `worker_done` yet, end your turn only while a background wait is running; if none is, start one first. If Orca wakes you while your own background wait is running, such as with a terminal wake that names a `check` command, don't run that `check`: wait for your wait's exit notification and read the message from its output, so two checks don't compete for the same message.
+
+Wait this way on every worker you start below: the PR and fix workers, and the reply to follow-ups sent back. Handle its questions and escalations as here.
 
 Answer each worker `question` with `reply`. Answer from the ticket and the repo when they hold the answer, otherwise ask the user and relay what they say.
 
@@ -117,7 +127,7 @@ The loop stops at this step, with the follow-ups sent back unresolved, when:
 - the reply settles with `--outcome failed`, or fails its acceptance check;
 - an escalation says the worker `exited` or was `lost`.
 
-Silence is not one of them: as for any worker, an empty or timed-out wait is a checkpoint, so keep waiting, and never release a worker whose reply hasn't been accepted.
+Silence is not one of them: wait on the reply as on any worker (above), and never release a worker whose reply hasn't been accepted.
 
 Then `worker-release`. There is nothing to acknowledge: the `check` that returned the `worker_done` already marked it handled.
 
