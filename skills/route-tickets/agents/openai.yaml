@@ -1,0 +1,5 @@
+interface:
+  display_name: "Route Tickets"
+  short_description: "Order a project's open tickets by what it needs now"
+policy:
+  allow_implicit_invocation: false

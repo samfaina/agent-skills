@@ -10,10 +10,13 @@ Agent skills that ship GitHub tickets for you, from Claude Code, OpenCode or ano
 | --- | --- |
 | `/setup-ship-tickets` | Checks the repo is ready for the loop and opens a PR adding `docs/agents/shipping.md`, filled from the repo's settings and PR history. Run it once per repo. |
 | `/ship-tickets [ask\|auto] [#n…]` | Ships the tickets one at a time: implement, open the PR, wait for CI, merge. With **Merge approval** `ask` it waits for your approval before each merge; with `auto` it merges as soon as the PR's checks are green. Either way it stops if a merge turns the base branch red. |
+| `/route-tickets [direction]` | Lays out the route through the repo's open tickets, triaged or not: the order to take them in given the project's state right now, and what each step asks for. A ticket moves ahead of the order it was opened in only for a reason it names, such as a bug in code the next ticket builds on. Read-only, and independent of the other skills. |
 
 With no issue numbers, `/ship-tickets` takes every open issue labelled `ready-for-agent`. Without `ask` or `auto`, it uses the **Merge approval** field in `shipping.md`, which defaults to `ask`.
 
 ## Requirements
+
+These are for the shipping skills. `/route-tickets` needs only a harness and read access to the tracker that `docs/agents/issue-tracker.md` names, or `gh` for a GitHub repo without that file.
 
 - A harness that loads `SKILL.md` skills, running inside an [Orca](https://github.com/stablyai/orca) terminal, Orca 1.4.282 or later. Claude Code and OpenCode are tested; see [Harnesses](https://samfaina.github.io/agent-skills/harnesses) for the rest. Your session is the **coordinator**, and every ticket gets its own Orca worktree and worker agents, each in the harness `shipping.md` names for its role.
 - The [GitHub CLI](https://cli.github.com/) (`gh`), authenticated against the repo.
@@ -62,6 +65,7 @@ When a ticket can't be finished, the loop stops and leaves its worktree and PR a
 | `skills/` | One folder per skill, each with its `SKILL.md` and an `agents/openai.yaml` for Codex CLI. |
 | `skills/ship-tickets/ship-tickets-loop.md` | The loop `ship-tickets` runs, with the specs sent to each worker. |
 | `skills/ship-tickets/skill-provenance.md` | The check that workers will load Matt Pocock's `tdd` and `code-review`. |
+| `skills/route-tickets/SKILL.md` | The steps `route-tickets` follows, and the rules that move a ticket. |
 | `skills/setup-ship-tickets/shipping-template.md` | The format of `docs/agents/shipping.md`. |
 | `skills/setup-ship-tickets/merge-hook.sh` | The Claude Code hook setup adds to a repo with Merge approval `auto`: it approves the plain merge of the repo's own PRs, and asks about an External PR. |
 | `docs/` | The documentation site, published with GitHub Pages. |
