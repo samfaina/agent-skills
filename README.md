@@ -18,7 +18,7 @@ With no issue numbers, `/ship-tickets` takes every open issue labelled `ready-fo
 
 These are for the shipping skills. `/route-tickets` needs only a harness and read access to the tracker that `docs/agents/issue-tracker.md` names, or `gh` for a GitHub repo without that file.
 
-- A harness that loads `SKILL.md` skills, running inside an [Orca](https://github.com/stablyai/orca) terminal, Orca 1.4.282 or later. Claude Code and OpenCode are tested; see [Harnesses](https://samfaina.github.io/agent-skills/harnesses) for the rest. Your session is the **coordinator**, and every ticket gets its own Orca worktree and worker agents, each in the harness `shipping.md` names for its role.
+- A harness that loads `SKILL.md` skills, running inside an [Orca](https://github.com/stablyai/orca) terminal, Orca 1.4.282 or later. Claude Code is tested for every release, and OpenCode is best effort; see [Harnesses](https://samfaina.github.io/agent-skills/harnesses) for the rest. Your session is the **coordinator**, and every ticket gets its own Orca worktree and worker agents, each in the harness `shipping.md` names for its role.
 - The [GitHub CLI](https://cli.github.com/) (`gh`), authenticated against the repo.
 - [mattpocock/skills](https://github.com/mattpocock/skills), in each harness your workers run in. Workers build with its `tdd` skill and review with `code-review`.
 - Tickets as GitHub issues. Dependencies are GitHub blocking links or `Blocked by: #n` lines in the issue body, as `/to-tickets` writes them.

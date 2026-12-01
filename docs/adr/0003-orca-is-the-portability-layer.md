@@ -8,4 +8,4 @@ The skills run in any harness that loads SKILL.md skills, and Orca remains a har
 
 ## Consequences
 
-The workers' harness is configuration, not code: `shipping.md` names an Orca agent id for all worker roles or one per role. Tested support covers Claude Code and OpenCode. Any other harness depends on Orca supporting it as an agent and on that harness loading SKILL.md skills.
+The workers' harness is configuration, not code: `shipping.md` names an Orca agent id for all worker roles or one per role. Tested support covers Claude Code, and OpenCode on a best-effort basis (ADR 0008). Any other harness depends on Orca supporting it as an agent and on that harness loading SKILL.md skills.

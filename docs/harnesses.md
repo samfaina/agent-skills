@@ -18,10 +18,12 @@ The coordinator and the workers don't have to share a harness. Your session can 
 | Harness | Version checked | Status |
 | --- | --- | --- |
 | [Claude Code](https://github.com/anthropics/claude-code) | 2.1.294 | Supported |
-| [OpenCode](https://opencode.ai/) 2 | 2.4.3 | Supported |
+| [OpenCode](https://opencode.ai/) 2 | 2.4.3 | Best effort |
 | OpenCode 1, Codex CLI, Gemini CLI and others | | Untested |
 
-The skills were tested with these versions and Orca 1.4.220 on Windows 11, on 8 October 2026. Each release runs the full loop in both harnesses with the checklist in [`TESTING.md`](https://github.com/samfaina/agent-skills/blob/main/TESTING.md); the last run is in [#30](https://github.com/samfaina/agent-skills/issues/30).
+The skills were tested with these versions and Orca 1.4.220 on Windows 11, on 8 October 2026. Each release runs the full loop in Claude Code with the checklist in [`TESTING.md`](https://github.com/samfaina/agent-skills/blob/main/TESTING.md); the last run is in [#30](https://github.com/samfaina/agent-skills/issues/30).
+
+The skills are developed and used in Claude Code. OpenCode 2 is best effort: the skills keep its install, its skill syntax and its provenance check, and the release test runs its cases when an OpenCode model that can do the work is at hand, but a release doesn't wait for them to pass. A bug the skills have in OpenCode still gets fixed when someone reports it.
 
 Any other harness should work if it loads `SKILL.md` skills and Orca supports it as an agent. `orca orchestration worker-start --help` lists the agent ids Orca knows.
 

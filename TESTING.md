@@ -1,10 +1,12 @@
 # Release testing
 
-Run this checklist before each release. It ships real tickets in a throwaway sandbox repo with each supported harness as the coordinator and as the workers.
+Run this checklist before each release. It ships real tickets in a throwaway sandbox repo with Claude Code as the coordinator and as the workers, and with OpenCode where a case says so.
 
-Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result. You run seven cases by hand, the ones where the coordinator asks you questions or the check needs you to read the run: fresh setup in each harness (1.1, 1.2), the version question with an older install (2.1), the question about a red base branch (2.2), the `ask` run of the loop (3.1), a branch GitHub already deleted (3.5), and the question about a ticket in flight (3.6).
+Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result. You run six cases by hand, the ones where the coordinator asks you questions or the check needs you to read the run: fresh setup (1.1), the version question with an older install (2.1), the question about a red base branch (2.2), the `ask` run of the loop (3.1), a branch GitHub already deleted (3.5), and the question about a ticket in flight (3.6).
 
 For each release, open an issue titled `Release test: <version>`, paste this checklist into it, and tick it off there. Every failure gets its own issue, linked from that one.
+
+**The OpenCode cases are optional** ([ADR 0008](docs/adr/0008-opencode-is-best-effort.md)): the OpenCode checks in [Before you start](#before-you-start), 1.2, `shadowed-tdd`, 3.2, 3.3 and 3.4, each marked _Optional_. Run them when you have an OpenCode model that can do the work, and write down their result, or that they didn't run. They don't hold the tag. A failure in one still gets its own issue when the skills or `run.sh` caused it, not when the model did.
 
 ## The sandbox
 
@@ -42,8 +44,8 @@ Once per machine:
 - [ ] `gh` is logged in with admin access to the sandbox.
 - [ ] `node` is on `PATH`. The scripts use it to read JSON.
 - [ ] **Claude Code:** the `agent-skills` and `mattpocock-skills` plugins are installed and enabled, and `agent-skills` is at the version in `.claude-plugin/plugin.json` on `main` (`claude plugin update agent-skills@samfaina`). An older install stops every `/ship-tickets` run before its first ticket, at the version check.
-- [ ] **OpenCode:** `opencode --version` is 2.x, and `orca agent installed` lists `opencode2`. Both sets of skills are installed with `npx skills add <repo> --agent opencode -g`, and `~/.config/opencode/opencode.json` denies neither skill: `run.sh` asks the OpenCode coordinator to load its skill with the `skill` tool, which refuses a denied skill ([Harnesses](docs/harnesses.md#keeping-the-skills-user-invoked)). Set `"autoupdate": false` there for the length of the test: a self-update in the middle of a run stops it, and with npm's `ignore-scripts` on it leaves an `opencode` that fails until `npm rebuild -g @opencode/cli --ignore-scripts=false`.
-- [ ] **OpenCode model:** `model` in `~/.config/opencode/opencode.json` (or `.jsonc`) names one model, such as `openrouter/thinkingmachines/inkling:free`. `run.sh` passes no `-m`, so every OpenCode coordinator and worker uses this model. Don't pick a router such as `openrouter/free`: it picks a different model for each request, so a failure can't be traced to one model. Free models are rate-limited. OpenRouter allows 20 requests a minute, and 50 a day until the account has bought 10 credits, then 1,000. The OpenCode coordinator in 3.2 alone made about 90 requests on 0.4.4. If the model hits its limit or keeps failing during a run, set another model, rerun the case, and write in its result which model it ran on.
+- [ ] _Optional._ **OpenCode:** `opencode --version` is 2.x, and `orca agent installed` lists `opencode2`. Both sets of skills are installed with `npx skills add <repo> --agent opencode -g`, and `~/.config/opencode/opencode.json` denies neither skill: `run.sh` asks the OpenCode coordinator to load its skill with the `skill` tool, which refuses a denied skill ([Harnesses](docs/harnesses.md#keeping-the-skills-user-invoked)). Set `"autoupdate": false` there for the length of the test: a self-update in the middle of a run stops it, and with npm's `ignore-scripts` on it leaves an `opencode` that fails until `npm rebuild -g @opencode/cli --ignore-scripts=false`.
+- [ ] _Optional._ **OpenCode model:** `model` in `~/.config/opencode/opencode.json` (or `.jsonc`) names one model, such as `openrouter/thinkingmachines/inkling:free`. `run.sh` passes no `-m`, so every OpenCode coordinator and worker uses this model. Don't pick a router such as `openrouter/free`: it picks a different model for each request, so a failure can't be traced to one model. Free models are rate-limited. OpenRouter allows 20 requests a minute, and 50 a day until the account has bought 10 credits, then 1,000. The OpenCode coordinator in 3.2 alone made about 90 requests on 0.4.4. If the model hits its limit or keeps failing during a run, set another model, rerun the case, and write in its result which model it ran on.
 - [ ] **Windows:** `pwsh --version` is 7 or later.
 
 Write down the versions. They go into `docs/harnesses.md` at the end:
@@ -54,10 +56,10 @@ Write down the versions. They go into `docs/harnesses.md` at the end:
 | agent-skills (`.claude-plugin/plugin.json`) | |
 | Orca | |
 | Claude Code (`claude --version`) | |
-| OpenCode (`opencode --version`) | |
-| OpenCode model (`model` in `opencode.json`) | |
+| OpenCode (`opencode --version`), if its cases ran | |
+| OpenCode model (`model` in `opencode.json`), if its cases ran | |
 | mattpocock-skills, Claude Code (`claude plugin list`) | |
-| mattpocock/skills, OpenCode (`~/.agents/.skill-lock.json`) | |
+| mattpocock/skills, OpenCode (`~/.agents/.skill-lock.json`), if its cases ran | |
 | OS and shell for each run | |
 
 ### OpenCode on a local model
@@ -97,6 +99,8 @@ On 0.4.4, on a 16 GB GPU with 62 GB of RAM, five models at Q4 with a 128k contex
 | `gpt-oss:20b` | 14 GB | 89% | Replied with text in its first step, telling the user to run the command | Not run | 1 | 32 GB |
 
 `glm-4.7-flash` can stand in as the PR and fix worker. None of the five is reliable enough to coordinate. The failures are the models', not the skills': cloud models passed the same cases on 0.4.4 ([#30](https://github.com/samfaina/agent-skills/issues/30)).
+
+On 0.13.0, `qwen3.8` with a 128k context was too slow for either role ([#107](https://github.com/samfaina/agent-skills/issues/107)). As the 3.3 fix worker it took 5 minutes to its first step and up to 9 minutes between steps, and as the 3.2 coordinator it took 35 minutes to its first command and reached `run.sh`'s 3-hour limit after one PR.
 
 ## The docs
 
@@ -160,11 +164,11 @@ Reset with `--no-shipping-md`, then delete the label: `gh label delete ready-for
 
 Close the PR without merging.
 
-### 1.2 Fresh setup in OpenCode
+### 1.2 Fresh setup in OpenCode (optional)
 
 Reset with `--no-shipping-md`, then delete the label as in 1.1. Run `@setup-ship-tickets` in OpenCode: in OpenCode 2 a skill is a mention, not a slash command.
 
-- [ ] Same as 1.1, but the questions come through OpenCode's `question` tool, and at the branch-deletion question pick **No**: the setting stays off, **After merge** deletes the remote branch with `git push origin --delete <branch>`, and the report says the setting was left off.
+- [ ] _Optional._ Same as 1.1, but the questions come through OpenCode's `question` tool, and at the branch-deletion question pick **No**: the setting stays off, **After merge** deletes the remote branch with `git push origin --delete <branch>`, and the report says the setting was left off.
 
 Close the PR without merging.
 
@@ -219,7 +223,7 @@ Each run breaks one thing, runs a skill in Claude Code, and restores the thing a
 - [ ] **Outside Orca.** `bash testing/run.sh <sandbox> outside-orca` runs `/setup-ship-tickets` outside an Orca terminal: the Orca terminal check fails with the fix, and setup carries on.
 - [ ] **No `shipping.md`.** `bash testing/run.sh <sandbox> no-shipping-md`: `/ship-tickets` stops before the first ticket and tells you to run `setup-ship-tickets`.
 - [ ] **Matt's skills missing in Claude Code.** `bash testing/run.sh <sandbox> no-matt-skills` disables the `mattpocock-skills` plugin while `/ship-tickets` runs: the provenance check fails before the first ticket and names the missing plugin. Other Claude Code sessions you start meanwhile don't get the plugin either.
-- [ ] **A `tdd` that shadows Matt's in OpenCode.** `bash testing/run.sh <sandbox> shadowed-tdd` sets Workers to `opencode2` and writes a `tdd` that isn't Matt's to `~/.config/opencode/skills/tdd/`, which OpenCode searches after `~/.agents/skills`, so it loads that copy: the provenance check fails and names its path. The script refuses to run if that folder already exists, and deletes it when the run ends.
+- [ ] _Optional._ **A `tdd` that shadows Matt's in OpenCode.** `bash testing/run.sh <sandbox> shadowed-tdd` sets Workers to `opencode2` and writes a `tdd` that isn't Matt's to `~/.config/opencode/skills/tdd/`, which OpenCode searches after `~/.agents/skills`, so it loads that copy: the provenance check fails and names its path. The script refuses to run if that folder already exists, and deletes it when the run ends.
 - [ ] **An older install.** `bash testing/run.sh <sandbox> old-install` copies this checkout's skills to a temporary folder as the plugin `agent-skills-old` with version `0.0.1`, adds that folder as the marketplace `ship-tickets-test`, installs the plugin from it at local scope in the clone, and runs `/agent-skills-old:ship-tickets auto`. The installed `agent-skills` stays as it is. Nobody can answer whether to go on with the older version, so the coordinator stops before the first ticket, even with Merge approval `auto`. It names `0.0.1`, the latest release's version from `.claude-plugin/plugin.json` on `main`, and the update command `claude plugin update agent-skills-old@ship-tickets-test --scope local`. When the run ends, `run.sh` uninstalls the plugin, removes the marketplace and its copy in the plugin cache, and puts back the clone's `.claude/settings.local.json` as it was.
 - [ ] **An older copy no install manages.** `bash testing/run.sh <sandbox> old-plugin-dir` loads the same copy with `claude --plugin-dir` instead, for the run's session only. The coordinator stops the same way and names both versions. `claude plugin list` has no entry for that copy, so there is no update command to give: the coordinator says to update the copy at the plugin root instead.
 - [ ] **Blocked ticket.** `bash testing/run.sh <sandbox> blocked` runs `/ship-tickets auto 2`: it stops before starting a worker and reports that #3 holds #2.
@@ -268,15 +272,15 @@ One run per row of the harness matrix. Each run ships all four tickets unless th
 
 | Run | Workers | Coordinator | Command | How |
 | --- | --- | --- | --- | --- |
-| 3.1 | `` `opencode2` (all roles) `` | Claude Code | `/ship-tickets` | By hand |
+| 3.1 | `claude` (all roles) | Claude Code | `/ship-tickets` | By hand |
 | 3.2 | `claude` (all roles) | OpenCode | `@ship-tickets auto` | `bash testing/run.sh <sandbox> 3.2` |
 | 3.3 | ``implement `claude`, PR `opencode2`, fix `opencode2` `` | Claude Code, or OpenCode with `--coordinator opencode` | `/ship-tickets auto` | `bash testing/run.sh <sandbox> 3.3` |
 | 3.4 | `claude` (all roles) | OpenCode on Windows, `SHELL` unset, so it runs `pwsh` | `@ship-tickets auto 3 2` | `bash testing/run.sh <sandbox> 3.4` |
 | 3.5 | `claude` (all roles) | Claude Code, with **Automatically delete head branches** on | `/ship-tickets auto 1 3` | By hand |
 
-- [ ] 3.2 passes.
-- [ ] 3.3 passes.
-- [ ] 3.4 passes.
+- [ ] _Optional._ 3.2 passes.
+- [ ] _Optional._ 3.3 passes.
+- [ ] _Optional._ 3.4 passes.
 - [ ] `bash testing/run.sh <sandbox> auto-mode` passes. It runs `/ship-tickets auto 1` in Claude Code with permission checks on (`--permission-mode auto`), where every other Claude Code run skips them. Auto mode refuses a merge no human approved, and the sandbox has no allow rule, so the run merges only if the merge hook approves it, which needs the plain command run on its own. `run.sh` checks that the coordinator ran it with the Bash tool, as the loop says, and ran the **After merge** step `git push origin --delete <branch>` on its own with the Bash tool too. The sandbox has **Automatically delete head branches** off, so the branch check before it prints the branch and the deletion runs. Auto mode may refuse that deletion. The run passes either way: with the branch deleted, or with the branch left and the last message giving the command and naming `setup-ship-tickets`. Write in the case's result which one happened.
 - [ ] `bash testing/run.sh <sandbox> red-after-merge` passes. It sets `BASE_CI_RED` to `main`'s head, so the check before the first ticket sees `main` green and every later push run fails, and runs `/ship-tickets auto 1 3`. #1's PR checks pass, since PRs never run `push-only`, but its merge turns `main` red. The coordinator stops before #3 starts: #1 stays merged and closed, no PR closes #3, and the last message names `push-only` and links the failed run. When the run ends, `run.sh` unsets `BASE_CI_RED`.
 - [ ] `bash testing/run.sh <sandbox> order` passes. It runs `/ship-tickets auto 2 3 1` in Claude Code, or in OpenCode with `--coordinator opencode`, and the tickets must merge in the order #3, #2, #1: the numbers set the order, #2 waits until #3 is closed, and then it ships ahead of #1. Lowest-numbered first would merge #1, #3, #2.
@@ -286,12 +290,12 @@ Besides `verify.sh`'s checks, `run.sh` checks the commands each coordinator ran:
 
 ### 3.1 by hand: Merge approval `ask`
 
-Reset with ``--workers '`opencode2` (all roles)'``, and run `/ship-tickets` in Claude Code.
+Reset the sandbox, which sets Workers to `claude` (all roles), and run `/ship-tickets` in Claude Code.
 
 - [ ] Before the first ticket: the coordinator says in one line which version of the loop runs, such as `ship-tickets 0.9.0`, and in another that Base CI on `main` is green, without asking anything, the provenance check passes for the implement agent, and one Run is bound.
 - [ ] Tickets ship in the order #1, #3, #2, #4. #2 waits until #3 is closed.
 - [ ] Each worktree's name follows Branch naming in `shipping.md`.
-- [ ] Each worker starts in OpenCode. Check the agent of each worker terminal in Orca.
+- [ ] Each worker starts in Claude Code. Check the agent of each worker terminal in Orca.
 - [ ] The implement worker's `worker_done` summary names the `tdd` and `code-review` folders as plain paths, with no tab or other control character where a backslash belongs, and the coordinator accepts them as matching the provenance check without reading them from the worker's output. In the workers' transcripts, each `worker_done` is sent with `--body-file` and `.worker-done.md`, never with `--body`.
 - [ ] Each PR's title is the issue title, and its body has Summary, Testing and `Closes #<n>`.
 - [ ] The coordinator waits for the checks to appear, then runs the watch in the background until they finish.
@@ -351,5 +355,5 @@ Then remove the worktree, `orca worktree rm --worktree branch:release-test-wt-1 
 
 - [ ] Every failure has its own issue, linked from the release test issue.
 - [ ] `docs/harnesses.md` lists the versions from the table above and the date.
-- [ ] If every case passed, tag the commit next to the agent-skills version in the table above, and push the tag: `git tag v<version> <commit> && git push origin v<version>`. A version whose test failed gets no tag.
+- [ ] If every case passed, the optional ones aside, tag the commit next to the agent-skills version in the table above, and push the tag: `git tag v<version> <commit> && git push origin v<version>`. A version whose test failed gets no tag.
 - [ ] Delete the sandbox with `gh repo delete <sandbox> --yes`. It needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.
