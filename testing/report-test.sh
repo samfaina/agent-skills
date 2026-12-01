@@ -223,44 +223,82 @@ EOF
 check "failed_runs: a run that timed out or couldn't start failed too" "$(printf '21\n22')" \
   "$(failed_runs < "$work/red-kinds.json")"
 
-# watch_coordinator: Orca is a stub here, one call per one-minute check. It
-# appends to the coordinator's log on each call listed in WRITES, writes the
-# status file on call FINISH, and reports the terminal exited on call EXIT.
+# watch_coordinator: Orca is a stub here, and the clock a file it moves on by
+# STEP seconds (60 unless set) per wait. It appends to the coordinator's log on
+# each wait listed in WRITES, writes the status file on wait FINISH, and
+# reports the terminal exited on wait EXIT. Otherwise it answers as Orca does
+# when a wait times out, unless EARLY is set: then as a wait that came back
+# unsatisfied before its timeout. FAILS makes every wait fail instead: `stale`
+# as Orca does for a handle it doesn't know, `down` with only an error on
+# stderr, `silent` with no output at all, `garbled` with output that isn't JSON.
+clock_seconds() { cat "$work/clock"; }
 orca() {
   local n
   n=$(($(cat "$work/calls") + 1))
   echo "$n" > "$work/calls"
+  echo $(($(cat "$work/clock") + ${STEP:-60})) > "$work/clock"
+  case ${FAILS:-} in
+    stale) echo '{"ok":false,"error":{"code":"terminal_handle_stale","message":"terminal_handle_stale"}}'; return 1 ;;
+    down) echo 'orca: the Orca app is not running' >&2; return 1 ;;
+    silent) return 0 ;;
+    garbled) echo 'Error: socket hang up'; return 1 ;;
+  esac
   case " ${WRITES:-} " in *" $n "*) echo "line $n" >> "$work/coord.log" ;; esac
   [ "$n" != "${FINISH:-}" ] || echo 0 > "$work/coord.status"
   if [ "$n" = "${EXIT:-}" ]; then
-    echo '{"result":{"wait":{"satisfied":true}}}'
+    echo '{"ok":true,"result":{"wait":{"satisfied":true}}}'
+  elif [ -n "${EARLY:-}" ]; then
+    echo '{"ok":true,"result":{"wait":{"satisfied":false}}}'
   else
-    echo '{"result":{"wait":{"satisfied":false}}}'
+    echo '{"ok":false,"error":{"code":"timeout","message":"timeout"}}'
+    return 1
   fi
 }
-# Runs watch_coordinator with <checks> and <quiet_limit> against the stub, and
-# prints what it returned and after how many checks.
+# Runs watch_coordinator with <max_minutes> and <quiet_minutes> against the
+# stub, and prints what it returned and after how many waits.
 watch_stub() {
   echo 0 > "$work/calls"
+  echo 1000 > "$work/clock"
   : > "$work/coord.log"
   rm -f "$work/coord.status"
   watch_coordinator term-1 "$work/coord.log" "$work/coord.status" "$@"
-  echo "$? after $(cat "$work/calls") checks"
+  echo "$? after $(cat "$work/calls") waits"
 }
-check "watch_coordinator: done once the coordinator writes its status" '0 after 3 checks' \
+check "watch_coordinator: done once the coordinator writes its status" '0 after 3 waits' \
   "$(WRITES='1 2' FINISH=3 watch_stub 10 5)"
-check "watch_coordinator: gives up once the log stays the same for the quiet limit" '1 after 4 checks' \
+check "watch_coordinator: gives up once the log stays the same for the quiet limit" '1 after 4 waits' \
   "$(WRITES='1' watch_stub 10 3)"
-check "watch_coordinator: gives up when the checks run out, apart from the quiet limit" '2 after 6 checks' \
+check "watch_coordinator: gives up when the time runs out, apart from the quiet limit" '2 after 6 waits' \
   "$(WRITES='1 2 3 4 5 6' watch_stub 6 3)"
-check "watch_coordinator: done when the status comes on the last check" '0 after 6 checks' \
+check "watch_coordinator: done when the status comes on the last wait" '0 after 6 waits' \
   "$(WRITES='1 2 3 4 5' FINISH=6 watch_stub 6 3)"
-check "watch_coordinator: done once the terminal exits" '0 after 2 checks' \
+check "watch_coordinator: done once the terminal exits" '0 after 2 waits' \
   "$(WRITES='1' EXIT=2 watch_stub 10 5)"
 # A worker wait writes nothing until it ends, so a stretch shorter than the
 # limit, however often it comes, keeps the watch going.
-check "watch_coordinator: quiet stretches shorter than the limit don't stop it" '0 after 9 checks' \
+check "watch_coordinator: quiet stretches shorter than the limit don't stop it" '0 after 9 waits' \
   "$(WRITES='1 4 7' FINISH=9 watch_stub 20 3)"
+# Waits that come back early, before their minute is up, count for the time
+# they took, not for a minute each.
+check "watch_coordinator: the quiet limit runs on the clock, not in waits" '1 after 19 waits' \
+  "$(WRITES='1' EARLY=1 STEP=10 watch_stub 10 3)"
+check "watch_coordinator: the overall limit runs on the clock, not in waits" '2 after 6 waits' \
+  "$(WRITES='1' EARLY=1 STEP=10 watch_stub 1 5)"
+
+# A wait that gives back no result ends the watch at once, with what Orca said
+# on stderr, rather than counting as a quiet minute.
+for fails in stale down silent garbled; do
+  check "watch_coordinator: stops on the first wait that fails ($fails)" '3 after 1 waits' \
+    "$(FAILS=$fails watch_stub 180 70 2> "$work/wait-$fails.err")"
+done
+check "watch_coordinator: says what Orca answered a failed wait with" 'terminal_handle_stale' \
+  "$(cat "$work/wait-stale.err")"
+check "watch_coordinator: says what Orca wrote on stderr for a failed wait" 'orca: the Orca app is not running' \
+  "$(cat "$work/wait-down.err")"
+check "watch_coordinator: says when Orca answered a wait with nothing" 'orca printed nothing (exit 0)' \
+  "$(cat "$work/wait-silent.err")"
+check "watch_coordinator: says what Orca printed when it isn't JSON" 'orca printed Error: socket hang up (exit 1)' \
+  "$(cat "$work/wait-garbled.err")"
 
 [ "$failures" = 0 ] || { echo "$failures failed" >&2; exit 1; }
 echo "PASS"
