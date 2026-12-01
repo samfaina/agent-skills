@@ -444,23 +444,20 @@ if $in_orca; then
   $windows && shell_args=(--shell git-bash)
   handle=$(orca terminal create --worktree "path:$clone" ${shell_args[@]+"${shell_args[@]}"} --title "release test $run" \
     --command "bash $(printf %q "$runner"); exit" --json | js 'd.result.terminal.handle')
-  # Loop runs take many minutes. Wait a minute at a time, for up to 3 hours,
-  # and give up on a coordinator whose output stops for 30 minutes: its
-  # longest quiet stretch is one 15-minute wait for a worker or for CI.
-  size=-1 quiet=0
-  for _ in $(seq 180); do
-    [ ! -e "$status" ] || break
-    exited=$(orca terminal wait --terminal "$handle" --for exit --timeout-ms 60000 --json 2>/dev/null \
-      | js 'd.result?.wait?.satisfied === true' 2>/dev/null || true)
-    [ "$exited" != true ] || break
-    now=$(wc -c < "$log" 2>/dev/null || echo 0)
-    if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else size=$now quiet=0; fi
-    if [ "$quiet" -ge 30 ]; then
-      orca terminal close --terminal "$handle" --json >/dev/null 2>&1 || true
-      echo "FAIL  the coordinator wrote nothing for 30 minutes, so this script closed its terminal. Output: $log" >&2
-      exit 1
-    fi
-  done
+  # Closes the coordinator however this script exits, first, so that one that
+  # ran out of time doesn't keep working on the sandbox the next case resets.
+  cleanups=("orca terminal close --terminal $(printf %q "$handle") --json >/dev/null 2>&1" ${cleanups[@]+"${cleanups[@]}"})
+  # Loop runs take many minutes. Wait for up to 3 hours, and give up on a
+  # coordinator whose output stops for longer than an hour: when the harness
+  # notifies a coordinator that a background command exited,
+  # ship-tickets-loop.md has it wait on a worker for up to an hour
+  # (--timeout-ms 3600000), writing nothing meanwhile.
+  max_minutes=180 quiet_minutes=70 watched=0
+  watch_coordinator "$handle" "$log" "$status" "$max_minutes" "$quiet_minutes" || watched=$?
+  case $watched in
+    1) echo "FAIL  the coordinator wrote nothing for $quiet_minutes minutes, so this script closes its terminal. Output: $log" >&2; exit 1 ;;
+    2) echo "FAIL  the coordinator didn't finish in $max_minutes minutes, so this script closes its terminal. Output: $log" >&2; exit 1 ;;
+  esac
 else
   bash "$runner"
 fi

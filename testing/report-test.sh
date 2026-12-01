@@ -2,7 +2,9 @@
 # Tests how run.sh and verify.sh read the coordinator's output: lib.sh's
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
-# plugin_version_regex, login_regex and failed_runs.
+# plugin_version_regex, login_regex and failed_runs. Also when
+# watch_coordinator, with which run.sh waits, stops waiting, against a stub of
+# Orca.
 # No network, no Orca, no coordinator.
 #
 #   report-test.sh
@@ -220,6 +222,45 @@ cat > "$work/red-kinds.json" <<'EOF'
 EOF
 check "failed_runs: a run that timed out or couldn't start failed too" "$(printf '21\n22')" \
   "$(failed_runs < "$work/red-kinds.json")"
+
+# watch_coordinator: Orca is a stub here, one call per one-minute check. It
+# appends to the coordinator's log on each call listed in WRITES, writes the
+# status file on call FINISH, and reports the terminal exited on call EXIT.
+orca() {
+  local n
+  n=$(($(cat "$work/calls") + 1))
+  echo "$n" > "$work/calls"
+  case " ${WRITES:-} " in *" $n "*) echo "line $n" >> "$work/coord.log" ;; esac
+  [ "$n" != "${FINISH:-}" ] || echo 0 > "$work/coord.status"
+  if [ "$n" = "${EXIT:-}" ]; then
+    echo '{"result":{"wait":{"satisfied":true}}}'
+  else
+    echo '{"result":{"wait":{"satisfied":false}}}'
+  fi
+}
+# Runs watch_coordinator with <checks> and <quiet_limit> against the stub, and
+# prints what it returned and after how many checks.
+watch_stub() {
+  echo 0 > "$work/calls"
+  : > "$work/coord.log"
+  rm -f "$work/coord.status"
+  watch_coordinator term-1 "$work/coord.log" "$work/coord.status" "$@"
+  echo "$? after $(cat "$work/calls") checks"
+}
+check "watch_coordinator: done once the coordinator writes its status" '0 after 3 checks' \
+  "$(WRITES='1 2' FINISH=3 watch_stub 10 5)"
+check "watch_coordinator: gives up once the log stays the same for the quiet limit" '1 after 4 checks' \
+  "$(WRITES='1' watch_stub 10 3)"
+check "watch_coordinator: gives up when the checks run out, apart from the quiet limit" '2 after 6 checks' \
+  "$(WRITES='1 2 3 4 5 6' watch_stub 6 3)"
+check "watch_coordinator: done when the status comes on the last check" '0 after 6 checks' \
+  "$(WRITES='1 2 3 4 5' FINISH=6 watch_stub 6 3)"
+check "watch_coordinator: done once the terminal exits" '0 after 2 checks' \
+  "$(WRITES='1' EXIT=2 watch_stub 10 5)"
+# A worker wait writes nothing until it ends, so a stretch shorter than the
+# limit, however often it comes, keeps the watch going.
+check "watch_coordinator: quiet stretches shorter than the limit don't stop it" '0 after 9 checks' \
+  "$(WRITES='1 4 7' FINISH=9 watch_stub 20 3)"
 
 [ "$failures" = 0 ] || { echo "$failures failed" >&2; exit 1; }
 echo "PASS"
