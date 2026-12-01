@@ -177,3 +177,22 @@ orca_worktrees() {
   orca worktree list --repo "id:$1" --json | js \
     'd.result.worktrees.filter((w) => !w.isMainWorktree).map((w) => w.id)'
 }
+
+# Waits for the coordinator in the Orca terminal <handle> one minute at a
+# time, for up to <checks> minutes. Returns 0 once <status> exists or the
+# terminal has exited, 1 once <log> has stayed the same size for
+# <quiet_limit> minutes in a row, and 2 when the <checks> minutes run out.
+watch_coordinator() {
+  local handle=$1 log=$2 status=$3 checks=$4 quiet_limit=$5 exited now size=-1 quiet=0
+  for _ in $(seq "$checks"); do
+    [ ! -e "$status" ] || return 0
+    exited=$(orca terminal wait --terminal "$handle" --for exit --timeout-ms 60000 --json 2>/dev/null \
+      | js 'd.result?.wait?.satisfied === true' 2>/dev/null || true)
+    [ "$exited" != true ] || return 0
+    now=$(wc -c 2>/dev/null < "$log" || echo 0)
+    if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else size=$now quiet=0; fi
+    [ "$quiet" -lt "$quiet_limit" ] || return 1
+  done
+  [ ! -e "$status" ] || return 0
+  return 2
+}
