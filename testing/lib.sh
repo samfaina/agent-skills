@@ -193,7 +193,7 @@ clock_seconds() {
 # Runs in a subshell, which removes the file Orca's stderr goes to on exit.
 watch_coordinator() (
   local handle=$1 log=$2 status=$3 max_minutes=$4 quiet_minutes=$5
-  local start now quiet_since out code waited said errors size=-1 grown
+  local start now quiet_since out code waited said errors size=-1 log_size
   errors=$(mktemp)
   trap 'rm -f "$errors"' EXIT
   start=$(clock_seconds) quiet_since=$start
@@ -202,14 +202,16 @@ watch_coordinator() (
     code=0
     out=$(orca terminal wait --terminal "$handle" --for exit --timeout-ms 60000 --json 2> "$errors") || code=$?
     # Orca answers a wait that times out with an error, and exits 1.
-    waited=$(printf '%s' "$out" | js       'd.result?.wait ? (d.result.wait.satisfied === true ? "exited" : "waiting") : d.error?.code === "timeout" ? "waiting" : `failed ${d.error?.message ?? ""}`'       2>/dev/null)
+    waited=$(printf '%s' "$out" | js \
+      'd.result?.wait ? (d.result.wait.satisfied === true ? "exited" : "waiting") : d.error?.code === "timeout" ? "waiting" : `failed ${d.error?.message ?? ""}`' \
+      2>/dev/null || true)
     case $waited in
       exited) return 0 ;;
       waiting) ;;
       *)
         said=${waited#failed}
         said=${said# }
-        [ ! -s "$errors" ] || said="${said:+$said; }$(tr -d '' < "$errors" | paste -sd ' ' -)"
+        [ ! -s "$errors" ] || said="${said:+$said; }$(tr -d '\r' < "$errors" | paste -sd ' ' -)"
         if [ -z "$said" ]; then
           if [ -n "$out" ]; then said="orca printed $out (exit $code)"; else said="orca printed nothing (exit $code)"; fi
         fi
@@ -218,8 +220,8 @@ watch_coordinator() (
         ;;
     esac
     now=$(clock_seconds)
-    grown=$(wc -c 2>/dev/null < "$log" || echo 0)
-    [ "$grown" = "$size" ] || size=$grown quiet_since=$now
+    log_size=$(wc -c 2>/dev/null < "$log" || echo 0)
+    [ "$log_size" = "$size" ] || size=$log_size quiet_since=$now
     [ $((now - quiet_since)) -lt $((quiet_minutes * 60)) ] || return 1
     [ $((now - start)) -lt $((max_minutes * 60)) ] || break
   done
