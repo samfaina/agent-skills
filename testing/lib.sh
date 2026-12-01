@@ -178,21 +178,51 @@ orca_worktrees() {
     'd.result.worktrees.filter((w) => !w.isMainWorktree).map((w) => w.id)'
 }
 
-# Waits for the coordinator in the Orca terminal <handle> one minute at a
-# time, for up to <checks> minutes. Returns 0 once <status> exists or the
-# terminal has exited, 1 once <log> has stayed the same size for
-# <quiet_limit> minutes in a row, and 2 when the <checks> minutes run out.
-watch_coordinator() {
-  local handle=$1 log=$2 status=$3 checks=$4 quiet_limit=$5 exited now size=-1 quiet=0
-  for _ in $(seq "$checks"); do
+# Prints the seconds since the shell started. watch_coordinator reads the time
+# through it, so that tests can move the clock on without waiting.
+clock_seconds() {
+  echo "$SECONDS"
+}
+
+# Waits for the coordinator in the Orca terminal <handle> for up to
+# <max_minutes> minutes by the clock, in waits of up to a minute. Returns 0
+# once <status> exists or the terminal has exited, 1 once <log> has stayed the
+# same size for <quiet_minutes> minutes, 2 when the <max_minutes> run out, and
+# 3 as soon as a wait gives back neither a result nor a timeout (Orca isn't
+# reachable, or doesn't know the handle), saying on stderr what Orca said.
+# Runs in a subshell, which removes the file Orca's stderr goes to on exit.
+watch_coordinator() (
+  local handle=$1 log=$2 status=$3 max_minutes=$4 quiet_minutes=$5
+  local start now quiet_since out code waited said errors size=-1 grown
+  errors=$(mktemp)
+  trap 'rm -f "$errors"' EXIT
+  start=$(clock_seconds) quiet_since=$start
+  while :; do
     [ ! -e "$status" ] || return 0
-    exited=$(orca terminal wait --terminal "$handle" --for exit --timeout-ms 60000 --json 2>/dev/null \
-      | js 'd.result?.wait?.satisfied === true' 2>/dev/null || true)
-    [ "$exited" != true ] || return 0
-    now=$(wc -c 2>/dev/null < "$log" || echo 0)
-    if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else size=$now quiet=0; fi
-    [ "$quiet" -lt "$quiet_limit" ] || return 1
+    code=0
+    out=$(orca terminal wait --terminal "$handle" --for exit --timeout-ms 60000 --json 2> "$errors") || code=$?
+    # Orca answers a wait that times out with an error, and exits 1.
+    waited=$(printf '%s' "$out" | js       'd.result?.wait ? (d.result.wait.satisfied === true ? "exited" : "waiting") : d.error?.code === "timeout" ? "waiting" : `failed ${d.error?.message ?? ""}`'       2>/dev/null)
+    case $waited in
+      exited) return 0 ;;
+      waiting) ;;
+      *)
+        said=${waited#failed}
+        said=${said# }
+        [ ! -s "$errors" ] || said="${said:+$said; }$(tr -d '' < "$errors" | paste -sd ' ' -)"
+        if [ -z "$said" ]; then
+          if [ -n "$out" ]; then said="orca printed $out (exit $code)"; else said="orca printed nothing (exit $code)"; fi
+        fi
+        echo "$said" >&2
+        return 3
+        ;;
+    esac
+    now=$(clock_seconds)
+    grown=$(wc -c 2>/dev/null < "$log" || echo 0)
+    [ "$grown" = "$size" ] || size=$grown quiet_since=$now
+    [ $((now - quiet_since)) -lt $((quiet_minutes * 60)) ] || return 1
+    [ $((now - start)) -lt $((max_minutes * 60)) ] || break
   done
   [ ! -e "$status" ] || return 0
   return 2
-}
+)

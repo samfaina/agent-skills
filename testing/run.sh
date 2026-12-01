@@ -453,10 +453,11 @@ if $in_orca; then
   # ship-tickets-loop.md has it wait on a worker for up to an hour
   # (--timeout-ms 3600000), writing nothing meanwhile.
   max_minutes=180 quiet_minutes=70 watched=0
-  watch_coordinator "$handle" "$log" "$status" "$max_minutes" "$quiet_minutes" || watched=$?
+  wait_error=$(watch_coordinator "$handle" "$log" "$status" "$max_minutes" "$quiet_minutes" 2>&1) || watched=$?
   case $watched in
     1) echo "FAIL  the coordinator wrote nothing for $quiet_minutes minutes, so this script closes its terminal. Output: $log" >&2; exit 1 ;;
     2) echo "FAIL  the coordinator didn't finish in $max_minutes minutes, so this script closes its terminal. Output: $log" >&2; exit 1 ;;
+    3) echo "FAIL  couldn't wait on the coordinator's terminal: $wait_error. Output: $log" >&2; exit 1 ;;
   esac
 else
   bash "$runner"
