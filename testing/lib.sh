@@ -28,10 +28,10 @@ first_match() {
   grep -Ei -m 1 -- "$1" "$2" || true
 }
 
-# Prints how many times the extended regex <regex> matches <file>, case
-# ignored: two matches on one line count as two.
-match_count() {
-  { grep -Eio -- "$1" "$2" || true; } | wc -l | tr -d ' '
+# Prints how many lines of <file> match the extended regex <regex>, case
+# ignored: two matches on one line count as one.
+matching_lines() {
+  grep -Eic -- "$1" "$2" || true
 }
 
 # Prints each of the PR numbers after <file> that the file doesn't link, as

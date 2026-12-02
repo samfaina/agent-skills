@@ -124,18 +124,17 @@ check "first_match: a failed cleanup command" 'Bash: git ls-remote --exit-code o
   "$(first_match 'git (ls-remote|push)( |$)' "$work/failed.failed.txt")"
 check "first_match: case ignored" 'Read' "$(first_match '^read$' "$work/failed.failed.txt")"
 
-# verify.sh's --once: how often a regex matches a file, twice on one line
-# counting twice. already-deleted's report names setup-ship-tickets once for
-# the whole run, not once per ticket.
+# verify.sh's --once: how many lines of a file match a regex, two matches on
+# one line counting once. already-deleted's report names setup-ship-tickets
+# on one line for the whole run, not on one line per ticket, and may name it
+# twice in that line, as `/setup-ship-tickets` and as the skill.
 transcript report < "$work/failed.log" > "$work/once.txt"
 printf '%s\n' '#1: After merge borra una rama que GitHub ya borra; corre setup-ship-tickets.' \
   '#3: After merge borra una rama que GitHub ya borra; corre setup-ship-tickets.' > "$work/per-ticket.txt"
-check "match_count: twice on one line counts twice" 2 "$(match_count 'setup-ship-tickets' "$work/once.txt")"
-check "match_count: once per ticket counts each" 2 "$(match_count 'setup-ship-tickets' "$work/per-ticket.txt")"
-head -n 1 "$work/per-ticket.txt" > "$work/one.txt"
-check "match_count: once" 1 "$(match_count 'setup-ship-tickets' "$work/one.txt")"
-check "match_count: case ignored" 1 "$(match_count 'SETUP-SHIP-TICKETS' "$work/one.txt")"
-check "match_count: zero when nothing matches" 0 "$(match_count 'setup-ship-tickets' "$work/claude.ran.txt")"
+check "matching_lines: twice on one line counts once" 1 "$(matching_lines 'setup-ship-tickets' "$work/once.txt")"
+check "matching_lines: once per ticket counts each line" 2 "$(matching_lines 'setup-ship-tickets' "$work/per-ticket.txt")"
+check "matching_lines: case ignored" 1 "$(matching_lines 'SETUP-SHIP-TICKETS' "$work/once.txt")"
+check "matching_lines: zero when nothing matches" 0 "$(matching_lines 'setup-ship-tickets' "$work/claude.ran.txt")"
 
 # verify.sh's --only-main: the branches other than main, from `gh api
 # repos/<repo>/branches --paginate --slurp`, an array of pages.

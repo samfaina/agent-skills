@@ -375,7 +375,7 @@ wait_for_head_run() {
 # them on.
 # `not_ran` patterns must match no command the coordinator ran, and
 # `not_failed` patterns no tool call of its that failed. `reported_once`
-# patterns must match its last message exactly once. `only_main` runs leave
+# patterns must match exactly one line of its last message. `only_main` runs leave
 # the sandbox no branch but main.
 # `known_failure` runs go on with main red: main's head before the run and
 # each ticket's merge commit have a failed push run, which the report links.

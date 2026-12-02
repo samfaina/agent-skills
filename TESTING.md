@@ -142,7 +142,7 @@ A run that has to stop before its first ticket passes when no PR and no worktree
 
 You can also run `verify.sh` on its own after a run, with the tickets in the order they must merge: `bash testing/verify.sh <sandbox> 1 3 2 4`. It checks the last message only with `--report <run>-<time>.report.txt`.
 
-`bash testing/report-test.sh` tests how `run.sh` and `verify.sh` read the coordinator's output, with no network: the said, ran and report files from a Claude Code and an OpenCode event log, the check that the report links each PR, the check that it gives a refused cleanup's command, the checks that the run opened no issue and posted no comment on one, the failed tool calls an event log shows, the checks that no line matches a pattern and that a pattern matches exactly once, the branches left besides `main`, the regex `run.sh` matches the version of the loop against, the regex it matches an assignee's login against, never inside a URL, how `verify.sh` picks the failed Base CI runs of a commit, and when `run.sh` stops waiting for the coordinator: once it finishes, once its output stays the same for the quiet limit or the time runs out, both measured on a clock the test moves on, or at once, with Orca's message, when a wait on its terminal fails.
+`bash testing/report-test.sh` tests how `run.sh` and `verify.sh` read the coordinator's output, with no network: the said, ran and report files from a Claude Code and an OpenCode event log, the check that the report links each PR, the check that it gives a refused cleanup's command, the checks that the run opened no issue and posted no comment on one, the failed tool calls an event log shows, the checks that no line matches a pattern and that exactly one line does, the branches left besides `main`, the regex `run.sh` matches the version of the loop against, the regex it matches an assignee's login against, never inside a URL, how `verify.sh` picks the failed Base CI runs of a commit, and when `run.sh` stops waiting for the coordinator: once it finishes, once its output stays the same for the quiet limit or the time runs out, both measured on a clock the test moves on, or at once, with Orca's message, when a wait on its terminal fails.
 
 ### Answered runs
 
@@ -281,7 +281,7 @@ One run per row of the harness matrix. Each run ships all four tickets unless th
   - #1 and #3 merged and closed, as in every loop run;
   - the coordinator ran no `git push origin --delete` and no `ls-remote` with `--exit-code`, and none of its `git ls-remote` or `git push` calls failed;
   - `gh api repos/<sandbox>/branches` lists only `main`;
-  - the last message names `setup-ship-tickets` exactly once: the report says once for the whole run, not once per ticket, that **After merge** deletes a branch GitHub already deletes. Each mention counts, so a report that names it twice in one sentence fails too.
+  - exactly one line of the last message names `setup-ship-tickets`: the report says once for the whole run, not once per ticket, that **After merge** deletes a branch GitHub already deletes. Two mentions on that line, such as `/setup-ship-tickets` and the skill's name, count as one.
 
   When the run ends, passed or failed, `run.sh` turns the setting off again, as the next reset does too.
 - [ ] _Read in the logs_ of `already-deleted`: the final report's one mention of `setup-ship-tickets` says that `shipping.md`'s **After merge** deletes a branch GitHub's **Automatically delete head branches** already deletes.

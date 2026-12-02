@@ -20,8 +20,8 @@
 #                       case-insensitive (repeatable)
 #   --absent <regex>    no line of the last --log file matches this extended
 #                       regex, case-insensitive (repeatable)
-#   --once <regex>      the last --log file matches this extended regex
-#                       exactly once, case-insensitive (repeatable)
+#   --once <regex>      exactly one line of the last --log file matches this
+#                       extended regex, case-insensitive (repeatable)
 #   --report <file>     the coordinator's last message, which must link each
 #                       merged PR as /pull/<n> (without it, the check is
 #                       skipped; a --stopped run skips it too)
@@ -126,9 +126,9 @@ check_log() {
   for i in ${onces[@]+"${!onces[@]}"}; do
     file=${once_logs[$i]} regex=${onces[$i]}
     [ -e "$file" ] || fail "coordinator output: $file is missing"
-    count=$(match_count "$regex" "$file")
-    [ "$count" = 1 ] || fail "coordinator output: /$regex/ matches $count times in $file, not once"
-    ok "coordinator output matches /$regex/ once ($(basename "$file"))"
+    count=$(matching_lines "$regex" "$file")
+    [ "$count" = 1 ] || fail "coordinator output: /$regex/ matches $count lines in $file, not one"
+    ok "coordinator output matches /$regex/ on one line ($(basename "$file"))"
   done
 }
 
