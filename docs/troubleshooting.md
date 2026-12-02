@@ -21,7 +21,7 @@ The skills are installed twice in the same harness, usually once through the plu
 
 ## An older version of the loop runs
 
-The harness loads the copy of the skills you installed, and that copy keeps its version until you update it, so two repos can run different versions of the same `/ship-tickets`. Before the first ticket, the coordinator compares its version with the latest release. When it is older, it shows both versions and the update command, such as `claude plugin update agent-skills@samfaina --scope user`, and asks whether to go on or stop. Pick **Stop**, run the command, start a new session, and run the skill again. In a run where no one can answer, the loop stops there.
+The harness loads the copy of the skills you installed, and that copy keeps its version until you update it, so two repos can run different versions of the same `/ship-tickets`. Before the first ticket, the coordinator compares its version with the latest release. When it is older, it shows both versions and the update command, such as `claude plugin update agent-skills@samfaina --scope user`, and asks whether to go on or stop. Pick **Stop**, run the command, start a new session, and run the skill again. When no one can answer, because the harness has no question tool or the question came back without an answer, the loop stops there. A run without a terminal, such as `claude -p`, still asks when its harness offers the question tool.
 
 The final report names the version that ran, and `/setup-ship-tickets` reports an older version as a preflight failure. A copy from `npx skills add` has no `plugin.json` to read, so the coordinator says the version is unknown and goes on.
 
@@ -71,7 +71,7 @@ No check started within 10 minutes of a push to the PR. If no checks run on PRs 
 
 ## The base branch is red before the first ticket
 
-The Base CI runs on the base branch's last commit failed before the loop started, so every ticket would build on a red base, and its failures would be hard to tell from new ones. The coordinator shows the failed jobs and the run links and asks whether to go on or stop, even with Merge approval `auto`. In a run where no one can answer, it stops there.
+The Base CI runs on the base branch's last commit failed before the loop started, so every ticket would build on a red base, and its failures would be hard to tell from new ones. The coordinator shows the failed jobs and the run links and asks whether to go on or stop, even with Merge approval `auto`. When no one can answer, because the harness has no question tool or the question came back without an answer, it stops there.
 
 Pick **Stop** to fix the base branch first, then run the skill again. Pick **Go on** to ship anyway: the failed jobs become known failures, which don't stop the loop after a merge while they keep failing. A ticket that breaks one of those jobs in a new way goes unnoticed, and the final report says so.
 

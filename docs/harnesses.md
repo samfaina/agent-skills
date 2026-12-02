@@ -75,6 +75,8 @@ Setup asks about the fields it can't settle, and with Merge approval `ask` the l
 | OpenCode | The `question` tool. |
 | Others | Plain text in the session. Reply in the chat. |
 
+The loop asks with the question tool also in a run without a terminal, such as `claude -p`, and takes what the tool returns as your answer. In a harness with no question tool, or when the tool comes back without an answer, four of its questions take a set answer instead: on an older version or a red base branch, the loop stops before the first ticket; a named ticket already in flight is skipped; and the follow-ups are only listed, none opened.
+
 ## Waiting on CI and workers
 
 Once the PR is open, the coordinator waits for GitHub to list the checks and then runs `gh pr checks --watch` until they finish, which can take many minutes. From the first worker on, it waits on each worker's messages (`orca orchestration check --wait` with an explicit `--timeout-ms`) the same way, and on a timeout waits again rather than end its turn as Orca's receipt says, since under `claude -p` or `opencode run` ending the turn ends the process. How it waits depends on the harness:
