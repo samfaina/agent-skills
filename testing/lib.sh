@@ -80,6 +80,13 @@ login_regex() {
   printf '(^|[^%s@-]|(^|[^%s-])@)%s([^%s-]|\\.([^A-Za-z0-9_-]|$)|$)\n' "$edge" "$edge" "$1" "$edge"
 }
 
+# Prints an extended regex that matches the path <path> as a coordinator may
+# write it: with forward slashes or backslashes, and with or without its
+# drive letter.
+path_regex() {
+  MSYS_NO_PATHCONV=1 node -e 'console.log(process.argv[1].replace(/^[A-Za-z]:/, "").split(/[\\/]+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+"))' -- "$1"
+}
+
 # Prints a version_regex of each enabled agent-skills install's version, from
 # the JSON of `claude plugin list --json` on stdin. Prints nothing when none
 # is enabled.

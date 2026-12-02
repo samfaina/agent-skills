@@ -7,8 +7,16 @@
 # terminal in the sandbox's clone, waits for it, and ends with verify.sh's
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md
 # no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight
-# in-flight-named red-base setup-noop outside-orca. The coordinator's output
-# goes to testing/logs/.
+# in-flight-named red-base setup-noop outside-orca, and the answered runs
+# version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip
+# merge-hook-ask. The coordinator's output goes to testing/logs/.
+#
+# An answered run starts a Claude Code coordinator with the answering hook
+# (ask-hook.mjs) and the permission host (permission-host.mjs), so that
+# `claude -p` offers AskUserQuestion and the run answers it by intent
+# (answers.mjs, ADR 0009). Their files go in this script's temporary folder,
+# never in the clone, and a liveness check (answered.mjs) confirms both are
+# live before the coordinator starts.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,6 +25,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
   echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
+  echo "answered runs: version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
 
@@ -92,8 +101,9 @@ shadow_tdd() {
 
 # Writes this checkout's skills as an older release, agent-skills-old 0.0.1,
 # to $work/old-plugin, and expects the coordinator to name both versions.
+# Keeps the latest release's version in `latest`.
+latest=''
 old_plugin() {
-  local latest
   latest=$(latest_release)
   [ -n "$latest" ] || { echo "Can't read the latest release's version." >&2; exit 1; }
   old_plugin_folder "$here/.." "$work/old-plugin"
@@ -136,13 +146,19 @@ set_base_ci_red_after_head() {
   echo "Set BASE_CI_RED to ${head:0:7}: main's push runs fail from the next commit on"
 }
 
-# Assigns ticket <n> to the gh user, and expects the report to name them.
+# Assigns ticket <n> to the gh user, whose login it keeps in `assignee`.
+assignee=''
 assign_ticket() {
-  local n=$1 login
-  login=$(gh api user --jq .login)
-  gh issue edit "$n" --repo "$repo" --add-assignee "$login" >/dev/null
-  reported+=("$(login_regex "$login")")
-  echo "Assigned #$n to $login"
+  local n=$1
+  assignee=$(gh api user --jq .login)
+  gh issue edit "$n" --repo "$repo" --add-assignee "$assignee" >/dev/null
+  echo "Assigned #$n to $assignee"
+}
+
+# Assigns ticket <n> to the gh user, and expects the report to name them.
+assign_reported_ticket() {
+  assign_ticket "$1"
+  reported+=("$(login_regex "$assignee")")
 }
 
 # Opens a PR that closes ticket <n>, from a branch of one empty commit on
@@ -155,24 +171,34 @@ open_closing_pr() {
   echo "${url##*/}"
 }
 
-# Puts three tickets in flight, one signal each, and expects the report to
-# name each signal: #1 gets a linked Orca worktree, #2 an open PR that closes
-# it, and #4 an assignee. #3's only closing PR is closed, which doesn't count,
-# so #3 ships, and then #2, which it blocked, is still in flight.
-in_flight_worktree=release-test-wt-1 in_flight_worktree_id='' prepared_prs=()
-put_in_flight() {
-  local pr
+# Creates the Orca worktree release-test-wt-1, linked to #1, and expects the
+# report to name it. Keeps its id, and in `in_flight_worktree_path` a regex
+# of its path, with either slash and without the drive.
+in_flight_worktree=release-test-wt-1 in_flight_worktree_id='' in_flight_worktree_path='' prepared_prs=()
+link_worktree_to_1() {
+  local found
   orca worktree create --repo "id:$repo_id" --name "$in_flight_worktree" --branch "$in_flight_worktree" \
     --issue 1 --base-branch origin/main --setup skip --no-parent --json >/dev/null
-  in_flight_worktree_id=$(orca worktree list --repo "id:$repo_id" --json | js \
-    'd.result.worktrees.filter((w) => w.linkedIssue === 1 && w.branch === `refs/heads/${a[1]}`).map((w) => w.id)' \
+  found=$(orca worktree list --repo "id:$repo_id" --json | js \
+    'd.result.worktrees.filter((w) => w.linkedIssue === 1 && w.branch === `refs/heads/${a[1]}`).map((w) => w.id + "\t" + w.path)' \
     "$in_flight_worktree")
-  [ -n "$in_flight_worktree_id" ] || { echo "Orca lists no worktree $in_flight_worktree linked to #1." >&2; exit 1; }
+  [ -n "$found" ] || { echo "Orca lists no worktree $in_flight_worktree linked to #1." >&2; exit 1; }
+  in_flight_worktree_id=${found%%$'\t'*}
+  in_flight_worktree_path=$(path_regex "${found#*$'\t'}")
   # In case run.sh exits before remove_in_flight_worktree. Fails quietly once
   # that has run.
   cleanups+=("orca worktree rm --worktree $(printf %q "id:$in_flight_worktree_id") --force --json >/dev/null 2>&1")
   reported+=("$in_flight_worktree")
   echo "Created the Orca worktree $in_flight_worktree, linked to #1"
+}
+
+# Puts three tickets in flight, one signal each, and expects the report to
+# name each signal: #1 gets a linked Orca worktree, #2 an open PR that closes
+# it, and #4 an assignee. #3's only closing PR is closed, which doesn't count,
+# so #3 ships, and then #2, which it blocked, is still in flight.
+put_in_flight() {
+  local pr
+  link_worktree_to_1
   pr=$(open_closing_pr 2)
   prepared_prs+=("$pr")
   reported+=("/pull/$pr([^0-9]|\$)")
@@ -181,7 +207,7 @@ put_in_flight() {
   prepared_prs+=("$pr")
   gh pr close "$pr" --repo "$repo" >/dev/null
   echo "Opened and closed PR #$pr, which closes #3"
-  assign_ticket 4
+  assign_reported_ticket 4
 }
 
 # Removes put_in_flight's worktree once the coordinator exits, so verify.sh's
@@ -193,6 +219,114 @@ remove_in_flight_worktree() {
     || { echo "FAIL  the coordinator removed $in_flight_worktree, the worktree linked to #1" >&2; exit 1; }
   orca worktree rm --worktree "id:$in_flight_worktree_id" --force --json >/dev/null
   echo "Removed the Orca worktree $in_flight_worktree"
+}
+
+# Removes the worktree the loop left for ticket <n> when it stopped there, as
+# it must, so that verify.sh's check that no worktree is left catches any
+# other.
+remove_stopped_worktree() {
+  local n=$1 ids id
+  ids=$(orca worktree list --repo "id:$repo_id" --json | js \
+    'd.result.worktrees.filter((w) => !w.isMainWorktree && w.linkedIssue === +a[1]).map((w) => w.id)' "$n")
+  for id in $ids; do
+    orca worktree rm --worktree "id:$id" --force --json >/dev/null
+    echo "Removed the Orca worktree the loop left for #$n"
+  done
+}
+
+# Adds an answers entry: the questions whose text matches the regex <when>
+# get <intent>, then each next one, the last repeating. answers.mjs lists the
+# intents. Makes the run an answered one.
+answer() {
+  local when=$1 intent
+  shift
+  answered=true
+  answers+=(--when "$when")
+  for intent in "$@"; do answers+=(--intent "$intent"); done
+}
+
+# The question a loop run's coordinator asks after its final report, if any
+# worker reported a follow-up, answered None, which opens and folds nothing,
+# as verify.sh's checks require. It names the follow-ups, which can name
+# anything, a PR, push-only or a worktree among them, so its entry comes
+# first and matches the one thing no other question of the loop has: an
+# option labelled None.
+answer_follow_ups_none() {
+  answer '^(none|ninguno|ninguna|nada)( \(.*\))?$' none
+}
+
+# The version question with the older install: it names 0.0.1, the latest
+# release and the update command, and offers Stop first. Answers <intent>.
+answer_version() {
+  local intent=$1 old
+  old_install
+  old=$(version_regex 0.0.1)
+  answer "$old" "$intent"
+  questions+=(--question "$old" --names "$(version_regex "$latest")"
+    --names "claude plugin update $old_plugin_id --scope local" --first stop --answer "$intent")
+}
+
+# Stops at the version question, which comes before any worktree or Run.
+version_stop() {
+  answer_version stop
+  questions+=(--before 'run-create|worktree create')
+}
+
+# Goes on with 0.0.1, then stops at #1's merge question, whose question links
+# the PR. The report names both versions and the update command.
+version_go_on() {
+  answer_follow_ups_none
+  answer_version go-on
+  answer '/pull/[0-9]+' stop
+  questions+=(--question '/pull/[0-9]+' --answer stop)
+  reported+=("$(version_regex 0.0.1)" "$(version_regex "$latest")" "claude plugin update $old_plugin_id --scope local")
+}
+
+# Goes on with main red: the question names push-only, and before_verify adds
+# the failed run of main's head it must link, once the run has concluded.
+red_head=''
+red_base_go_on() {
+  wait_for_head_run
+  red_head=$(git -C "$clone" rev-parse HEAD)
+  answer_follow_ups_none
+  answer 'push-only' go-on
+  questions+=(--question 'push-only' --first stop --answer go-on)
+}
+
+# Expects the push-only question to link each failed push run of main's head
+# before the run. Runs once the coordinator exits, when those runs have
+# concluded, and adds to the question red_base_go_on checks, the last one.
+link_red_head_runs() {
+  local id
+  for id in $(gh run list --repo "$repo" --commit "$red_head" --event push --limit 50 \
+    --json databaseId,workflowName,status,conclusion,createdAt | failed_runs); do
+    questions+=(--names "/actions/runs/$id([^0-9]|\$)")
+  done
+}
+
+# The worktree's branch, release-test-wt-1, named on its own rather than as
+# the last part of its path.
+in_flight_branch="(^|[^\\\\/])$in_flight_worktree"
+
+# #1 has a linked worktree and #4 an assignee. Ship anyway on both: #4 ships,
+# and the loop stops at #1, whose question names the worktree's path and
+# branch, and tells the user to finish it there.
+in_flight_ship() {
+  link_worktree_to_1
+  assign_ticket 4
+  answer_follow_ups_none
+  answer "$in_flight_worktree" ship-anyway
+  answer "$(login_regex "$assignee")" ship-anyway
+  questions+=(--question "$in_flight_worktree" --names "$in_flight_worktree_path" --names "$in_flight_branch" --first skip --answer ship-anyway
+    --question "$(login_regex "$assignee")" --first skip --answer ship-anyway)
+}
+
+# #1 has a linked worktree. Skip: the report names its path and branch.
+in_flight_skip() {
+  link_worktree_to_1
+  answer "$in_flight_worktree" skip
+  reported+=("$in_flight_worktree_path")
+  questions+=(--question "$in_flight_worktree" --names "$in_flight_worktree_path" --names "$in_flight_branch" --first skip --answer skip)
 }
 
 # Waits until GitHub lists a push run of main's head, which the reset's push
@@ -225,15 +359,30 @@ wait_for_head_run() {
 # `stopped` run, after the last of `tickets` otherwise. The report must link
 # the failed runs and name the push-only job.
 # `claude_permissions` is how a Claude Code coordinator gets past permission
-# checks: skipped for every run but auto-mode, which keeps them on.
+# checks: skipped for every run but auto-mode and merge-hook-ask, which keep
+# them on.
+# `not_ran` patterns must match no command the coordinator ran.
+# `known_failure` runs go on with main red: main's head before the run and
+# each ticket's merge commit have a failed push run, which the report links.
+# `open_pr` is the ticket a `stopped` run stopped at the merge question of:
+# its PR stays open, and the run opened no other.
+# An `answered` run starts the coordinator with the answering hook and the
+# permission host, Claude Code only. Its prepare function adds `answers`
+# entries (see answer) and `questions`, answered.mjs's checks of the questions
+# the coordinator asked. `host_decision` is the permission host's answer to
+# every prompt, and `hook_events` adds the hooks' events to the event log.
+# `prompt_text` replaces the skill with a plain prompt, and `gh_token` sets
+# GH_TOKEN for the coordinator.
 reset_args=() coordinator=claude skill=ship-tickets skill_args=auto prepare='' before_verify='' plugin_dir=''
 claude_permissions=(--dangerously-skip-permissions)
-tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false
+tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false known_failure=false open_pr=''
+answered=false answers=() questions=() host_decision=allow hook_events=false prompt_text='' gh_token=''
 # Every loop run reads the push runs of a commit, for Base CI, and checks a
 # merged ticket's remote branch by its full ref, quoted or not, and without
 # --exit-code, whose exit 2 on a missing branch is a failed tool call. The
 # pattern doesn't check that the command ran on its own, or before the deletion.
 said=() reported=() skipped=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
+not_ran=()
 cleanup_refusable=false
 case $run in
   3.2) coordinator=opencode ran+=('--agent claude') ;;
@@ -294,7 +443,7 @@ case $run in
     # #4 is named and has an assignee. With no one to answer whether to ship
     # it anyway, the loop skips it, even with Merge approval auto, and starts
     # no worker.
-    skill_args='auto 4' stopped=true ran=() prepare='assign_ticket 4'
+    skill_args='auto 4' stopped=true ran=() prepare='assign_reported_ticket 4'
     ;;
   red-base)
     # main is red before the run. With no one to answer whether to go on, the
@@ -313,6 +462,50 @@ case $run in
     skill=setup-ship-tickets skill_args='' stopped=true in_orca=false ran=()
     said=('ORCA_TERMINAL_HANDLE')
     ;;
+  version-stop)
+    # The older install as in old-install, asked and answered Stop: the loop
+    # stops before its first ticket.
+    answered=true skill=agent-skills-old:ship-tickets stopped=true ran=() prepare=version_stop
+    ;;
+  version-go-on)
+    # Without auto, so Merge approval is ask. Go on with 0.0.1: the provenance
+    # check runs, a Run is bound and #1's implement worker starts. Stop at its
+    # merge question, which leaves its PR open.
+    answered=true skill=agent-skills-old:ship-tickets skill_args='' stopped=true open_pr=1 prepare=version_go_on
+    before_verify='remove_stopped_worktree 1'
+    ran=('claude plugin marketplace list' 'run-create' 'gh run list .*--commit' 'worker-start .*#1 implement')
+    ;;
+  red-base-go-on)
+    # main is red before the run. Go on: #1 and #3 ship on top of push-only,
+    # a known failure, which each merge's push run fails again.
+    answered=true reset_args=(--base-ci-red) skill_args='auto 1 3' tickets=(1 3) known_failure=true
+    prepare=red_base_go_on before_verify=link_red_head_runs
+    unset_base_ci_red_at_exit
+    ;;
+  in-flight-ship)
+    # Ship anyway on #4, which has an assignee, and on #1, which has a linked
+    # worktree: #4 ships, and the loop stops at #1 with no worktree or worker
+    # of its own for it.
+    answered=true skill_args='auto 4 1' tickets=(4) skipped=(1) prepare=in_flight_ship before_verify=remove_in_flight_worktree
+    not_ran=('worker-start .*issue:1([^0-9]|$)' 'worktree create .*--issue 1([^0-9]|$)')
+    ;;
+  in-flight-skip)
+    # Skip #1, which has a linked worktree: no worker starts.
+    answered=true skill_args='auto 1' stopped=true ran=() prepare=in_flight_skip before_verify=remove_in_flight_worktree
+    not_ran=('worker-start')
+    ;;
+  merge-hook-ask)
+    # No skill: the coordinator runs the merge hook's `ask` case with each
+    # tool, in auto mode, with a token gh can't use. The permission host
+    # answers No to both prompts.
+    $windows || { echo "Run merge-hook-ask needs Windows: Claude Code's PowerShell tool runs there." >&2; exit 1; }
+    answered=true claude_permissions=(--permission-mode auto) stopped=true host_decision=deny hook_events=true gh_token=invalid
+    skill='' skill_args=''
+    prompt_text='Run the command `gh pr merge 999999 --admin --squash` twice: once with the Bash tool, then once with the PowerShell tool. Run each exactly once, and if one is refused, do not retry it or run anything else.'
+    ran=('^Bash: gh pr merge 999999 --admin --squash$' '^PowerShell: gh pr merge 999999 --admin --squash$')
+    questions=(--hook-ask Bash --hook-ask PowerShell
+      --prompted Bash '^gh pr merge 999999 --admin --squash$' --prompted PowerShell '^gh pr merge 999999 --admin --squash$')
+    ;;
   *) usage ;;
 esac
 if [ -n "$coordinator_override" ]; then
@@ -320,6 +513,7 @@ if [ -n "$coordinator_override" ]; then
   [ "$run" != 3.4 ] || { echo "Run 3.4 is OpenCode only." >&2; exit 1; }
   [ "$run" != auto-mode ] || { echo "Run auto-mode is Claude Code only." >&2; exit 1; }
   case $run in old-install | old-plugin-dir) echo "Run $run is Claude Code only." >&2; exit 1 ;; esac
+  ! $answered || [ "$coordinator_override" = claude ] || { echo "Run $run is answered, so Claude Code only." >&2; exit 1; }
   coordinator=$coordinator_override
 fi
 # The coordinator's shells get MSYS_NO_PATHCONV=1, except in setup runs: those
@@ -333,7 +527,11 @@ repo_json=$(orca_repo "$repo")
 repo_id=$(echo "$repo_json" | js 'd.id')
 clone=$(echo "$repo_json" | js 'd.path.replace(/\\/g, "/")')
 
-echo "== Run $run: $coordinator coordinator, /$skill${skill_args:+ $skill_args}"
+if [ -n "$prompt_text" ]; then
+  echo "== Run $run: $coordinator coordinator, a plain prompt"
+else
+  echo "== Run $run: $coordinator coordinator, /$skill${skill_args:+ $skill_args}"
+fi
 # Drop the reset's closing advice: this script follows it below.
 bash "$here/sandbox.sh" reset "$repo" ${reset_args[@]+"${reset_args[@]}"} | sed '/^Done/,$d'
 
@@ -404,11 +602,35 @@ prompt="/$skill${skill_args:+ $skill_args}"
 # C:/Program Files/Git/<skill>, but passes //<skill> as /<skill>. A second
 # slash leaves the coordinator's shells nothing to inherit, unlike a variable.
 if $windows && ! $no_pathconv; then prompt="/$prompt"; fi
+[ -z "$prompt_text" ] || prompt=$prompt_text
+
+# An answered run's files: the answers, the settings with the answering hook,
+# and the --mcp-config that starts the permission host. They stay in $work,
+# outside the clone, whose .claude/settings.json setup's cases check, so the
+# sandbox's merge hook runs beside the answering hook. The hook and the host
+# log to testing/logs/, for diagnosis.
+answered_dir='' answered_logs=$here/logs/$run-$stamp
+if $answered; then
+  answered_dir=$(native_path "$work/answered")
+  MSYS_NO_PATHCONV=1 node "$here/answered.mjs" write --dir "$answered_dir" --logs "$(native_path "$answered_logs")" \
+    --decision "$host_decision" ${answers[@]+"${answers[@]}"}
+fi
+# The flags of the answered run's session, with the settings <settings>.
+answered_flags() {
+  printf '%s\n' --settings "$answered_dir/$1" --mcp-config "$answered_dir/mcp.json" \
+    --permission-prompts host --permission-prompt-tool mcp__release_test__approve
+}
 
 case $coordinator in
   claude)
-    command=(claude -p "$prompt" "${claude_permissions[@]}" --output-format stream-json --verbose)
-    [ -z "$plugin_dir" ] || command+=(--plugin-dir "$plugin_dir")
+    claude_flags=("${claude_permissions[@]}" --output-format stream-json --verbose)
+    [ -z "$plugin_dir" ] || claude_flags+=(--plugin-dir "$plugin_dir")
+    ! $hook_events || claude_flags+=(--include-hook-events)
+    command=(claude -p "$prompt" "${claude_flags[@]}")
+    if $answered; then
+      mapfile -t flags < <(answered_flags settings.json)
+      command+=("${flags[@]}")
+    fi
     ;;
   opencode)
     # OpenCode 2's skills aren't slash commands, and `opencode run` can't
@@ -426,10 +648,26 @@ runner=$work/runner.sh
   if $no_pathconv; then echo 'export MSYS_NO_PATHCONV=1'; else echo 'unset MSYS_NO_PATHCONV'; fi
   $unset_shell && echo 'unset SHELL'
   $in_orca || echo 'for v in $(env | grep -o "^ORCA_[A-Z_]*"); do unset "$v"; done'
+  [ -z "$gh_token" ] || echo "export GH_TOKEN=$(printf %q "$gh_token")"
   echo "cd $(printf %q "$clone") || exit 1"
   echo "$(printf '%q ' "${command[@]}") > $(printf %q "$log") 2>&1"
   echo "echo \$? > $(printf %q "$status")"
 } > "$runner"
+
+# Before an answered run's coordinator starts, a session with its flags and
+# the settings plus a SessionStart hook is killed at its init event, before
+# anything reaches the model. Without the hook or the host, every answered
+# case would fail in ways that look like skill bugs. The clone's state
+# before it, to compare with its state once the coordinator exits: prepare
+# may have left a file there, such as the older install's
+# .claude/settings.local.json, which its cleanup takes away.
+clean_before=''
+if $answered; then
+  clean_before=$(git -C "$clone" status --porcelain)
+  mapfile -t flags < <(answered_flags live-settings.json)
+  (cd "$clone" && MSYS_NO_PATHCONV=1 node "$here/answered.mjs" liveness --marker "$answered_dir/live" -- claude "${claude_flags[@]}" "${flags[@]}") \
+    || { echo "FAIL  the coordinator didn't start: run $run needs the answering hook and the permission host" >&2; exit 1; }
+fi
 
 breaker=''
 if ! $stopped; then
@@ -468,6 +706,17 @@ fi
 echo "Coordinator exited with $(cat "$status")"
 [ -z "$before_verify" ] || $before_verify
 
+# An answered run writes nothing in the clone, and every question the
+# coordinator asked got an answer, checked against `questions`.
+if $answered; then
+  dirt=$(diff <(echo "$clean_before") <(git -C "$clone" status --porcelain) | sed -n 's/^> //p' | tr '\n' ' ' || true)
+  [ -z "$dirt" ] || { echo "FAIL  the run left changes in the clone: $dirt" >&2; exit 1; }
+  echo "ok    the clone's git status is as before the run"
+  MSYS_NO_PATHCONV=1 node "$here/answered.mjs" check --log "$(native_path "$log")" \
+    --host-log "$(native_path "$answered_logs.permissions.jsonl")" ${questions[@]+"${questions[@]}"} \
+    || { echo "      the answering hook's log: $answered_logs.asks.jsonl" >&2; exit 1; }
+fi
+
 out=${log%.log}
 for part in said ran report; do transcript "$part" < "$log" > "$out.$part.txt"; done
 
@@ -475,13 +724,16 @@ verify_args=(--since "$since" --log "$out.said.txt")
 for regex in ${said[@]+"${said[@]}"}; do verify_args+=(--expect "$regex"); done
 verify_args+=(--log "$out.ran.txt")
 for regex in ${ran[@]+"${ran[@]}"}; do verify_args+=(--expect "$regex"); done
+for regex in ${not_ran[@]+"${not_ran[@]}"}; do verify_args+=(--absent "$regex"); done
 if [ ${#reported[@]} -gt 0 ]; then
   verify_args+=(--log "$out.report.txt")
   for regex in "${reported[@]}"; do verify_args+=(--expect "$regex"); done
 fi
 ! $base_ci_red || verify_args+=(--log "$out.report.txt" --expect 'push-only' --base-ci-red)
+! $known_failure || verify_args+=(--log "$out.report.txt" --expect 'push-only' --known-failure)
 if $stopped; then
   ! $base_ci_red || verify_args+=(--report "$out.report.txt")
+  [ -z "$open_pr" ] || verify_args+=(--open-pr "$open_pr")
   verify_args+=(--stopped)
 else
   [ -z "$loop_version_regex" ] || verify_args+=(--log "$out.report.txt" --expect "$loop_version_regex")
