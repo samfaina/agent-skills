@@ -25,7 +25,7 @@ Run the scripts in bash (Git Bash on Windows), from this repo, with `gh` logged 
 bash testing/sandbox.sh create <sandbox>
 ```
 
-**Reset** before every run by hand. `run.sh` resets on its own. It closes open PRs, unsets `BASE_CI_RED`, force-pushes `main` back to `baseline`, deletes every other branch, turns off **Automatically delete head branches**, and reopens the four tickets as they were, comments and assignees removed.
+**Reset** before every run by hand. `run.sh` resets on its own. It closes open PRs, unsets `BASE_CI_RED`, force-pushes `main` back to `baseline`, deletes every other branch, turns off **Automatically delete head branches**, and reopens the four tickets as they were, comments and assignees removed. It also deletes every other issue, such as the follow-ups earlier runs opened, so 3.1's same-code search doesn't find them.
 
 ```bash
 bash testing/sandbox.sh reset <sandbox> [--workers '<value>'] [--no-shipping-md] [--base-ci-red]

@@ -131,6 +131,21 @@ reset() {
     echo "  #$n $title"
   done
 
+  # The follow-ups a run opens would turn up in the next run's same-code
+  # search (TESTING.md 3.1), closed ones too, for 14 days. gh issue list
+  # returns no PRs, so the PRs stay.
+  echo "Deleting issues other than the tickets"
+  local issues
+  issues=$(gh issue list --repo "$repo" --state all --limit 100000 --json number --jq '.[].number')
+  for n in $issues; do
+    [ ! -e "$here/tickets/$n.md" ] || continue
+    if ! gh issue delete "$n" --repo "$repo" --yes >/dev/null; then
+      echo "Couldn't delete issue #$n. gh needs admin access to $repo." >&2
+      exit 1
+    fi
+    echo "  deleted #$n"
+  done
+
   cat <<'MSG'
 
 Done. Before the next run:
