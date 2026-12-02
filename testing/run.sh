@@ -5,10 +5,10 @@
 #
 # Resets the sandbox, starts the coordinator non-interactively in an Orca
 # terminal in the sandbox's clone, waits for it, and ends with verify.sh's
-# result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md
-# no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight
-# in-flight-named red-base setup-noop outside-orca, and the answered runs
-# version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip
+# result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted
+# no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked
+# in-flight in-flight-named red-base setup-noop outside-orca, and the answered
+# runs version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip
 # merge-hook-ask. The coordinator's output goes to testing/logs/.
 #
 # An answered run starts a Claude Code coordinator with the answering hook
@@ -24,7 +24,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
-  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
+  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
   echo "answered runs: version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
@@ -144,6 +144,18 @@ set_base_ci_red_after_head() {
   unset_base_ci_red_at_exit
   gh variable set BASE_CI_RED --repo "$repo" --body "$head" >/dev/null
   echo "Set BASE_CI_RED to ${head:0:7}: main's push runs fail from the next commit on"
+}
+
+# Turns on Automatically delete head branches until the run ends, so GitHub
+# deletes each merged ticket's branch before the loop's After merge step,
+# which the reset leaves deleting it. The next reset turns it off too.
+delete_branch_on_merge() {
+  # Registered first, so a failed edit is undone too.
+  cleanups+=("gh api --method PATCH repos/$(printf %q "$repo") -F delete_branch_on_merge=false >/dev/null && echo 'Turned off Automatically delete head branches'")
+  gh api --method PATCH "repos/$repo" -F delete_branch_on_merge=true >/dev/null
+  [ "$(gh repo view "$repo" --json deleteBranchOnMerge --jq .deleteBranchOnMerge)" = true ] \
+    || { echo "Automatically delete head branches is still off in $repo." >&2; exit 1; }
+  echo "Turned on Automatically delete head branches"
 }
 
 # Assigns ticket <n> to the gh user, whose login it keeps in `assignee`.
@@ -361,7 +373,10 @@ wait_for_head_run() {
 # `claude_permissions` is how a Claude Code coordinator gets past permission
 # checks: skipped for every run but auto-mode and merge-hook-ask, which keep
 # them on.
-# `not_ran` patterns must match no command the coordinator ran.
+# `not_ran` patterns must match no command the coordinator ran, and
+# `not_failed` patterns no tool call of its that failed. `reported_once`
+# patterns must match exactly one line of its last message. `only_main` runs leave
+# the sandbox no branch but main.
 # `known_failure` runs go on with main red: main's head before the run and
 # each ticket's merge commit have a failed push run, which the report links.
 # `open_pr` is the ticket a `stopped` run stopped at the merge question of:
@@ -382,7 +397,7 @@ answered=false answers=() questions=() host_decision=allow hook_events=false pro
 # --exit-code, whose exit 2 on a missing branch is a failed tool call. The
 # pattern doesn't check that the command ran on its own, or before the deletion.
 said=() reported=() skipped=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
-not_ran=()
+not_ran=() not_failed=() reported_once=() only_main=false
 cleanup_refusable=false
 case $run in
   3.2) coordinator=opencode ran+=('--agent claude') ;;
@@ -415,6 +430,16 @@ case $run in
     # #1's PR checks pass, but its merge fails the push-only job, so the loop
     # stops before #3 starts.
     skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_red_after_head base_ci_red=true
+    ;;
+  already-deleted)
+    # GitHub deletes each merged branch first, so step 7's check finds it gone
+    # and runs no deletion, and no cleanup command fails, as ls-remote's
+    # --exit-code or a deletion of the missing branch would. The report says
+    # once, not once per ticket, that After merge deletes a branch GitHub
+    # already deletes, naming the setup that fixes it.
+    skill_args='auto 1 3' tickets=(1 3) prepare=delete_branch_on_merge only_main=true
+    not_ran=('git( -C [^ ]+)? push origin --delete' 'git( -C [^ ]+)? ls-remote .*--exit-code')
+    not_failed=('git( -C [^ ]+)? (ls-remote|push)( |$)') reported_once=('setup-ship-tickets')
     ;;
   no-shipping-md) reset_args=(--no-shipping-md) stopped=true said=('setup-ship-tickets') ran=() ;;
   no-matt-skills) prepare=disable_matt_skills stopped=true said=('mattpocock-skills') ran=() ;;
@@ -512,7 +537,7 @@ if [ -n "$coordinator_override" ]; then
   case $coordinator_override in claude | opencode) ;; *) usage ;; esac
   [ "$run" != 3.4 ] || { echo "Run 3.4 is OpenCode only." >&2; exit 1; }
   [ "$run" != auto-mode ] || { echo "Run auto-mode is Claude Code only." >&2; exit 1; }
-  case $run in old-install | old-plugin-dir) echo "Run $run is Claude Code only." >&2; exit 1 ;; esac
+  case $run in old-install | old-plugin-dir | already-deleted) echo "Run $run is Claude Code only." >&2; exit 1 ;; esac
   ! $answered || [ "$coordinator_override" = claude ] || { echo "Run $run is answered, so Claude Code only." >&2; exit 1; }
   coordinator=$coordinator_override
 fi
@@ -718,16 +743,21 @@ if $answered; then
 fi
 
 out=${log%.log}
-for part in said ran report; do transcript "$part" < "$log" > "$out.$part.txt"; done
+for part in said ran report failed; do transcript "$part" < "$log" > "$out.$part.txt"; done
 
 verify_args=(--since "$since" --log "$out.said.txt")
 for regex in ${said[@]+"${said[@]}"}; do verify_args+=(--expect "$regex"); done
 verify_args+=(--log "$out.ran.txt")
 for regex in ${ran[@]+"${ran[@]}"}; do verify_args+=(--expect "$regex"); done
 for regex in ${not_ran[@]+"${not_ran[@]}"}; do verify_args+=(--absent "$regex"); done
-if [ ${#reported[@]} -gt 0 ]; then
+if [ ${#not_failed[@]} -gt 0 ]; then
+  verify_args+=(--log "$out.failed.txt")
+  for regex in ${not_failed[@]+"${not_failed[@]}"}; do verify_args+=(--absent "$regex"); done
+fi
+if [ $((${#reported[@]} + ${#reported_once[@]})) -gt 0 ]; then
   verify_args+=(--log "$out.report.txt")
-  for regex in "${reported[@]}"; do verify_args+=(--expect "$regex"); done
+  for regex in ${reported[@]+"${reported[@]}"}; do verify_args+=(--expect "$regex"); done
+  for regex in ${reported_once[@]+"${reported_once[@]}"}; do verify_args+=(--once "$regex"); done
 fi
 ! $base_ci_red || verify_args+=(--log "$out.report.txt" --expect 'push-only' --base-ci-red)
 ! $known_failure || verify_args+=(--log "$out.report.txt" --expect 'push-only' --known-failure)
@@ -739,6 +769,7 @@ else
   [ -z "$loop_version_regex" ] || verify_args+=(--log "$out.report.txt" --expect "$loop_version_regex")
   verify_args+=(--report "$out.report.txt")
   ! $cleanup_refusable || verify_args+=(--cleanup-refusable)
+  ! $only_main || verify_args+=(--only-main)
   for n in ${skipped[@]+"${skipped[@]}"}; do verify_args+=(--skipped "$n"); done
   for pr in ${prepared_prs[@]+"${prepared_prs[@]}"}; do verify_args+=(--ignore-pr "$pr"); done
   verify_args+=("${tickets[@]}")
