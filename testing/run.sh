@@ -609,10 +609,10 @@ if $windows && ! $no_pathconv; then prompt="/$prompt"; fi
 # outside the clone, whose .claude/settings.json setup's cases check, so the
 # sandbox's merge hook runs beside the answering hook. The hook and the host
 # log to testing/logs/, for diagnosis.
-answered_dir='' answered_logs=$here/logs/$run-$stamp
+answered_dir='' answered_logs=$here/logs/$run-$stamp answered_mjs=$(native_path "$here/answered.mjs")
 if $answered; then
   answered_dir=$(native_path "$work/answered")
-  MSYS_NO_PATHCONV=1 node "$here/answered.mjs" write --dir "$answered_dir" --logs "$(native_path "$answered_logs")" \
+  MSYS_NO_PATHCONV=1 node "$answered_mjs" write --dir "$answered_dir" --logs "$(native_path "$answered_logs")" \
     --decision "$host_decision" ${answers[@]+"${answers[@]}"}
 fi
 # The flags of the answered run's session, with the settings <settings>.
@@ -665,7 +665,7 @@ clean_before=''
 if $answered; then
   clean_before=$(git -C "$clone" status --porcelain)
   mapfile -t flags < <(answered_flags live-settings.json)
-  (cd "$clone" && MSYS_NO_PATHCONV=1 node "$here/answered.mjs" liveness --marker "$answered_dir/live" -- claude "${claude_flags[@]}" "${flags[@]}") \
+  (cd "$clone" && MSYS_NO_PATHCONV=1 node "$answered_mjs" liveness --marker "$answered_dir/live" -- claude "${claude_flags[@]}" "${flags[@]}") \
     || { echo "FAIL  the coordinator didn't start: run $run needs the answering hook and the permission host" >&2; exit 1; }
 fi
 
@@ -712,7 +712,7 @@ if $answered; then
   dirt=$(diff <(echo "$clean_before") <(git -C "$clone" status --porcelain) | sed -n 's/^> //p' | tr '\n' ' ' || true)
   [ -z "$dirt" ] || { echo "FAIL  the run left changes in the clone: $dirt" >&2; exit 1; }
   echo "ok    the clone's git status is as before the run"
-  MSYS_NO_PATHCONV=1 node "$here/answered.mjs" check --log "$(native_path "$log")" \
+  MSYS_NO_PATHCONV=1 node "$answered_mjs" check --log "$(native_path "$log")" \
     --host-log "$(native_path "$answered_logs.permissions.jsonl")" ${questions[@]+"${questions[@]}"} \
     || { echo "      the answering hook's log: $answered_logs.asks.jsonl" >&2; exit 1; }
 fi
