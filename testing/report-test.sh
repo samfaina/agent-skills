@@ -81,6 +81,75 @@ check "OpenCode: a step_start ends the message, whatever its id" \
   '**#1 quedó mergeado:** [PR #7](https://github.com/o/r/pull/7)' \
   "$(transcript report < "$work/shared-id.log")"
 
+# Step 7's cleanup when GitHub already deleted the branch (already-deleted):
+# `ls-remote --exit-code` exits 2 on the missing branch, and the deletion
+# fails, each a failed tool call, which Claude Code marks is_error and
+# OpenCode gives the status error. A failed Read has no command. A tool call
+# that succeeds, or a user message of plain text, isn't one.
+cat > "$work/failed.log" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"user","message":{"content":"/ship-tickets auto 1 3"}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"tu_1","name":"Bash","input":{"command":"git ls-remote --exit-code origin refs/heads/1-add-slugify"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu_1","content":"Exit code 2","is_error":true}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"tool_use","id":"tu_2","name":"Bash","input":{"command":"gh pr view 7 --json state"}},{"type":"tool_use","id":"tu_3","name":"Bash","input":{"command":"git push origin --delete 1-add-slugify"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu_2","content":"MERGED"},{"type":"tool_result","tool_use_id":"tu_3","content":"error: unable to delete '1-add-slugify': remote ref does not exist","is_error":true}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"tu_4","name":"Read","input":{"file_path":"/tmp/missing.md"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu_4","content":"File does not exist.","is_error":true}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"text","text":"Run /setup-ship-tickets: setup-ship-tickets sets After merge to nothing."}]}}
+EOF
+check "Claude Code: failed is each failed tool call, with its command" \
+  "$(printf '%s\n' 'Bash: git ls-remote --exit-code origin refs/heads/1-add-slugify' 'Bash: git push origin --delete 1-add-slugify' 'Read')" \
+  "$(transcript failed < "$work/failed.log")"
+check "Claude Code: failed is empty when every tool call succeeded" '' \
+  "$(transcript failed < "$work/claude.log")"
+cat > "$work/opencode-failed.log" <<'EOF'
+{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","state":{"status":"completed","input":{"command":"gh pr view 7"}}}}
+{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"error","input":{"command":"git push origin --delete 1-add-slugify"}}}}
+EOF
+check "OpenCode: failed is each tool call whose status is error" \
+  'bash: git push origin --delete 1-add-slugify' \
+  "$(transcript failed < "$work/opencode-failed.log")"
+
+# verify.sh's --absent: the first line of a file that matches a regex, case
+# ignored, or nothing. already-deleted fails a run that deleted a branch, or
+# whose cleanup failed, through it.
+transcript ran < "$work/failed.log" > "$work/failed.ran.txt"
+transcript failed < "$work/failed.log" > "$work/failed.failed.txt"
+transcript ran < "$work/claude.log" > "$work/claude.ran.txt"
+check "first_match: a command that must not have run" 'Bash: git push origin --delete 1-add-slugify' \
+  "$(first_match 'git push origin --delete' "$work/failed.ran.txt")"
+check "first_match: nothing when no command matches" '' \
+  "$(first_match 'git push origin --delete' "$work/claude.ran.txt")"
+check "first_match: a failed cleanup command" 'Bash: git ls-remote --exit-code origin refs/heads/1-add-slugify' \
+  "$(first_match 'git (ls-remote|push)( |$)' "$work/failed.failed.txt")"
+check "first_match: case ignored" 'Read' "$(first_match '^read$' "$work/failed.failed.txt")"
+
+# verify.sh's --once: how often a regex matches a file, twice on one line
+# counting twice. already-deleted's report names setup-ship-tickets once for
+# the whole run, not once per ticket.
+transcript report < "$work/failed.log" > "$work/once.txt"
+printf '%s\n' '#1: After merge borra una rama que GitHub ya borra; corre setup-ship-tickets.' \
+  '#3: After merge borra una rama que GitHub ya borra; corre setup-ship-tickets.' > "$work/per-ticket.txt"
+check "match_count: twice on one line counts twice" 2 "$(match_count 'setup-ship-tickets' "$work/once.txt")"
+check "match_count: once per ticket counts each" 2 "$(match_count 'setup-ship-tickets' "$work/per-ticket.txt")"
+head -n 1 "$work/per-ticket.txt" > "$work/one.txt"
+check "match_count: once" 1 "$(match_count 'setup-ship-tickets' "$work/one.txt")"
+check "match_count: case ignored" 1 "$(match_count 'SETUP-SHIP-TICKETS' "$work/one.txt")"
+check "match_count: zero when nothing matches" 0 "$(match_count 'setup-ship-tickets' "$work/claude.ran.txt")"
+
+# verify.sh's --only-main: the branches other than main, from `gh api
+# repos/<repo>/branches --paginate --slurp`, an array of pages.
+cat > "$work/branches.json" <<'EOF'
+[
+  [{"name": "3-truncate", "protected": false}, {"name": "main", "protected": false}],
+  [{"name": "1-add-slugify", "protected": false}]
+]
+EOF
+check "branches_left: each branch but main, on every page" "$(printf '3-truncate\n1-add-slugify')" \
+  "$(branches_left < "$work/branches.json")"
+check "branches_left: nothing when only main is left" '' \
+  "$(echo '[[{"name": "main"}]]' | branches_left)"
+
 # The report a loop run ends with must link each PR it merged.
 printf '%s\n' '**#1 quedó mergeado:** [PR #7](https://github.com/o/r/pull/7)' \
   '**#3 quedó mergeado:** [PR #72](https://github.com/o/r/pull/72)' > "$work/report.txt"

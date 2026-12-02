@@ -20,6 +20,8 @@
 #                       case-insensitive (repeatable)
 #   --absent <regex>    no line of the last --log file matches this extended
 #                       regex, case-insensitive (repeatable)
+#   --once <regex>      the last --log file matches this extended regex
+#                       exactly once, case-insensitive (repeatable)
 #   --report <file>     the coordinator's last message, which must link each
 #                       merged PR as /pull/<n> (without it, the check is
 #                       skipped; a --stopped run skips it too)
@@ -40,6 +42,7 @@
 #   --ignore-pr <n>     PR <n> isn't the run's, though GitHub may date it
 #                       after --since: run.sh opened it to prepare the run
 #                       (repeatable)
+#   --only-main         the sandbox has no branch left but main
 #
 # Exits non-zero on the first failed check and names it.
 set -eEuo pipefail
@@ -48,8 +51,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [tickets…]" >&2
-  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [tickets…]" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
   exit 1
 }
 
@@ -57,14 +60,15 @@ usage() {
 repo=$1
 shift
 
-since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr=''
-expect_logs=() expects=() absent_logs=() absents=() tickets=() skipped=() ignored_prs=()
+since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
+expect_logs=() expects=() absent_logs=() absents=() once_logs=() onces=() tickets=() skipped=() ignored_prs=()
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
     --log) [ $# -ge 2 ] || usage; log=$2; shift 2 ;;
     --expect) [ $# -ge 2 ] && [ -n "$log" ] || usage; expect_logs+=("$log"); expects+=("$2"); shift 2 ;;
     --absent) [ $# -ge 2 ] && [ -n "$log" ] || usage; absent_logs+=("$log"); absents+=("$2"); shift 2 ;;
+    --once) [ $# -ge 2 ] && [ -n "$log" ] || usage; once_logs+=("$log"); onces+=("$2"); shift 2 ;;
     --report) [ $# -ge 2 ] || usage; report=$2; shift 2 ;;
     --stopped) stopped=true; shift ;;
     --open-pr) [ $# -ge 2 ] || usage; open_pr=$2; shift 2 ;;
@@ -73,6 +77,7 @@ while [ $# -gt 0 ]; do
     --base-ci-red) base_ci_red=true; shift ;;
     --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
     --ignore-pr) [ $# -ge 2 ] || usage; ignored_prs+=("$2"); shift 2 ;;
+    --only-main) only_main=true; shift ;;
     [0-9]*) tickets+=("$1"); shift ;;
     *) usage ;;
   esac
@@ -81,6 +86,7 @@ done
 ! $base_ci_red || [ -n "$report" ] || usage
 ! $known_failure || { [ -n "$report" ] && ! $stopped && ! $base_ci_red; } || usage
 [ -z "$open_pr" ] || $stopped || usage
+! $only_main || ! $stopped || usage
 
 ok() { echo "ok    $*"; }
 fail() {
@@ -103,7 +109,7 @@ base=$(gh api "repos/$repo/activity?ref=refs/heads/main&per_page=100" \
 echo "Run since $since, main at ${base:0:7}"
 
 check_log() {
-  local i file regex line
+  local i file regex line count
   for i in ${expects[@]+"${!expects[@]}"}; do
     file=${expect_logs[$i]} regex=${expects[$i]}
     [ -s "$file" ] || fail "coordinator output: $file is missing or empty"
@@ -113,9 +119,16 @@ check_log() {
   for i in ${absents[@]+"${!absents[@]}"}; do
     file=${absent_logs[$i]} regex=${absents[$i]}
     [ -e "$file" ] || fail "coordinator output: $file is missing"
-    line=$(grep -Ei -m 1 -- "$regex" "$file" || true)
+    line=$(first_match "$regex" "$file")
     [ -z "$line" ] || fail "coordinator output: /$regex/ matches \"$line\" in $file"
     ok "coordinator output has nothing that matches /$regex/ ($(basename "$file"))"
+  done
+  for i in ${onces[@]+"${!onces[@]}"}; do
+    file=${once_logs[$i]} regex=${onces[$i]}
+    [ -e "$file" ] || fail "coordinator output: $file is missing"
+    count=$(match_count "$regex" "$file")
+    [ "$count" = 1 ] || fail "coordinator output: /$regex/ matches $count times in $file, not once"
+    ok "coordinator output matches /$regex/ once ($(basename "$file"))"
   done
 }
 
@@ -280,6 +293,14 @@ for i in "${!tickets[@]}"; do
     fail "#$n: remote branch $branch still exists"
   fi
 done
+
+# A branch the loop's cleanup should have left GitHub to delete, or one the run
+# pushed besides its tickets'.
+if $only_main; then
+  left=$(gh api "repos/$repo/branches" --paginate --slurp | branches_left)
+  [ -z "$left" ] || fail "branches left besides main: $(echo "$left" | tr '\n' ' ')"
+  ok "no branch left but main"
+fi
 
 # A PR whose changelog check went red on an earlier commit and green on its head.
 red_then_green=''

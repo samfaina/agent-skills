@@ -10,14 +10,28 @@ js() {
 }
 
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
-# OpenCode, into what it wrote (said), the commands it ran (ran), or the text
-# of its last message with text (report). A message is one Claude Code message
-# id, whose blocks can come in several events, or one OpenCode step, from its
-# step_start event on. A Claude Code subagent's messages count as said but
-# never as the report.
+# OpenCode, into what it wrote (said), the commands it ran (ran), the text of
+# its last message with text (report), or the tool calls that failed (failed),
+# each as its tool and its command, if it has one. A message is one Claude
+# Code message id, whose blocks can come in several events, or one OpenCode
+# step, from its step_start event on. A Claude Code subagent's messages count
+# as said but never as the report. Claude Code marks a failed tool call's
+# result is_error, and OpenCode gives the call the status error.
 transcript() {
-  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const said = [], ran = []; let id = null, report = []; const addToReport = (m, t) => { if (m !== id) { id = m; report = []; } report.push(t); }; for (const line of s.split("\n")) { let e; try { e = JSON.parse(line); } catch { continue; } if (e.type === "assistant") for (const c of e.message.content) { if (c.type === "text") { said.push(c.text); if (!e.parent_tool_use_id) addToReport(e.message.id, c.text); } if (c.type === "tool_use" && c.input.command) ran.push(c.name + ": " + c.input.command); } if (e.type === "step_start") id = null; if (e.type === "text") { said.push(e.part.text); addToReport(e.part.messageID, e.part.text); } if (e.type === "tool_use" && e.part?.state?.input?.command) ran.push(e.part.state.input.command); } console.log({ said, ran, report }[process.argv[1]].join("\n")); });'
+  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const said = [], ran = [], failed = [], calls = {}; let id = null, report = []; const addToReport = (m, t) => { if (m !== id) { id = m; report = []; } report.push(t); }; for (const line of s.split("\n")) { let e; try { e = JSON.parse(line); } catch { continue; } if (e.type === "assistant") for (const c of e.message.content) { if (c.type === "text") { said.push(c.text); if (!e.parent_tool_use_id) addToReport(e.message.id, c.text); } if (c.type === "tool_use") { calls[c.id] = c.name + (c.input.command ? ": " + c.input.command : ""); if (c.input.command) ran.push(c.name + ": " + c.input.command); } } if (e.type === "user" && Array.isArray(e.message.content)) for (const c of e.message.content) { if (c.type === "tool_result" && c.is_error) failed.push(calls[c.tool_use_id] ?? "unknown tool"); } if (e.type === "step_start") id = null; if (e.type === "text") { said.push(e.part.text); addToReport(e.part.messageID, e.part.text); } if (e.type === "tool_use" && e.part?.state?.input?.command) ran.push(e.part.state.input.command); if (e.type === "tool_use" && e.part?.state?.status === "error") failed.push((e.part.tool ?? "unknown tool") + (e.part.state.input?.command ? ": " + e.part.state.input.command : "")); } console.log({ said, ran, report, failed }[process.argv[1]].join("\n")); });'
   MSYS_NO_PATHCONV=1 node -e "$script" -- "$1"
+}
+
+# Prints the first line of <file> that matches the extended regex <regex>,
+# case ignored, or nothing.
+first_match() {
+  grep -Ei -m 1 -- "$1" "$2" || true
+}
+
+# Prints how many times the extended regex <regex> matches <file>, case
+# ignored: two matches on one line count as two.
+match_count() {
+  { grep -Eio -- "$1" "$2" || true; } | wc -l | tr -d ' '
 }
 
 # Prints each of the PR numbers after <file> that the file doesn't link, as
@@ -57,6 +71,13 @@ issues_opened() {
 # ticket its merge left open.
 comments_posted() {
   js 'd.flat().filter((c) => c.created_at >= a[1] && c.html_url.includes("/issues/") && !/^Shipped in #\d+$/.test(c.body.trim())).map((c) => c.issue_url.split("/").pop()).filter((n, i, all) => all.indexOf(n) === i)' "$@"
+}
+
+# Prints the name of each branch other than main, one per line, from the JSON
+# of `gh api repos/<repo>/branches --paginate --slurp` on stdin: an array of
+# pages, or one array.
+branches_left() {
+  js 'd.flat().map((b) => b.name).filter((n) => n !== "main")'
 }
 
 # Prints an extended regex that matches any of the versions given as
