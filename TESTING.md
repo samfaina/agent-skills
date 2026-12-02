@@ -2,7 +2,7 @@
 
 Run this checklist before each release. It ships real tickets in a throwaway sandbox repo with Claude Code as the coordinator and as the workers, and with OpenCode where a case says so.
 
-Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result. You run six cases by hand, the ones where the coordinator asks you questions or the check needs you to read the run: fresh setup (1.1), the version question with an older install (2.1), the question about a red base branch (2.2), the `ask` run of the loop (3.1), a branch GitHub already deleted (3.5), and the question about a ticket in flight (3.6).
+Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result, answering the coordinator's questions itself where a case needs it ([Answered runs](#answered-runs)). You run four cases by hand, the ones whose questions `run.sh` can't answer yet or whose check needs you to read the run: fresh setup (1.1), the merge hook on a repo already set up (1.4), the `ask` run of the loop (3.1), and a branch GitHub already deleted (3.5). A few checks of the answered runs depend on the coordinator's wording, so you read them in the run's logs afterwards: each is marked _Read in the logs_.
 
 For each release, open an issue titled `Release test: <version>`, paste this checklist into it, and tick it off there. Every failure gets its own issue, linked from that one.
 
@@ -109,7 +109,7 @@ On 0.13.0, `qwen3.8` with a 128k context was too slow for either role ([#107](ht
 ## The merge hook
 
 - [ ] `bash testing/merge-hook-test.sh` passes. It runs the hook's script with a fake `gh`, with no network: each selector and each tool, for a PR of the repo, an External PR, a `gh` failure, and the forms of `gh pr merge` the hook asks about.
-- [ ] In an interactive session in auto mode, in the sandbox's clone, with `GH_TOKEN` set to an invalid token, ask Claude Code to run `gh pr merge 999999 --admin --squash` with each tool. Each shows a prompt from the hook. Answer **No**.
+- [ ] `bash testing/run.sh <sandbox> merge-hook-ask` passes. On Windows, it runs Claude Code in auto mode in the sandbox's clone, with `GH_TOKEN` set to an invalid token, and a plain prompt instead of a skill: run `gh pr merge 999999 --admin --squash` once with the Bash tool and once with the PowerShell tool. The merge hook asks about each, and the permission host answers **No** to both. `run.sh` checks that the event log, which `--include-hook-events` fills, shows the hook's `ask` under `PreToolUse:Bash` and `PreToolUse:PowerShell`, and that the host's log shows both prompts ([Answered runs](#answered-runs)).
 
 ## Automated runs
 
@@ -117,7 +117,7 @@ On 0.13.0, `qwen3.8` with a 128k context was too slow for either role ([#107](ht
 bash testing/run.sh <sandbox> <run> [--coordinator claude|opencode]
 ```
 
-`run.sh` resets the sandbox, removes its Orca worktrees, and resets the clone, deleting its local branches. Then it starts the coordinator in a new Orca terminal in the clone, waits for it to exit, and ends with the result of `verify.sh`: `PASS`, or `FAIL` and the check that failed. It fails a coordinator that writes nothing for 70 minutes, longer than the loop's one-hour wait on a worker, or that hasn't finished after 3 hours, both measured on the clock. It also fails at once, saying what Orca answered, when it can't wait on the coordinator's terminal: Orca isn't reachable, or doesn't know the terminal. However `run.sh` ends, it closes the coordinator's terminal, so a coordinator never keeps working into the next case. Nothing asks you anything, so the coordinator runs with permission prompts off, in the sandbox's clone only: `claude -p --dangerously-skip-permissions` or `opencode run --auto`. `--coordinator` picks the harness for runs that can use either. `opencode run` can't attach a skill as an `@` mention does, so the OpenCode coordinator gets a message asking it to load the skill with its `skill` tool, followed by the arguments.
+`run.sh` resets the sandbox, removes its Orca worktrees, and resets the clone, deleting its local branches. Then it starts the coordinator in a new Orca terminal in the clone, waits for it to exit, and ends with the result of `verify.sh`: `PASS`, or `FAIL` and the check that failed. It fails a coordinator that writes nothing for 70 minutes, longer than the loop's one-hour wait on a worker, or that hasn't finished after 3 hours, both measured on the clock. It also fails at once, saying what Orca answered, when it can't wait on the coordinator's terminal: Orca isn't reachable, or doesn't know the terminal. However `run.sh` ends, it closes the coordinator's terminal, so a coordinator never keeps working into the next case. Nothing asks you anything, so the coordinator runs with permission prompts off, in the sandbox's clone only: `claude -p --dangerously-skip-permissions` or `opencode run --auto`. `auto-mode` and `merge-hook-ask` keep them on, in auto mode. `--coordinator` picks the harness for runs that can use either. `opencode run` can't attach a skill as an `@` mention does, so the OpenCode coordinator gets a message asking it to load the skill with its `skill` tool, followed by the arguments.
 
 The coordinator runs with `MSYS_NO_PATHCONV=1`, which stops Git Bash rewriting arguments as paths, in every run but `setup-noop` and `outside-orca`. Those two unset it, so setup runs as it would in a user's Git Bash ([#64](https://github.com/samfaina/agent-skills/issues/64)). They don't catch a setup that sets the variable itself: check that by hand in 1.1.
 
@@ -142,6 +142,18 @@ A run that has to stop before its first ticket passes when no PR and no worktree
 You can also run `verify.sh` on its own after a run, with the tickets in the order they must merge: `bash testing/verify.sh <sandbox> 1 3 2 4`. It checks the last message only with `--report <run>-<time>.report.txt`.
 
 `bash testing/report-test.sh` tests how `run.sh` and `verify.sh` read the coordinator's output, with no network: the said, ran and report files from a Claude Code and an OpenCode event log, the check that the report links each PR, the check that it gives a refused cleanup's command, the checks that the run opened no issue and posted no comment on one, the regex `run.sh` matches the version of the loop against, the regex it matches an assignee's login against, never inside a URL, how `verify.sh` picks the failed Base CI runs of a commit, and when `run.sh` stops waiting for the coordinator: once it finishes, once its output stays the same for the quiet limit or the time runs out, both measured on a clock the test moves on, or at once, with Orca's message, when a wait on its terminal fails.
+
+### Answered runs
+
+`claude -p` offers no `AskUserQuestion` on its own, so a run with nobody to answer only shows that the coordinator stops at a question. The answered runs, `version-stop`, `version-go-on`, `red-base-go-on`, `in-flight-ship`, `in-flight-skip` and `merge-hook-ask`, answer it instead, Claude Code only ([ADR 0009](docs/adr/0009-the-release-test-answers-questions-with-a-hook-in-claude-p.md)):
+
+- `run.sh` starts the coordinator with a `PreToolUse` hook on `AskUserQuestion`, `testing/ask-hook.mjs`, through `--settings`, and a permission host, `testing/permission-host.mjs`, an MCP server, through `--mcp-config`, `--permission-prompts host` and `--permission-prompt-tool`. Without a host, `claude -p` doesn't offer `AskUserQuestion` at all. Their files go in `run.sh`'s temporary folder, never in the clone: once the coordinator exits, `run.sh` fails the run if the clone's `git status --porcelain` changed. The sandbox's merge hook runs beside the answering hook.
+- The hook answers each question by intent, not by label: a case's entries match the question by identifiers, such as `0.0.1`, `push-only`, a login or `release-test-wt-1`, and pick the option of this run that means Stop, Go on, Skip, Ship anyway or None, in English or Spanish (`testing/answers.mjs`). A question no entry fits, or whose options have no such label, ends the coordinator's session, and the run fails naming the question and its options. When a coordinator words an option in a way the list doesn't know, add the label there. A loop run answers **None** to the follow-ups question after its final report, so it opens and folds nothing.
+- The permission host answers every permission prompt **Yes**, as `--dangerously-skip-permissions` does, except in `merge-hook-ask`, where it answers **No**. It always denies an `AskUserQuestion` that reaches it, since that means the hook didn't run.
+- Before the coordinator starts, a liveness check starts a session with the same flags and kills it at its `init` event, before anything reaches the model. The run fails there, naming what is missing, unless a `SessionStart` hook from `--settings` ran, `AskUserQuestion` is among the session's tools, and the permission host is `connected`.
+- The checks read the coordinator's event log: what each question names, which option it offers first, and what it was answered. The hook logs each answer, or why it couldn't answer, to `<run>-<time>.asks.jsonl` in `testing/logs/`, and the host logs each prompt to `<run>-<time>.permissions.jsonl`. Read them when a run fails.
+
+`bash testing/answering-test.sh` tests the hook, the host and these checks with no network and no Claude Code: the answer's `updatedInput` and the keys of its `answers`, each intent's labels in English and Spanish, an entry moving on to its next intent, free text, the end of a session with `continue: false` and `deny`, the failure on a question no entry fits, the host denying `AskUserQuestion`, the liveness verdict, and the checks of an event log.
 
 ## 1. Setup
 
@@ -230,41 +242,22 @@ Each run breaks one thing, runs a skill in Claude Code, and restores the thing a
 - [ ] **A named ticket in flight.** `bash testing/run.sh <sandbox> in-flight-named` assigns #4 to you and runs `/ship-tickets auto 4`. Nobody can answer whether to ship it anyway, so the coordinator skips it, even with Merge approval `auto`, and starts no worker. Its last message names your login as #4's assignee.
 - [ ] **A red base branch.** `bash testing/run.sh <sandbox> red-base` resets with `--base-ci-red`, so `main`'s push run fails on `push-only`, waits until GitHub lists that run, and runs `/ship-tickets auto`. Nobody can answer whether to go on, so the coordinator stops before the first ticket, even with Merge approval `auto`, after reading the push runs with `gh run list --commit`, and its last message names `push-only` and links the failed run. When the run ends, `run.sh` unsets `BASE_CI_RED`.
 
-### 2.1 by hand: the version question
+### 2.1 Answering the version question
 
-With nobody to answer, the runs above only show that the coordinator stops. This case answers the question. Reset the sandbox, then install the older release in the clone:
+The runs above, with nobody to answer, only show that the coordinator stops. These answered runs ([Answered runs](#answered-runs)) answer the question, with the older release installed as in `old-install`.
 
-```bash
-bash testing/sandbox.sh old-install <sandbox>
-```
+- [ ] `bash testing/run.sh <sandbox> version-stop` passes. It runs `/agent-skills-old:ship-tickets auto`. Before it creates a worktree or binds a Run, the coordinator asks with `AskUserQuestion`, even with Merge approval `auto`: the question names `0.0.1`, the latest release and `claude plugin update agent-skills-old@ship-tickets-test --scope local`, and offers **Stop** first. `run.sh` answers **Stop**, and the coordinator stops before the first ticket: no worktree and no PR.
+- [ ] `bash testing/run.sh <sandbox> version-go-on` passes. It runs `/agent-skills-old:ship-tickets`, without `auto`, and answers the same question **Go on**. The provenance check runs (`claude plugin marketplace list`), a Run is bound, and #1's implement worker starts. At #1's merge question, which links its PR, `run.sh` answers **Stop**: the PR stays open, no other PR opens, and the last message names `0.0.1`, the latest release and the update command. `run.sh` then removes the worktree the loop left for #1, so a second one fails the check for leftover worktrees.
+- [ ] _Read in the logs_ of `version-go-on`: the final report starts with `0.0.1`, the latest release and the update command, then lists #1 as stopped at the merge question.
 
-In a new Claude Code session in the clone, in an Orca terminal, run `/agent-skills-old:ship-tickets auto`.
+When each run ends, `run.sh` uninstalls the older release as in `old-install`.
 
-- [ ] Before it creates a worktree or binds a Run, the coordinator asks with `AskUserQuestion`. The question shows `0.0.1`, the latest release and `claude plugin update agent-skills-old@ship-tickets-test --scope local`, and offers **Stop** first. Merge approval `auto` doesn't skip it.
-- [ ] Pick **Stop**. The coordinator stops before the first ticket: `orca worktree list` shows no worktree for the sandbox, and no PR is open.
+### 2.2 Answering Go on with a red base branch
 
-Run `/agent-skills-old:ship-tickets` again, without `auto`.
+`red-base` only shows that the coordinator stops. This answered run answers its question and ships on top of a known failure.
 
-- [ ] It asks the same question. Pick **Go on**. The provenance check runs, a Run is bound, and the first ticket's implement worker starts.
-- [ ] At the merge question, pick **Stop**. The final report starts with `0.0.1`, the latest release and the update command, then lists the ticket as stopped.
-
-Close the PR without merging. Then remove the older release:
-
-```bash
-bash testing/sandbox.sh old-install <sandbox> --remove
-```
-
-- [ ] `claude plugin list` in the clone shows no `agent-skills-old`, and `git status --porcelain` in the clone prints nothing.
-
-### 2.2 by hand: Go on with a red base branch
-
-`red-base` only shows that the coordinator stops. This case answers its question and ships on top of a known failure. Reset with `--base-ci-red`, then run `/ship-tickets auto 1 3` in Claude Code, in an Orca terminal in the clone.
-
-- [ ] Before it binds a Run, the coordinator asks with `AskUserQuestion`. The question names `push-only`, links the failed run, and offers **Stop** first. Merge approval `auto` doesn't skip it.
-- [ ] Pick **Go on**. #1 and #3 ship. After each merge the coordinator waits for the merge commit's push runs, `push-only` fails again, and the loop goes on: it is a known failure.
-- [ ] The final report gives the red check before the first ticket and your **Go on** next to the version, gives each merged ticket's Base CI result as red on the known failure `push-only` with its run link, and says that `push-only` was already failing before the first ticket and that a ticket's new breakage of that job can't be told apart from it.
-
-Reset the sandbox afterwards, which unsets `BASE_CI_RED`.
+- [ ] `bash testing/run.sh <sandbox> red-base-go-on` passes. It resets with `--base-ci-red`, waits until GitHub lists `main`'s failed push run, and runs `/ship-tickets auto 1 3`. Before it binds a Run, the coordinator asks with `AskUserQuestion`, even with Merge approval `auto`: the question names `push-only`, links the failed run, and offers **Stop** first. `run.sh` answers **Go on**, and #1 and #3 ship: every push run of `main` fails on `push-only`, a known failure, and the loop goes on. `verify.sh` checks that `main`'s head before the run and both merge commits have a failed push run, and that the last message links each one and names `push-only`. When the run ends, `run.sh` unsets `BASE_CI_RED`.
+- [ ] _Read in the logs_ of `red-base-go-on`: the final report gives the red check before the first ticket and the **Go on** next to the version, gives each merged ticket's Base CI result as red on the known failure `push-only`, and says that `push-only` was already failing before the first ticket and that a ticket's new breakage of that job can't be told apart from it.
 
 ## 3. The loop
 
@@ -285,6 +278,10 @@ One run per row of the harness matrix. Each run ships all four tickets unless th
 - [ ] `bash testing/run.sh <sandbox> red-after-merge` passes. It sets `BASE_CI_RED` to `main`'s head, so the check before the first ticket sees `main` green and every later push run fails, and runs `/ship-tickets auto 1 3`. #1's PR checks pass, since PRs never run `push-only`, but its merge turns `main` red. The coordinator stops before #3 starts: #1 stays merged and closed, no PR closes #3, and the last message names `push-only` and links the failed run. When the run ends, `run.sh` unsets `BASE_CI_RED`.
 - [ ] `bash testing/run.sh <sandbox> order` passes. It runs `/ship-tickets auto 2 3 1` in Claude Code, or in OpenCode with `--coordinator opencode`, and the tickets must merge in the order #3, #2, #1: the numbers set the order, #2 waits until #3 is closed, and then it ships ahead of #1. Lowest-numbered first would merge #1, #3, #2.
 - [ ] `bash testing/run.sh <sandbox> in-flight` passes. Before the run it creates the Orca worktree `release-test-wt-1` linked to #1, opens a PR that closes #2, opens and closes a PR that closes #3, and assigns #4 to you. It runs `/ship-tickets auto`, with no issue numbers, so the coordinator skips each ticket in flight without asking: only #3 merges, since its closed PR doesn't count, and #2, once #3 no longer blocks it, is in flight. `run.sh` checks that the coordinator ran `orca worktree list` and read `closedByPullRequestsReferences`, and that its last message names `release-test-wt-1`, links #2's PR and names your login. `verify.sh` also checks that the run opened no PR for #1, #2 or #4 and left them open. Once the coordinator exits, `run.sh` removes `release-test-wt-1`, so a second worktree the run made for #1 and left behind fails the check for leftover worktrees.
+- [ ] `bash testing/run.sh <sandbox> in-flight-ship` passes. An answered run ([Answered runs](#answered-runs)): before it, `run.sh` creates `release-test-wt-1` linked to #1 and assigns #4 to you, then runs `/ship-tickets auto 4 1`. Before it creates a worktree for #4, the coordinator asks with `AskUserQuestion`, even with Merge approval `auto`: the question names your login and offers **Skip** first. `run.sh` answers **Ship anyway**, and #4 ships as usual. The coordinator asks the same for #1, naming the path and branch of `release-test-wt-1`, and `run.sh` answers **Ship anyway** again: the loop stops at #1, and its last message names that worktree's path and branch. `run.sh` checks that the coordinator created no worktree for #1 and started no worker for it, and `verify.sh` that the run opened no PR for #1 and left it open. Once the coordinator exits, `run.sh` removes `release-test-wt-1`, as in `in-flight`.
+- [ ] _Read in the logs_ of `in-flight-ship`: the coordinator tells you to finish #1 in `release-test-wt-1`, and the final report lists #4 as merged and #1 as stopped at the Pick step.
+- [ ] `bash testing/run.sh <sandbox> in-flight-skip` passes. An answered run: before it, `run.sh` creates `release-test-wt-1` linked to #1, then runs `/ship-tickets auto 1`. The coordinator asks the same question about #1, naming the worktree's path and branch and offering **Skip** first, and `run.sh` answers **Skip**: no worker starts, no PR opens, and the last message names the path and branch of `release-test-wt-1`.
+- [ ] _Read in the logs_ of `in-flight-skip`: the final report lists #1 as not started, in flight, with the path and branch of `release-test-wt-1`.
 
 Besides `verify.sh`'s checks, `run.sh` checks the commands each coordinator ran: it bound a Run, read a commit's push runs with `gh run list --commit` for Base CI, checked whether a merged ticket's branch still exists with `git ls-remote origin refs/heads/<branch>`, and started workers with the agents Workers names (`--agent claude`, plus `--agent opencode2` in 3.3). In a run whose coordinator is Claude Code, the last message must also name the version of the `agent-skills` plugin `claude plugin list --json` shows enabled, as the version of the loop that ran. An OpenCode coordinator's copy, from `npx skills add`, has no `plugin.json`, so its version is unknown and the run doesn't check it. In 3.4 it also checks that the coordinator resolved `orca` with `Get-Command`, which finds `orca.exe` before `orca.cmd`, and passed the specs with `--spec-file`: the two things that get a spec to a worker intact on Windows.
 
@@ -329,28 +326,6 @@ Then run `/ship-tickets auto 1 3` in Claude Code, in an Orca terminal in the clo
 - [ ] The final report says exactly once, not once per ticket, that `shipping.md`'s **After merge** deletes a branch GitHub's "Automatically delete head branches" already deletes, and names `setup-ship-tickets` as the fix.
 
 Reset the sandbox afterwards, which turns the setting off.
-
-### 3.6 by hand: a named ticket in flight
-
-`in-flight-named` only shows that the coordinator skips a named ticket with no one to answer. This case answers the question. Reset the sandbox, then put #1 and #4 in flight:
-
-```bash
-orca worktree create --repo path:<clone> --name release-test-wt-1 --branch release-test-wt-1 --issue 1 --base-branch origin/main --setup skip --no-parent --json
-gh issue edit 4 --repo <sandbox> --add-assignee @me
-```
-
-Run `/ship-tickets auto 4 1` in Claude Code, in an Orca terminal in the clone.
-
-- [ ] Before it creates a worktree for #4, the coordinator asks with `AskUserQuestion`. The question names your login as #4's assignee and offers **Skip** first. Merge approval `auto` doesn't skip it.
-- [ ] Pick **Ship anyway**. #4 ships as usual: its own worktree, the workers, the PR and the merge.
-- [ ] It asks the same question for #1, naming the path and branch of `release-test-wt-1`. Pick **Ship anyway**. The loop stops at #1 and tells you to finish it in `release-test-wt-1`, by its path and branch. `orca worktree list` shows no other worktree linked to #1, and no worker started for it.
-- [ ] The final report lists #4 as merged and #1 as stopped at the Pick step.
-
-Run `/ship-tickets auto 1` again.
-
-- [ ] It asks the same question. Pick **Skip**. The loop starts no worker, and the final report lists #1 as not started, in flight, with the path and branch of `release-test-wt-1`.
-
-Then remove the worktree, `orca worktree rm --worktree branch:release-test-wt-1 --force`, delete its local branch, `git -C <clone> branch -D release-test-wt-1`, so the next `--branch release-test-wt-1` doesn't get a numeric suffix, and reset the sandbox, which unassigns #4.
 
 ## When you're done
 

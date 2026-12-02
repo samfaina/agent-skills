@@ -185,7 +185,8 @@ create() {
 }
 
 # Installs this checkout's skills as an older release, agent-skills-old 0.0.1,
-# at local scope in the sandbox's clone, for TESTING.md's by-hand case.
+# at local scope in the sandbox's clone, for a session by hand. The release
+# test's version runs install it themselves, through run.sh.
 # --remove takes it away again. The plugin's folder stays in testing/logs/
 # meanwhile: Claude Code loads the skills from there.
 old_install() {

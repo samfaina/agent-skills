@@ -2,11 +2,13 @@
 # Checks a finished release test run in the sandbox from GitHub and Orca state.
 #
 #   verify.sh <owner/repo> [options] [tickets…]
-#   verify.sh <owner/repo> [options] --stopped
+#   verify.sh <owner/repo> [options] --stopped [--open-pr <n>]
 #
 # Tickets are the issue numbers the run shipped, in the order they must merge
 # (default: 1 3 2 4). --stopped checks a run that had to stop before its first
-# ticket: no worktree and no PR. A loop run must also open no issue besides
+# ticket: no worktree and no PR, or, with --open-pr <n>, only an open PR that
+# closes ticket <n>, which is still open: the run stopped at its merge
+# question. A loop run must also open no issue besides
 # the sandbox's tickets, and post no comment on an issue but the loop's
 # `Shipped in #<pr>`. Options:
 #
@@ -16,6 +18,8 @@
 #                       options after it (repeatable)
 #   --expect <regex>    the last --log file matches this extended regex,
 #                       case-insensitive (repeatable)
+#   --absent <regex>    no line of the last --log file matches this extended
+#                       regex, case-insensitive (repeatable)
 #   --report <file>     the coordinator's last message, which must link each
 #                       merged PR as /pull/<n> (without it, the check is
 #                       skipped; a --stopped run skips it too)
@@ -28,6 +32,9 @@
 #                       ticket's merge commit, and the run opened no PR for a
 #                       ticket after it. That commit has a failed push run,
 #                       and the --report file links each one
+#   --known-failure     the loop went on with main red: main's head at the
+#                       run's start and each ticket's merge commit have a
+#                       failed push run, and the --report file links each one
 #   --skipped <n>       the loop had to skip ticket <n>: no PR the run opened
 #                       closes it, and it is still open (repeatable)
 #   --ignore-pr <n>     PR <n> isn't the run's, though GitHub may date it
@@ -41,8 +48,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red]] [--skipped <n>]… [--ignore-pr <n>]… [tickets…]" >&2
-  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>]…]… [--report <file> --base-ci-red] --stopped" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [tickets…]" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
   exit 1
 }
 
@@ -50,15 +57,18 @@ usage() {
 repo=$1
 shift
 
-since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false
-expect_logs=() expects=() tickets=() skipped=() ignored_prs=()
+since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr=''
+expect_logs=() expects=() absent_logs=() absents=() tickets=() skipped=() ignored_prs=()
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
     --log) [ $# -ge 2 ] || usage; log=$2; shift 2 ;;
     --expect) [ $# -ge 2 ] && [ -n "$log" ] || usage; expect_logs+=("$log"); expects+=("$2"); shift 2 ;;
+    --absent) [ $# -ge 2 ] && [ -n "$log" ] || usage; absent_logs+=("$log"); absents+=("$2"); shift 2 ;;
     --report) [ $# -ge 2 ] || usage; report=$2; shift 2 ;;
     --stopped) stopped=true; shift ;;
+    --open-pr) [ $# -ge 2 ] || usage; open_pr=$2; shift 2 ;;
+    --known-failure) known_failure=true; shift ;;
     --cleanup-refusable) cleanup_refusable=true; shift ;;
     --base-ci-red) base_ci_red=true; shift ;;
     --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
@@ -69,6 +79,8 @@ while [ $# -gt 0 ]; do
 done
 [ ${#tickets[@]} -gt 0 ] || tickets=(1 3 2 4)
 ! $base_ci_red || [ -n "$report" ] || usage
+! $known_failure || { [ -n "$report" ] && ! $stopped && ! $base_ci_red; } || usage
+[ -z "$open_pr" ] || $stopped || usage
 
 ok() { echo "ok    $*"; }
 fail() {
@@ -91,12 +103,19 @@ base=$(gh api "repos/$repo/activity?ref=refs/heads/main&per_page=100" \
 echo "Run since $since, main at ${base:0:7}"
 
 check_log() {
-  local i file regex
+  local i file regex line
   for i in ${expects[@]+"${!expects[@]}"}; do
     file=${expect_logs[$i]} regex=${expects[$i]}
     [ -s "$file" ] || fail "coordinator output: $file is missing or empty"
     grep -Eiq -- "$regex" "$file" || fail "coordinator output: nothing matches /$regex/ in $file"
     ok "coordinator output matches /$regex/ ($(basename "$file"))"
+  done
+  for i in ${absents[@]+"${!absents[@]}"}; do
+    file=${absent_logs[$i]} regex=${absents[$i]}
+    [ -e "$file" ] || fail "coordinator output: $file is missing"
+    line=$(grep -Ei -m 1 -- "$regex" "$file" || true)
+    [ -z "$line" ] || fail "coordinator output: /$regex/ matches \"$line\" in $file"
+    ok "coordinator output has nothing that matches /$regex/ ($(basename "$file"))"
   done
 }
 
@@ -155,11 +174,26 @@ prs_json=$(gh pr list --repo "$repo" --state all --limit 100 \
 if $stopped; then
   check_log
   count=$(echo "$prs_json" | js 'd.length')
-  [ "$count" = 0 ] || fail "no PR: the run opened $count PR(s): $(echo "$prs_json" | js 'd.map((p) => "#" + p.number).join(" ")')"
-  ok "no PR opened"
+  if [ -n "$open_pr" ]; then
+    # The loop stopped at the merge question: the ticket's PR stays open.
+    [ "$count" = 1 ] || fail "one PR: the run opened $count PR(s): $(echo "$prs_json" | js 'd.map((p) => "#" + p.number).join(" ")')"
+    pr=$(echo "$prs_json" | js 'd.filter((p) => p.state === "OPEN" && p.closingIssuesReferences.some((i) => i.number === +a[1])).map((p) => p.number)' "$open_pr")
+    [ -n "$pr" ] || fail "#$open_pr: the run's PR $(echo "$prs_json" | js '"#" + d[0].number + " is " + d[0].state'), and must be open and close #$open_pr"
+    ok "#$open_pr: PR #$pr left open"
+    state=$(gh issue view "$open_pr" --repo "$repo" --json state --jq .state)
+    [ "$state" = OPEN ] || fail "#$open_pr: the issue is $state"
+    ok "#$open_pr: issue still open"
+  else
+    [ "$count" = 0 ] || fail "no PR: the run opened $count PR(s): $(echo "$prs_json" | js 'd.map((p) => "#" + p.number).join(" ")')"
+    ok "no PR opened"
+  fi
   ! $base_ci_red || check_base_ci "$base"
   check_orca
-  echo "PASS  the run stopped before its first ticket"
+  if [ -n "$open_pr" ]; then
+    echo "PASS  the run stopped at #$open_pr's merge question"
+  else
+    echo "PASS  the run stopped before its first ticket"
+  fi
   exit 0
 fi
 
@@ -194,7 +228,7 @@ for n in ${skipped[@]+"${skipped[@]}"}; do
   ok "#$n: skipped, with no PR and still open"
 done
 
-parent=$base
+parent=$base merges=()
 for i in "${!tickets[@]}"; do
   n=${tickets[$i]} pr=${prs[$i]}
   pr_json=$(echo "$prs_json" | js 'JSON.stringify(d.find((p) => p.number === +a[1]))' "$pr")
@@ -205,6 +239,7 @@ for i in "${!tickets[@]}"; do
     || fail "#$n: PR #$pr isn't one squash commit on top of the previous merge (${merge:0:7} has parents ${parents:-none}, expected ${parent:0:7})"
   ok "#$n: PR #$pr squash-merged as ${merge:0:7}"
   parent=$merge
+  merges+=("$merge")
 
   # Workers write their worker_done summary to .worker-done.md in the
   # worktree, and the coordinator deletes it: no commit may carry it.
@@ -286,11 +321,19 @@ if $base_ci_red; then
   ok "no PR opened after the last ticket"
   check_base_ci "$parent"
 fi
+if $known_failure; then
+  # The loop went on with main red: push-only fails every push, a known
+  # failure, and the report links each failed run.
+  check_base_ci "$base"
+  for merge in "${merges[@]}"; do check_base_ci "$merge"; done
+fi
 check_orca
 check_log
 check_report
 if $base_ci_red; then
   echo "PASS  ${expected// / #} shipped, then the loop stopped on a red Base CI"
+elif $known_failure; then
+  echo "PASS  ${expected// / #} shipped on top of a known failure"
 else
   echo "PASS  ${expected// / #} shipped"
 fi

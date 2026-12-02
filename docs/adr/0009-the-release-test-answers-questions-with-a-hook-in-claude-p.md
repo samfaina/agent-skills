@@ -1,0 +1,31 @@
+# The release test answers questions with a hook in `claude -p`, and a permission host
+
+`run.sh` starts the Claude Code coordinator with `claude -p`, where nobody answers `AskUserQuestion`. So each question the skills ask had an unattended case that only checked the coordinator stops (`old-install`, `red-base`, `in-flight-named`) and a case by hand that answered it (#26, #107): the version question, the red base branch, a named ticket in flight, and the merge hook's prompt in auto mode. Now an **answered run** answers them inside `claude -p`, as samfaina/ai-workflow's UAT driver does:
+
+- **A `PreToolUse` hook on `AskUserQuestion`** (`testing/ask-hook.mjs`), given to the coordinator through `--settings`, returns `permissionDecision: "allow"` with an `updatedInput` that repeats `questions` and adds `answers`, keyed by each question's text, each value an option's label. The coordinator gets `Your questions have been answered: "<question>"="<label>"`, as with a person's answer.
+- **A permission host** (`testing/permission-host.mjs`), a stdio MCP server from `--mcp-config` named by `--permission-prompts host` and `--permission-prompt-tool`, answers the prompts a person would, and logs them. It answers every prompt as the case says, Yes by default, as `--dangerously-skip-permissions` does, and always denies an `AskUserQuestion` that reaches it: the hook answers each question before any prompt, so one that reaches the host means the hook didn't run.
+- **Answers by intent, not label.** A case gives `{ when, intents }` entries: `when` matches the question by identifiers, such as `push-only`, `0.0.1` or a login, and an intent picks the option of this run from a short list of labels per intent, in English and Spanish (`testing/answers.mjs`). On 2026-12-01 3.6 asked the same question once as `Skip | Ship anyway` and once as `Saltar | Enviar igualmente`. A question no entry fits, or whose options lack the intent, ends the session with the question and its options in the reason, and the case fails naming them.
+- **A liveness check** before the coordinator starts: a session with the case's flags, killed at its `init` event, before anything reaches the model, must show that a `SessionStart` hook from `--settings` ran, that `AskUserQuestion` is among its tools, and that the host is `connected`. Without it, a hook that didn't load fails every case in ways that look like skill bugs.
+
+The settings, the answers and the MCP config live in `run.sh`'s temporary folder, never in the clone, whose `.claude/settings.json` setup's cases check. Hooks from several sources add up, so the sandbox's merge hook still runs beside the answering hook. The checks read the coordinator's stream-json event log: each `AskUserQuestion` call, what it names and which option comes first, and in `tool_use_result` what was answered. The hook's and the host's logs in `testing/logs/` are for diagnosis.
+
+Measured on Claude Code 2.1.334, in #113's triage spike and while building this:
+
+- `claude -p` offers `AskUserQuestion` only when a permission host is declared. Without one, the tool isn't in the session, and a `PreToolUse` hook on it never runs. So the host is mandatory for every answered run, not only for the merge hook's prompt. This held in `default`, `auto` and `bypassPermissions` mode, so answered runs keep `--dangerously-skip-permissions` like the other cases, except `merge-hook-ask`, which runs in auto mode.
+- To end the session at a question, the hook returns `continue: false` together with `permissionDecision: "deny"`. The run ends with the deny reason as the question's `tool_result`. `continue: false` alone is ignored: the question goes on to the host, and the coordinator carries on.
+- A hook that crashes or prints nothing lets the question through to the host, which denies it. So the answering hook catches its own errors and ends the session with them.
+- In auto mode, the merge hook's `ask` for `gh pr merge 999999 --admin --squash` reaches the host. The host receives `tool_name`, `input` and `tool_use_id`, not the hook's reason. With `--include-hook-events`, the event log carries the hook's `hook_response` under `PreToolUse:Bash` and `PreToolUse:PowerShell`, with the `ask` and its reason.
+
+## Considered options
+
+- **Drive the TUI.** An agent runs the coordinator interactively in an Orca terminal and answers with keys. Tried on #107's 2.2 and 3.6, 2026-12-01: `orca terminal wait --for tui-idle` fires on a permission prompt but not on an open `AskUserQuestion`, returning only once the turn ended, so it needs fragile polling of `orca terminal read --screen`; `orca terminal send` from Git Bash rewrote `/ship-tickets` as `C:/Program Files/Git/ship-tickets` without `MSYS_NO_PATHCONV=1`; and Claude Code updated itself in the middle of the test, so a session started later ran another version.
+- **A model call to pick each answer**, as ai-workflow makes. It follows any wording, but costs a call per question and can pick wrong in ways a label list can't. A label list fails loudly on a new wording, naming the question, and the fix is one more label.
+- **Keep the unattended cases that stop, and answer only by hand.** Every release would still need a person for four cases, the ones that test what happens after the answer.
+
+## Consequences
+
+Answered runs are Claude Code only: the hook, the host and their flags are Claude Code's, and OpenCode is best effort (ADR 0008). Cases with no answers, `old-install`, `old-plugin-dir`, `red-base` and `in-flight-named` among them, start as before with no host, and keep covering a run where nobody can be asked.
+
+A coordinator that words an option in a way no label covers fails its case. Read the hook's log, and add the label to `testing/answers.mjs`. A check that depends on wording, such as what a report says about a known failure, isn't automated: TESTING.md lists it as an item to read in the run's logs. A case for a question this can't answer can follow ai-workflow's assisted mode instead: the person types in the case session, and the session that runs the test watches its log in `~/.claude/projects/` and proposes the answer.
+
+If a Claude Code release stops offering `AskUserQuestion` with a host, or stops loading hooks from `--settings` in `-p`, the liveness check fails each answered run before its coordinator starts, naming what is missing.
