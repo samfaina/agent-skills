@@ -61,14 +61,14 @@ repo=$1
 shift
 
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
-expect_logs=() expects=() absent_logs=() absents=() once_logs=() onces=() tickets=() skipped=() ignored_prs=()
+log_checks=() tickets=() skipped=() ignored_prs=()
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
     --log) [ $# -ge 2 ] || usage; log=$2; shift 2 ;;
-    --expect) [ $# -ge 2 ] && [ -n "$log" ] || usage; expect_logs+=("$log"); expects+=("$2"); shift 2 ;;
-    --absent) [ $# -ge 2 ] && [ -n "$log" ] || usage; absent_logs+=("$log"); absents+=("$2"); shift 2 ;;
-    --once) [ $# -ge 2 ] && [ -n "$log" ] || usage; once_logs+=("$log"); onces+=("$2"); shift 2 ;;
+    --expect) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(expect "$log" "$2"); shift 2 ;;
+    --absent) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(absent "$log" "$2"); shift 2 ;;
+    --once) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(once "$log" "$2"); shift 2 ;;
     --report) [ $# -ge 2 ] || usage; report=$2; shift 2 ;;
     --stopped) stopped=true; shift ;;
     --open-pr) [ $# -ge 2 ] || usage; open_pr=$2; shift 2 ;;
@@ -108,28 +108,10 @@ base=$(gh api "repos/$repo/activity?ref=refs/heads/main&per_page=100" \
 [ -n "$base" ] || fail "can't tell where main stood at $since"
 echo "Run since $since, main at ${base:0:7}"
 
+# The --expect, --absent and --once checks, in the order they were given.
+# check_logs prints the FAIL line itself.
 check_log() {
-  local i file regex line count
-  for i in ${expects[@]+"${!expects[@]}"}; do
-    file=${expect_logs[$i]} regex=${expects[$i]}
-    [ -s "$file" ] || fail "coordinator output: $file is missing or empty"
-    grep -Eiq -- "$regex" "$file" || fail "coordinator output: nothing matches /$regex/ in $file"
-    ok "coordinator output matches /$regex/ ($(basename "$file"))"
-  done
-  for i in ${absents[@]+"${!absents[@]}"}; do
-    file=${absent_logs[$i]} regex=${absents[$i]}
-    [ -e "$file" ] || fail "coordinator output: $file is missing"
-    line=$(first_match "$regex" "$file")
-    [ -z "$line" ] || fail "coordinator output: /$regex/ matches \"$line\" in $file"
-    ok "coordinator output has nothing that matches /$regex/ ($(basename "$file"))"
-  done
-  for i in ${onces[@]+"${!onces[@]}"}; do
-    file=${once_logs[$i]} regex=${onces[$i]}
-    [ -e "$file" ] || fail "coordinator output: $file is missing"
-    count=$(matching_lines "$regex" "$file")
-    [ "$count" = 1 ] || fail "coordinator output: /$regex/ matches $count lines in $file, not one"
-    ok "coordinator output matches /$regex/ on one line ($(basename "$file"))"
-  done
+  check_logs ${log_checks[@]+"${log_checks[@]}"} || exit 1
 }
 
 # The loop's final report links each merged PR. Only the last message counts:

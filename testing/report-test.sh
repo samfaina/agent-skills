@@ -2,7 +2,8 @@
 # Tests how run.sh and verify.sh read the coordinator's output: lib.sh's
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
-# plugin_version_regex, login_regex and failed_runs. Also when
+# plugin_version_regex, login_regex, failed_runs, and check_logs, which runs
+# verify.sh's --expect, --absent and --once. Also when
 # watch_coordinator, with which run.sh waits, stops waiting, against a stub of
 # Orca.
 # No network, no Orca, no coordinator.
@@ -135,6 +136,70 @@ check "matching_lines: twice on one line counts once" 1 "$(matching_lines 'setup
 check "matching_lines: once per ticket counts each line" 2 "$(matching_lines 'setup-ship-tickets' "$work/per-ticket.txt")"
 check "matching_lines: case ignored" 1 "$(matching_lines 'SETUP-SHIP-TICKETS' "$work/once.txt")"
 check "matching_lines: zero when nothing matches" 0 "$(matching_lines 'setup-ship-tickets' "$work/claude.ran.txt")"
+
+# verify.sh's --expect, --absent and --once, each a (kind, file, regex) entry
+# that check_logs reads in the order given. Prints what check_logs printed,
+# stderr in line with stdout, and its exit status.
+check_logs_out() {
+  check_logs "$@" 2>&1
+  echo "exit $?"
+}
+logs=$work/logs
+mkdir -p "$logs"
+printf '%s\n' 'Opened PR #7' 'Merged PR #7' > "$logs/said.txt"
+: > "$logs/empty.txt"
+check "check_logs: expect passes when a line matches" \
+  "$(printf '%s\n' 'ok    coordinator output matches /opened pr/ (said.txt)' 'exit 0')" \
+  "$(check_logs_out expect "$logs/said.txt" 'opened pr')"
+check "check_logs: expect fails when no line matches" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /closed/ in $logs/said.txt" 'exit 1')" \
+  "$(check_logs_out expect "$logs/said.txt" 'closed')"
+# Unlike --absent and --once, --expect needs some output to look at.
+check "check_logs: expect fails on an empty file" \
+  "$(printf '%s\n' "FAIL  coordinator output: $logs/empty.txt is missing or empty" 'exit 1')" \
+  "$(check_logs_out expect "$logs/empty.txt" '.*')"
+check "check_logs: expect fails on a missing file" \
+  "$(printf '%s\n' "FAIL  coordinator output: $logs/none.txt is missing or empty" 'exit 1')" \
+  "$(check_logs_out expect "$logs/none.txt" '.*')"
+check "check_logs: absent passes when no line matches" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /closed/ (said.txt)' 'exit 0')" \
+  "$(check_logs_out absent "$logs/said.txt" 'closed')"
+check "check_logs: absent fails with the first line that matches" \
+  "$(printf '%s\n' "FAIL  coordinator output: /pr #7/ matches \"Opened PR #7\" in $logs/said.txt" 'exit 1')" \
+  "$(check_logs_out absent "$logs/said.txt" 'pr #7')"
+check "check_logs: absent passes on an empty file" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /.*/ (empty.txt)' 'exit 0')" \
+  "$(check_logs_out absent "$logs/empty.txt" '.*')"
+check "check_logs: absent fails on a missing file" \
+  "$(printf '%s\n' "FAIL  coordinator output: $logs/none.txt is missing" 'exit 1')" \
+  "$(check_logs_out absent "$logs/none.txt" 'closed')"
+check "check_logs: once passes when one line matches" \
+  "$(printf '%s\n' 'ok    coordinator output matches /merged/ on one line (said.txt)' 'exit 0')" \
+  "$(check_logs_out once "$logs/said.txt" 'merged')"
+check "check_logs: once fails when two lines match" \
+  "$(printf '%s\n' "FAIL  coordinator output: /pr #7/ matches 2 lines in $logs/said.txt, not one" 'exit 1')" \
+  "$(check_logs_out once "$logs/said.txt" 'pr #7')"
+check "check_logs: once fails on an empty file, which matches on no line" \
+  "$(printf '%s\n' "FAIL  coordinator output: /merged/ matches 0 lines in $logs/empty.txt, not one" 'exit 1')" \
+  "$(check_logs_out once "$logs/empty.txt" 'merged')"
+check "check_logs: once fails on a missing file" \
+  "$(printf '%s\n' "FAIL  coordinator output: $logs/none.txt is missing" 'exit 1')" \
+  "$(check_logs_out once "$logs/none.txt" 'merged')"
+# The entries come in the order they were given on the command line, whatever
+# their kind, and the first that fails ends the checks.
+check "check_logs: mixed entries, checked in the order given" \
+  "$(printf '%s\n' 'ok    coordinator output matches /merged/ on one line (said.txt)' \
+    'ok    coordinator output has nothing that matches /closed/ (empty.txt)' \
+    'ok    coordinator output matches /opened/ (said.txt)' 'exit 0')" \
+  "$(check_logs_out once "$logs/said.txt" 'merged' absent "$logs/empty.txt" 'closed' expect "$logs/said.txt" 'opened')"
+check "check_logs: the first failed entry ends the checks" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /closed/ (said.txt)' \
+    "FAIL  coordinator output: nothing matches /closed/ in $logs/said.txt" 'exit 1')" \
+  "$(check_logs_out absent "$logs/said.txt" 'closed' expect "$logs/said.txt" 'closed' once "$logs/said.txt" 'merged')"
+check "check_logs: nothing to check passes" 'exit 0' "$(check_logs_out)"
+check "check_logs: an unknown kind fails" \
+  "$(printf '%s\n' 'FAIL  coordinator output: unknown check twice' 'exit 1')" \
+  "$(check_logs_out twice "$logs/said.txt" 'merged')"
 
 # verify.sh's --only-main: the branches other than main, from `gh api
 # repos/<repo>/branches --paginate --slurp`, an array of pages.

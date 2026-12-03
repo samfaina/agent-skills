@@ -34,6 +34,52 @@ matching_lines() {
   grep -Eic -- "$1" "$2" || true
 }
 
+# Checks the coordinator's output for verify.sh's --expect, --absent and
+# --once, given as <kind> <file> <regex> entries, one after another, in the
+# order they were given. Prints `ok    …` for each check that passes, and stops
+# at the first that fails: prints `FAIL  …` on stderr and returns 1.
+check_logs() {
+  local kind file regex passed failed line count
+  while [ $# -ge 3 ]; do
+    kind=$1 file=$2 regex=$3 failed=''
+    shift 3
+    case $kind in
+      expect)
+        passed="matches /$regex/"
+        if [ ! -s "$file" ]; then
+          failed="$file is missing or empty"
+        elif ! grep -Eiq -- "$regex" "$file"; then
+          failed="nothing matches /$regex/ in $file"
+        fi
+        ;;
+      absent)
+        passed="has nothing that matches /$regex/"
+        if [ ! -e "$file" ]; then
+          failed="$file is missing"
+        else
+          line=$(first_match "$regex" "$file")
+          [ -z "$line" ] || failed="/$regex/ matches \"$line\" in $file"
+        fi
+        ;;
+      once)
+        passed="matches /$regex/ on one line"
+        if [ ! -e "$file" ]; then
+          failed="$file is missing"
+        else
+          count=$(matching_lines "$regex" "$file")
+          [ "$count" = 1 ] || failed="/$regex/ matches $count lines in $file, not one"
+        fi
+        ;;
+      *) failed="unknown check $kind" ;;
+    esac
+    if [ -n "$failed" ]; then
+      echo "FAIL  coordinator output: $failed" >&2
+      return 1
+    fi
+    echo "ok    coordinator output $passed ($(basename "$file"))"
+  done
+}
+
 # Prints each of the PR numbers after <file> that the file doesn't link, as
 # /pull/<n> not followed by a digit, one per line.
 unlinked_prs() {
@@ -115,6 +161,13 @@ plugin_version_regex() {
   local versions
   versions=$(js '[...new Set(d.filter((p) => p.id.startsWith("agent-skills@") && p.enabled).map((p) => p.version))]')
   [ -z "$versions" ] || version_regex $versions
+}
+
+# Turns GitHub's Automatically delete head branches on or off in
+# <owner/repo>, as <true|false> says. It doesn't check the result: a caller
+# that needs the setting on asks GitHub itself.
+set_delete_branch_on_merge() {
+  gh api --method PATCH "repos/$1" -F delete_branch_on_merge="$2" >/dev/null
 }
 
 # Prints the version in .claude-plugin/plugin.json on main of agent-skills:

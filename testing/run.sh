@@ -151,8 +151,8 @@ set_base_ci_red_after_head() {
 # which the reset leaves deleting it. The next reset turns it off too.
 delete_branch_on_merge() {
   # Registered first, so a failed edit is undone too.
-  cleanups+=("gh api --method PATCH repos/$(printf %q "$repo") -F delete_branch_on_merge=false >/dev/null && echo 'Turned off Automatically delete head branches'")
-  gh api --method PATCH "repos/$repo" -F delete_branch_on_merge=true >/dev/null
+  cleanups+=("set_delete_branch_on_merge $(printf %q "$repo") false && echo 'Turned off Automatically delete head branches'")
+  set_delete_branch_on_merge "$repo" true
   [ "$(gh repo view "$repo" --json deleteBranchOnMerge --jq .deleteBranchOnMerge)" = true ] \
     || { echo "Automatically delete head branches is still off in $repo." >&2; exit 1; }
   echo "Turned on Automatically delete head branches"
