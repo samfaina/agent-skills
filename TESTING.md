@@ -191,7 +191,7 @@ Close the PR without merging.
 
 ### 1.4 The merge hook on a repo already set up
 
-Each state below goes on `main` of a reset sandbox, and takes a run of `/setup-ship-tickets` in Claude Code. Every question below comes through `AskUserQuestion`. When a run opens a PR, setup first shows the diff and asks for your go-ahead, offering **Go ahead** first: pick it. Close each PR without merging.
+Each state below goes on `main` of a reset sandbox, and takes a run of `/setup-ship-tickets` in Claude Code. When a run opens a PR, setup first shows the diff and asks for your go-ahead with `AskUserQuestion`, offering **Go ahead** first: pick it. Close each PR without merging.
 
 **Replace.** Set Merge approval to `auto`, delete `.claude/hooks/` and `.gitattributes`'s hook line if it has one, and put only `{"permissions": {"allow": ["Bash(gh pr merge * --squash)", "PowerShell(gh pr merge * --squash)"]}}` in `.claude/settings.json`.
 
