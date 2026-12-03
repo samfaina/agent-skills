@@ -67,7 +67,7 @@ OpenCode doesn't read Claude Code plugin skills, so if you use both harnesses, i
 
 ## Asking you a question
 
-Setup asks about the fields it can't settle, and with Merge approval `ask` the loop asks before each merge. Workers' questions that the coordinator can't answer from the ticket and the repo reach you the same way.
+Setup asks about the fields it can't settle, whether to create a missing `ready-for-agent` label, to turn on GitHub's branch deletion and to add or change the merge hook, and for your go-ahead before it commits. With Merge approval `ask`, the loop asks before each merge. Workers' questions that the coordinator can't answer from the ticket and the repo reach you the same way.
 
 | Harness | How the coordinator asks |
 | --- | --- |
