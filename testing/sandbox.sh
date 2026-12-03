@@ -88,7 +88,7 @@ reset() {
   # Setup may turn GitHub's branch deletion on (TESTING.md 1.1). Every run
   # starts with it off, so the loop's After merge step deletes the branch.
   echo "Turning off automatic deletion of head branches"
-  gh api --method PATCH "repos/$repo" -F delete_branch_on_merge=false >/dev/null
+  set_delete_branch_on_merge "$repo" false
 
   echo "Creating the ready-for-agent label"
   gh label create ready-for-agent --repo "$repo" --force --color 0e8a16 \
@@ -172,8 +172,8 @@ create() {
     git push --quiet origin baseline
   )
   gh api --method PATCH "repos/$repo" \
-    -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true \
-    -F delete_branch_on_merge=false >/dev/null
+    -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true >/dev/null
+  set_delete_branch_on_merge "$repo" false
   echo "  squash merges only, branches kept after merge"
 
   # The label the coordinator gives each follow-up it opens (TESTING.md 3.1).
