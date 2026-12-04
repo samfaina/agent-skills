@@ -36,6 +36,10 @@ _Avoid_: fork PR, foreign PR, third-party PR
 Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers follow-ups to the user, to open as new issues or fold into an open same-code match; trouble with the loop itself is not a follow-up.
 _Avoid_: pending ticket, leftover, TODO
 
+**Final report**:
+The coordinator's message once the loop ends, finished or stopped, listing each ticket of the set as merged, stopped or not started. The follow-ups come after it, so it is not always the coordinator's last message.
+_Avoid_: summary, last message
+
 **Same-code match**:
 An issue about the same code as a follow-up, though not necessarily the same work: unlike a possible duplicate, it can be a different symptom of that code. The Gather step of the loop's Follow-ups sets how the coordinator finds them.
 _Avoid_: related issue, overlap
