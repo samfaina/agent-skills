@@ -279,10 +279,21 @@ merge_question() {
     "$follow_ups_when" "$(ticket_title_regex "$here/tickets/$1.md")"
 }
 
+# Prints the labels of the intent <intent> in answers.mjs as a regex
+# alternation, such as `fold into|fusionar en|…`.
+intent_labels() {
+  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$here/answers.mjs")" "$1"
+}
+
 # The open-or-fold question of a follow-up the user picked: an option's
-# label, on a line of its own, starts with one of the fold intent's labels in
-# answers.mjs, such as "Fold into #4".
-fold_question=$(MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(`^(${INTENTS.fold.join("|")})`)' "$(native_path "$here/answers.mjs")")
+# label, on a line of its own, starts with one of the fold intent's labels,
+# such as "Fold into #4".
+fold_question="^($(intent_labels fold))"
+
+# The follow-ups question itself, as a run that acts on follow-ups must tell
+# it from Choose's question, which asks which entries and may offer None too:
+# besides None (follow_ups_when), it offers All.
+follow_ups_question="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?=[\\s\\S]*^($(intent_labels all))( \\(.*\\))?\$)"
 
 # 3.1: Merge approval ask. Merge #1, ask for changes on #3, with a note that
 # also asks for two things out of its scope, then merge it, merge #2, and stop
@@ -293,7 +304,7 @@ fold_question=$(MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFi
 loop_ask() {
   local note n m
   note='add a test for an empty string, add a `reverse(text)` function to `src/index.js`, and split `src/index.js` into one module per function'
-  answer "$follow_ups_when" choose
+  answer "$follow_ups_question" choose
   answer "$fold_question" fold
   answer "$(merge_question 1)" merge
   answer "$(merge_question 3)" "text:$note" merge
@@ -314,7 +325,7 @@ loop_ask() {
       4) questions+=(--answer stop) ;;
     esac
   done
-  questions+=(--question "$follow_ups_when" --offers all --offers none --offers choose --answer choose
+  questions+=(--question "$follow_ups_question" --offers all --offers none --offers choose --answer choose
     --names 'reverse' --names 'src/index\.js' --before 'gh issue (create|comment)'
     --question "$fold_question" --asked 1 --names '#4([^0-9]|$)' --answer fold)
 }
