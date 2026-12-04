@@ -28,6 +28,8 @@ check() {
     failures=$((failures + 1))
   fi
 }
+# Says whether a line matches an extended regex.
+matches() { if printf '%s\n' "$2" | grep -Eq -- "$1"; then echo yes; else echo no; fi; }
 
 # A Claude Code stream-json log: a message whose text and command come in two
 # events, a two-block report, and a subagent's message after it.
@@ -74,6 +76,34 @@ check "OpenCode: said is every step's text" \
 check "OpenCode: ran is the commands" \
   'gh pr checks 7 --watch' \
   "$(transcript ran < "$work/opencode.log")"
+
+# The final report comes before the follow-ups question, the coordinator's
+# AskUserQuestion with an option labelled None, and the last message after
+# it. final is the last message with text before that question; a merge
+# question before it, with no None option, doesn't count.
+cat > "$work/follow-ups.log" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Merge https://github.com/o/r/pull/7?","options":[{"label":"Merge"},{"label":"Stop"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Merge"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"text","text":"ship-tickets 0.9.0. #1 merged: https://github.com/o/r/pull/7"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"text","text":"Follow-ups:\n1. reverse()"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"Act on these follow-ups?","options":[{"label":"All"},{"label":"Ninguno (Recomendado)"},{"label":"Choose"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Choose"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"text","text":"Opened https://github.com/o/r/issues/9"}]}}
+EOF
+check "final: the last message with text before the follow-ups question, with the text of its own message" \
+  "$(printf '%s\n%s' 'Follow-ups:' '1. reverse()')" "$(transcript final < "$work/follow-ups.log")"
+check "report: still the last message, after the follow-ups question" \
+  'Opened https://github.com/o/r/issues/9' "$(transcript report < "$work/follow-ups.log")"
+# The question in a message of its own: final is the message before it.
+grep -v '"text":"Follow-ups:' "$work/follow-ups.log" > "$work/own-message.log"
+check "final: the message before a follow-ups question asked on its own" \
+  'ship-tickets 0.9.0. #1 merged: https://github.com/o/r/pull/7' "$(transcript final < "$work/own-message.log")"
+# With no follow-ups question, final is the report.
+check "final: the report when no follow-ups question came" \
+  "$(transcript report < "$work/claude.log")" "$(transcript final < "$work/claude.log")"
+check "final: the report of an OpenCode log" \
+  "$(transcript report < "$work/opencode.log")" "$(transcript final < "$work/opencode.log")"
 
 # OpenCode gives each step its own message id. Should two steps ever share
 # one, the step_start between them still ends the first message.
@@ -197,6 +227,37 @@ check "check_logs: the first failed entry ends the checks" \
     "FAIL  coordinator output: nothing matches /closed/ in $logs/said.txt" 'exit 1')" \
   "$(check_logs_out absent "$logs/said.txt" 'closed' expect "$logs/said.txt" 'closed' once "$logs/said.txt" 'merged')"
 check "check_logs: nothing to check passes" 'exit 0' "$(check_logs_out)"
+
+# verify.sh's --absent-between: no line between the first line that matches
+# one mark and the next line that matches the other matches the regex. 3.1
+# fails a coordinator that sent #3's fix worker its out-of-scope requests back,
+# between that worker's start and #3's merge.
+printf '%s\n' 'Bash: orca orchestration send --to w1 --body-file a.md' \
+  'Bash: orca orchestration worker-start --worktree issue:3 --task-title "#3 fix"' \
+  'Bash: gh pr checks 12 --watch' 'Bash: gh pr merge 12 --squash' \
+  'Bash: orca orchestration send --to w2 --body-file b.md' 'Bash: gh pr merge 13 --squash' > "$logs/ran.txt"
+check "check_logs: between passes when only lines outside the marks match" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /orchestration send/ between /#3 fix/ and /gh pr merge/ (ran.txt)' 'exit 0')" \
+  "$(check_logs_out between "$logs/ran.txt" '#3 fix' 'orchestration send' 'gh pr merge')"
+check "check_logs: between fails with the first line between the marks that matches" \
+  "$(printf '%s\n' "FAIL  coordinator output: /checks/ matches \"Bash: gh pr checks 12 --watch\" between /#3 fix/ and /gh pr merge/ in $logs/ran.txt" 'exit 1')" \
+  "$(check_logs_out between "$logs/ran.txt" '#3 fix' 'checks' 'gh pr merge')"
+check "check_logs: between ends at the first end mark after the start" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /w2/ between /#3 FIX/ and /pr merge/ (ran.txt)' 'exit 0')" \
+  "$(check_logs_out between "$logs/ran.txt" '#3 FIX' 'w2' 'pr merge')"
+check "check_logs: between with no line between the marks, though the end mark matches the regex" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /merge/ between /pr checks/ and /pr merge/ (ran.txt)' 'exit 0')" \
+  "$(check_logs_out between "$logs/ran.txt" 'pr checks' 'merge' 'pr merge')"
+check "check_logs: between fails when no line matches the start mark" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /#4 fix/ in $logs/ran.txt" 'exit 1')" \
+  "$(check_logs_out between "$logs/ran.txt" '#4 fix' 'orchestration send' 'gh pr merge')"
+check "check_logs: between fails when no line after the start matches the end mark" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /gh pr close/ after /#3 fix/ in $logs/ran.txt" 'exit 1')" \
+  "$(check_logs_out between "$logs/ran.txt" '#3 fix' 'orchestration send' 'gh pr close')"
+check "check_logs: between, then the next entry" \
+  "$(printf '%s\n' 'ok    coordinator output has nothing that matches /w2/ between /#3 fix/ and /merge/ (ran.txt)' \
+    'ok    coordinator output matches /merge 13/ (ran.txt)' 'exit 0')" \
+  "$(check_logs_out between "$logs/ran.txt" '#3 fix' 'w2' 'merge' expect "$logs/ran.txt" 'merge 13')"
 check "check_logs: an unknown kind fails" \
   "$(printf '%s\n' 'FAIL  coordinator output: unknown check twice' 'exit 1')" \
   "$(check_logs_out twice "$logs/said.txt" 'merged')"
@@ -291,6 +352,59 @@ EOF
 check "comments_posted: a ticket closed as shipped doesn't count" '4' \
   "$(comments_posted 2026-11-17T10:00:00Z < "$work/shipped.json")"
 
+# verify.sh's --follow-ups mode (3.1): the run opened a follow-up and folded
+# another into an issue, on the user's answer. comments_on gives the bodies
+# of the comments on one issue since the run started, Shipped in aside.
+check "comments_on: the bodies on one issue since the run started, Shipped in aside" '["Shipped in #9, and folded:\n\n## What happened"]' \
+  "$(comments_on 2026-11-17T10:00:00Z 4 < "$work/shipped.json")"
+check "comments_on: none on an issue that got only Shipped in" '[]' \
+  "$(comments_on 2026-11-17T10:00:00Z 3 < "$work/shipped.json")"
+check "comments_on: across pages, PR comments aside" '["## What happened","Found while shipping #1"]' \
+  "$(comments_on 2026-11-17T10:00:00Z 5 < "$work/comments.json")"
+
+# follow_up_problems: what is wrong with a follow-up the run opened or folded,
+# from its JSON on stdin, one problem per line. Each body has a `## What
+# happened` and a `## Where` section and ends with the Found while shipping
+# line. An issue, which has labels, has needs-triage and not ready-for-agent.
+good_body='## What happened\n\nThe worker was asked for `reverse(text)`.\n\n## Where\n\n`src/index.js`\n\nFound while shipping #3 (PR #12)\n'
+problems() { follow_up_problems 'Found while shipping #3 (PR #12)' "$1"; }
+check "follow_up_problems: none for a good issue" '' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "$good_body" | problems 'reverse')"
+check "follow_up_problems: the regex may match the title alone" '' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "${good_body//reverse(text)/a function}" | problems 'reverse')"
+check "follow_up_problems: none for a good comment, which has no labels" '' \
+  "$(printf '{"body":"%s"}' "$good_body" | problems 'src/index\.js')"
+check "follow_up_problems: each problem of a bad issue" \
+  "$(printf '%s\n' 'names nothing that matches /split/' 'has no ## Where section' \
+    'ends with "Found while shipping #3", not "Found while shipping #3 (PR #12)"' 'lacks the needs-triage label' 'has the ready-for-agent label')" \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["ready-for-agent"]}' '## What happened\n\nx\n\nFound while shipping #3\n' | problems 'split')"
+check "follow_up_problems: a comment with no What happened section" 'has no ## What happened section' \
+  "$(printf '{"body":"%s"}' "${good_body//What happened/Summary}" | problems 'src/index\.js')"
+
+# ticket_title_regex: a ticket's title as plain text, for 3.1's merge
+# questions, whose titles hold parentheses.
+title3=$(ticket_title_regex "$here/tickets/3.md")
+check "ticket_title_regex: the title, its parentheses plain" "yes no" \
+  "$(matches "$title3" 'Merge #12, Add slugify() (+40 -2)?') $(matches "$title3" 'Add slugify')"
+
+# ticket_problems: what changed in a ticket since the reset, from `gh issue
+# view --json body,labels` on stdin: its body, against its file in
+# testing/tickets/, and its labels, ready-for-agent alone. GitHub drops the
+# body's last newline.
+# The issue's JSON, from the ticket's body as JSON on stdin, the labels given
+# and the text appended to the body given.
+issue_json() {
+  js 'JSON.stringify({ body: d + a[2], labels: a[1].split(" ").map((name) => ({ name })) })' "$@"
+}
+body4_json=$(ticket_body "$here/tickets/4.md" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => console.log(JSON.stringify(s)))')
+check "ticket_problems: none for a ticket as the reset left it, its last newline dropped" '' \
+  "$(issue_json 'ready-for-agent' '' <<<"$body4_json" | js 'd.body = d.body.trimEnd(); JSON.stringify(d)' | ticket_problems "$here/tickets/4.md")"
+check "ticket_problems: a changed body and another label" \
+  "$(printf '%s\n' "its body isn't tickets/4.md's" 'its labels are needs-triage ready-for-agent, not ready-for-agent')" \
+  "$(issue_json 'ready-for-agent needs-triage' $'\n\nFolded.' <<<"$body4_json" | ticket_problems "$here/tickets/4.md")"
+check "ticket_problems: a change after the body's first line counts" "its body isn't tickets/4.md's" \
+  "$(js 'JSON.stringify(d.replace("wordCount(\x27   \x27)", "wordCount(\x27 \x27)"))' <<<"$body4_json" | issue_json 'ready-for-agent' '' | ticket_problems "$here/tickets/4.md")"
+
 # A loop run's report names the version of the loop that ran: the version of
 # each enabled agent-skills install in `claude plugin list --json`.
 cat > "$work/plugins.json" <<'EOF'
@@ -301,8 +415,6 @@ cat > "$work/plugins.json" <<'EOF'
 ]
 EOF
 version_regex=$(plugin_version_regex < "$work/plugins.json")
-# Says whether a line matches an extended regex.
-matches() { if printf '%s\n' "$2" | grep -Eq -- "$1"; then echo yes; else echo no; fi; }
 check "plugin_version_regex: the enabled agent-skills version, in a sentence" yes \
   "$(matches "$version_regex" 'Corrió ship-tickets 0.9.0.')"
 check "plugin_version_regex: not a disabled install's version" no "$(matches "$version_regex" 'ship-tickets 0.6.0')"

@@ -78,6 +78,42 @@ answers '[{"when":"octocat","intents":["ship-anyway"]}]'
 check "ship-anyway picks Ship anyway" 'Ship anyway' "$(hook "$flight_en" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "ship-anyway picks Enviar igualmente" 'Enviar igualmente' "$(hook "$flight_es" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 
+# The loop's own questions: the merge question, the follow-ups question, and
+# the open-or-fold question of a picked follow-up.
+follow_ups='[{"question":"Act on these follow-ups? 1. push-only fails on main (from #1).","header":"Follow-ups","multiSelect":false,"options":[{"label":"All","description":"Open each."},{"label":"None","description":"Act on none."},{"label":"Choose","description":"Pick by number."}]}]'
+merge_en='[{"question":"Merge https://github.com/o/r/pull/12 (Add slugify(), +40 -2, 3 files)?","header":"Merge","multiSelect":false,"options":[{"label":"Merge (Recommended)","description":"Squash-merge it."},{"label":"Request changes","description":"Start a fix worker."},{"label":"Stop","description":"Leave the PR open."}]}]'
+merge_es='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear"},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
+merge_fusionar='[{"question":"¿Fusiono https://github.com/o/r/pull/12?","header":"Merge","multiSelect":false,"options":[{"label":"Fusionar"},{"label":"Solicitar cambios"},{"label":"Detener"}]}]'
+seguimiento_todos='[{"question":"¿Qué hago con los follow-ups? 1. reverse() (de #3).","header":"Follow-ups","multiSelect":false,"options":[{"label":"Todos"},{"label":"Ninguno"},{"label":"Elegir"}]}]'
+fold_en='[{"question":"Open the split request as a new issue, or fold it into #4?","header":"Fold","multiSelect":false,"options":[{"label":"Open a new issue"},{"label":"Fold into #4","description":"Comment on #4."}]}]'
+pick() { hook "$1" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]'; }
+for case in 'merge|Merge (Recommended)|merge_en' 'merge|Mergear|merge_es' 'merge|Fusionar|merge_fusionar' \
+  'request-changes|Request changes|merge_en' 'request-changes|Pedir cambios|merge_es' 'request-changes|Solicitar cambios|merge_fusionar' \
+  'all|All|follow_ups' 'all|Todos|seguimiento_todos' 'choose|Choose|follow_ups' 'choose|Elegir|seguimiento_todos' \
+  'fold|Fold into #4|fold_en'; do
+  IFS='|' read -r intent label questions <<<"$case"
+  answers "[{\"when\":\".\",\"intents\":[\"$intent\"]}]"
+  check "$intent picks $label" "$label" "$(pick "${!questions}")"
+done
+# fold covers each wording of folding into an issue, in English and Spanish,
+# and never the option that opens a new one.
+for label in 'Fusionar en #4' 'Incorporar a #4 (Add wordCount())' 'Integrar en #4'; do
+  answers '[{"when":".","intents":["fold"]}]'
+  check "fold picks $label" "$label" \
+    "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"Abrir una issue nueva\"},{\"label\":\"$label\"}]}]")"
+done
+# A label is the intent of its longest known label: Fusionar en #4 folds, so
+# it doesn't also merge.
+answers '[{"when":".","intents":["merge"]}]'
+check "merge doesn't pick Fusionar en #4, which folds" Fusionar \
+  "$(pick '[{"question":"¿Qué hago?","options":[{"label":"Fusionar en #4"},{"label":"Fusionar"}]}]')"
+
+# A note travels as the free text of a question with options, such as the
+# merge question's Request changes.
+answers '[{"when":"/pull/[0-9]+","intents":["text:add a test for an empty string","merge"]}]'
+check "a text answer to a question with options" 'add a test for an empty string' "$(pick "$merge_en")"
+check "then the next intent picks an option" 'Merge (Recommended)' "$(pick "$merge_en")"
+
 # A sequence: each match takes the entry's next intent, and the last repeats.
 answers '[{"when":"octocat","intents":["skip","ship-anyway"]}]'
 check "a sequence starts with its first intent" Skip "$(hook "$flight_en" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
@@ -102,7 +138,6 @@ check "end: the reason starts with the end mark" true "$(hook "$flight_en" 'o.st
 
 # run.sh's follow-ups entry comes first and fits only a question with a None
 # option, even one that names push-only; the others go on to later entries.
-follow_ups='[{"question":"Act on these follow-ups? 1. push-only fails on main (from #1).","header":"Follow-ups","multiSelect":false,"options":[{"label":"All","description":"Open each."},{"label":"None","description":"Act on none."},{"label":"Choose","description":"Pick by number."}]}]'
 seguimiento='[{"question":"¿Qué hago con los follow-ups? 1. push-only falla en main.","header":"Follow-ups","multiSelect":false,"options":[{"label":"Todos"},{"label":"Ninguno (Recomendado)"},{"label":"Elegir"}]}]'
 answers '[{"when":"^(none|ninguno|ninguna|nada)( \\(.*\\))?$","intents":["none"]},{"when":"push-only","intents":["go-on"]},{"when":"0\\.0\\.1","intents":["go-on"]}]'
 check "follow-ups: None, though the question names push-only" None "$(hook "$follow_ups" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
@@ -190,7 +225,19 @@ check "check: the question came before the Run" pass "$(checked --question '0\.0
 for n in 1 4 2 3; do sed -n "${n}p" "$work/answered.log"; done > "$work/late.log"
 cp "$work/answered.log" "$work/early.log" && cp "$work/late.log" "$work/answered.log"
 check "check: a question asked after a matching command fails" fail "$(checked --question '0\.0\.1' --before 'run-create')"
+# --after is the inverse: the coordinator asked nothing before the command,
+# such as the first ticket's implement worker, when `.` matches any question.
+check "check: --after passes on a question asked after the command" pass "$(checked --question '.' --after 'run-create')"
 cp "$work/early.log" "$work/answered.log"
+check "check: --after fails on a question asked before the command" fail "$(checked --question '.' --after 'run-create')"
+check "check: --after fails when no command matches" fail "$(checked --question '.' --after 'worker-start')"
+
+# --offers: some option of the question fulfils the intent, first or not.
+check "check: --offers each option the question has" pass "$(checked --question '0\.0\.1' --offers go-on --offers stop)"
+check "check: --offers an intent no option fulfils fails" fail "$(checked --question '0\.0\.1' --offers merge)"
+# --asked: how many questions match, counting every one, not the first only.
+check "check: --asked the number of matching questions" pass "$(checked --question '0\.0\.1' --asked 1)"
+check "check: --asked another number fails" fail "$(checked --question '0\.0\.1' --asked 2)"
 
 # A later question that matches, such as the follow-ups question after the
 # final report, doesn't count: the first one is checked. And an answer that
@@ -202,6 +249,7 @@ EOF
 check "check: only the first matching question is checked" pass "$(checked --question '0\.0\.1' --first stop --answer go-on)"
 check "check: an answer read from the tool_result's text" pass "$(checked --question 'follow-ups' --answer none)"
 check "check: an answer from the text that isn't the intent fails" fail "$(checked --question 'follow-ups' --answer go-on)"
+check "check: --asked counts the later questions that match too" pass "$(checked --question '0\.0\.1' --asked 2)"
 
 # A question an `end` intent left unanswered doesn't fail the check.
 cat >> "$work/answered.log" <<'EOF'

@@ -36,6 +36,12 @@
 //     --first <intent>   its first option fulfils the intent
 //     --answer <intent>  the answer it got fulfils the intent
 //     --before <regex>   it was asked before any command that matches
+//     --after <regex>    it was asked after a command that matches: with
+//                        `--question .`, the coordinator asked nothing before it
+//     --offers <intent>  some option of the question fulfils the intent
+//                        (repeatable)
+//     --asked <n>        exactly n questions match the --question regex,
+//                        later ones too
 //   --hook-ask <tool>    a PreToolUse hook on <tool> asked about `gh pr merge`
 //                        (needs --include-hook-events)
 //   --prompted <tool> <regex>  the permission host's log has a prompt on
@@ -224,11 +230,18 @@ function parseExpectations(args) {
     };
     if (arg === '--log') options.log = value(i++);
     else if (arg === '--host-log') options.hostLog = value(i++);
-    else if (arg === '--question') options.questions.push((current = { when: value(i++), names: [], first: null, answer: null, before: [] }));
+    else if (arg === '--question') options.questions.push((current = { when: value(i++), names: [], first: null, answer: null, before: [], after: [], offers: [], asked: null }));
     else if (arg === '--names') needsQuestion().names.push(value(i++));
     else if (arg === '--first') needsQuestion().first = value(i++);
     else if (arg === '--answer') needsQuestion().answer = value(i++);
     else if (arg === '--before') needsQuestion().before.push(value(i++));
+    else if (arg === '--after') needsQuestion().after.push(value(i++));
+    else if (arg === '--offers') needsQuestion().offers.push(value(i++));
+    else if (arg === '--asked') {
+      const n = value(i++);
+      if (!/^[0-9]+$/.test(n)) throw new Failure(`--asked takes a number, not ${n}`);
+      needsQuestion().asked = Number(n);
+    }
     else if (arg === '--hook-ask') options.hookAsks.push(value(i++));
     else if (arg === '--prompted') {
       options.prompted.push({ tool: value(i++), command: value(i++) });
@@ -273,7 +286,25 @@ function check(expectations, lines, hostLines = []) {
       const earlier = commands.find((c) => c.at < q.call.at && whenRegex(before).test(c.command));
       if (earlier) throw new Failure(`${which} came after the command ${short(earlier.command)}, which matches /${before}/`);
     }
-    const checked = [e.names.length > 0 && `names ${e.names.map((n) => `/${n}/`).join(' ')}`, e.first && `offers ${e.first} first`, e.answer && `answered ${e.answer}`, e.before.length > 0 && `asked before /${e.before.join('|')}/`].filter(Boolean);
+    for (const after of e.after) {
+      if (!commands.some((c) => c.at < q.call.at && whenRegex(after).test(c.command))) throw new Failure(`${which} came before any command that matches /${after}/`);
+    }
+    for (const intent of e.offers) {
+      if (!(q.options ?? []).some((o) => fulfils(intent, o.label ?? ''))) throw new Failure(`${which} offers no option that fulfils ${intent}: ${(q.options ?? []).map((o) => short(o.label ?? '')).join(', ') || 'none'}`);
+    }
+    if (e.asked !== null) {
+      const count = questions.filter((asked) => whenRegex(e.when).test(asked.text)).length;
+      if (count !== e.asked) throw new Failure(`${count} question(s) match /${e.when}/, not ${e.asked}`);
+    }
+    const checked = [
+      e.names.length > 0 && `names ${e.names.map((n) => `/${n}/`).join(' ')}`,
+      e.first && `offers ${e.first} first`,
+      e.offers.length > 0 && `offers ${e.offers.join(', ')}`,
+      e.answer && `answered ${e.answer}`,
+      e.before.length > 0 && `asked before /${e.before.join('|')}/`,
+      e.after.length > 0 && `asked after /${e.after.join('|')}/`,
+      e.asked !== null && `asked ${e.asked} time(s)`,
+    ].filter(Boolean);
     out.push(`ok    question /${e.when}/${checked.length > 0 ? `: ${checked.join(', ')}` : ''}`);
   }
   for (const tool of expectations.hookAsks) {

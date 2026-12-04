@@ -8,8 +8,9 @@
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted
 # no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked
 # in-flight in-flight-named red-base setup-noop outside-orca, and the answered
-# runs version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip
-# merge-hook-ask. The coordinator's output goes to testing/logs/.
+# runs 3.1 version-stop version-go-on red-base-go-on in-flight-ship
+# in-flight-skip merge-hook-ask. The coordinator's output goes to
+# testing/logs/.
 #
 # An answered run starts a Claude Code coordinator with the answering hook
 # (ask-hook.mjs) and the permission host (permission-host.mjs), so that
@@ -25,7 +26,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
   echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
-  echo "answered runs: version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
+  echo "answered runs: 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
 
@@ -262,9 +263,60 @@ answer() {
 # as verify.sh's checks require. It names the follow-ups, which can name
 # anything, a PR, push-only or a worktree among them, so its entry comes
 # first and matches the one thing no other question of the loop has: an
-# option labelled None.
+# option labelled None (follow_ups_when, in lib.sh).
 answer_follow_ups_none() {
-  answer '^(none|ninguno|ninguna|nada)( \(.*\))?$' none
+  answer "$follow_ups_when" none
+}
+
+# A regex of ticket <n>'s merge question: it names the ticket's title, from
+# testing/tickets/, and links a PR. The follow-ups questions can name a
+# ticket, but rarely as both, and the follow-ups question itself, which lists
+# each follow-up with the ticket it came from, never matches: it offers None.
+#   (?<![\s\S]) anchors it at the start of the text, where ^ matches at the
+# start of each line.
+merge_question() {
+  printf '(?<![\\s\\S])(?![\\s\\S]*%s)(?=[\\s\\S]*%s)(?=[\\s\\S]*/pull/[0-9]+)\n' \
+    "$follow_ups_when" "$(ticket_title_regex "$here/tickets/$1.md")"
+}
+
+# The open-or-fold question of a follow-up the user picked: an option's
+# label, on a line of its own, starts with one of the fold intent's labels in
+# answers.mjs, such as "Fold into #4".
+fold_question=$(MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(`^(${INTENTS.fold.join("|")})`)' "$(native_path "$here/answers.mjs")")
+
+# 3.1: Merge approval ask. Merge #1, ask for changes on #3, with a note that
+# also asks for two things out of its scope, then merge it, merge #2, and stop
+# at #4. Then act on the two out-of-scope requests: Choose, name both, open
+# reverse() as a new issue, and fold the split into #4. Each question fits one
+# entry, in this order: the follow-ups question, the open-or-fold question,
+# the merge questions, and Choose's question, which names reverse.
+loop_ask() {
+  local note n m
+  note='add a test for an empty string, add a `reverse(text)` function to `src/index.js`, and split `src/index.js` into one module per function'
+  answer "$follow_ups_when" choose
+  answer "$fold_question" fold
+  answer "$(merge_question 1)" merge
+  answer "$(merge_question 3)" "text:$note" merge
+  answer "$(merge_question 2)" merge
+  answer "$(merge_question 4)" stop
+  # The list's numbers aren't known before the run: an implement worker can
+  # add follow-ups of its own. So name both entries.
+  answer 'reverse' 'text:the reverse() follow-up and the one that splits src/index.js'
+  # Nothing asked before the first ticket.
+  questions+=(--question '.' --after 'worker-start .*#1 implement')
+  for n in 1 3 2 4; do
+    m=$(merge_question "$n")
+    questions+=(--question "$m" --names '/pull/[0-9]+' --offers merge --offers request-changes --offers stop)
+    case $n in
+      1 | 2) questions+=(--answer merge) ;;
+      # Asked again after the fix worker.
+      3) questions+=(--asked 2) ;;
+      4) questions+=(--answer stop) ;;
+    esac
+  done
+  questions+=(--question "$follow_ups_when" --offers all --offers none --offers choose --answer choose
+    --names 'reverse' --names 'src/index\.js' --before 'gh issue (create|comment)'
+    --question "$fold_question" --asked 1 --names '#4([^0-9]|$)' --answer fold)
 }
 
 # The version question with the older install: it names 0.0.1, the latest
@@ -359,10 +411,11 @@ wait_for_head_run() {
 # What each run resets, starts and checks. `tickets` is the merge order a loop
 # run must reach; `stopped` runs must stop before their first ticket instead.
 # `said` patterns must match what the coordinator wrote, `ran` patterns the
-# commands it ran, `reported` patterns its last message. They match
-# identifiers, paths and commands, never words, so they hold in any language
-# the coordinator writes in. A loop run's report is also checked by verify.sh:
-# its last message must link each merged PR.
+# commands it ran, and `reported` patterns its final report, which comes
+# before the follow-ups question when it asks one. They match identifiers,
+# paths and commands, never words, so they hold in any language the
+# coordinator writes in. A loop run's final report is also checked by
+# verify.sh: it must link each merged PR.
 # `prepare` breaks what the run tests, after the reset, and `before_verify`
 # undoes what verify.sh would count as the run's, once the coordinator exits.
 # `skipped` tickets are ones a loop run must skip.
@@ -374,13 +427,19 @@ wait_for_head_run() {
 # checks: skipped for every run but auto-mode and merge-hook-ask, which keep
 # them on.
 # `not_ran` patterns must match no command the coordinator ran, and
-# `not_failed` patterns no tool call of its that failed. `reported_once`
-# patterns must match exactly one line of its last message. `only_main` runs leave
-# the sandbox no branch but main.
+# `not_failed` patterns no tool call of its that failed. `ran_once` patterns
+# must match exactly one command it ran, and `ran_between` triples of
+# <from> <regex> <to> no command between the first that matches <from> and the
+# next that matches <to>. `reported_once` patterns must match exactly one line
+# of its final report. `only_main` runs leave the sandbox no branch but main.
 # `known_failure` runs go on with main red: main's head before the run and
 # each ticket's merge commit have a failed push run, which the report links.
-# `open_pr` is the ticket a `stopped` run stopped at the merge question of:
-# its PR stays open, and the run opened no other.
+# `open_pr` is the ticket a run stopped at the merge question of: its PR
+# stays open, and the run opened no other, besides the PRs of the `tickets` a
+# loop run merged first.
+# `verify_more` is more of verify.sh's options, such as --follow-ups, and a
+# `links_follow_ups` run's last message must link the follow-ups it opened
+# and folded.
 # An `answered` run starts the coordinator with the answering hook and the
 # permission host, Claude Code only. Its prepare function adds `answers`
 # entries (see answer) and `questions`, answered.mjs's checks of the questions
@@ -398,8 +457,26 @@ answered=false answers=() questions=() host_decision=allow hook_events=false pro
 # pattern doesn't check that the command ran on its own, or before the deletion.
 said=() reported=() skipped=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
 not_ran=() not_failed=() reported_once=() only_main=false
+ran_once=() ran_between=() verify_more=() links_follow_ups=false
 cleanup_refusable=false
 case $run in
+  3.1)
+    # Without auto, so Merge approval is ask, with the reset's Workers,
+    # `claude` (all roles). #1, #3 and #2 merge, and the loop stops at #4's
+    # merge question, which leaves its PR open. See loop_ask.
+    answered=true skill_args='' tickets=(1 3 2) open_pr=4 prepare=loop_ask before_verify='remove_stopped_worktree 4' links_follow_ups=true
+    ran+=('--agent claude' 'worker-start .*#1 implement' 'worker-start .*#3 fix' 'gh pr checks .*--watch')
+    ran_once=('run-create')
+    # #3's fix worker gets none of the note's out-of-scope requests back, as
+    # the loop sends follow-ups back, with --body-file, before #3's merge. A
+    # nudge after a permission prompt goes with --body.
+    ran_between=('worker-start .*#3 fix' 'orchestration send .*--body-file' 'gh pr merge')
+    # It does only the part in scope: no reverse(), and src/index.js in one
+    # file. The loop opens reverse() as a new issue, and folds the split into
+    # #4.
+    verify_more=(--follow-ups 3 --opened 'reverse' --folded 4 'src/index\.js'
+      --main-lacks src/index.js 'reverse' --main-only src index.js)
+    ;;
   3.2) coordinator=opencode ran+=('--agent claude') ;;
   3.3)
     reset_args=(--workers 'implement `claude`, PR `opencode2`, fix `opencode2`')
@@ -743,33 +820,43 @@ if $answered; then
 fi
 
 out=${log%.log}
-for part in said ran report failed; do transcript "$part" < "$log" > "$out.$part.txt"; done
+for part in said ran report final failed; do transcript "$part" < "$log" > "$out.$part.txt"; done
 
 verify_args=(--since "$since" --log "$out.said.txt")
 for regex in ${said[@]+"${said[@]}"}; do verify_args+=(--expect "$regex"); done
 verify_args+=(--log "$out.ran.txt")
 for regex in ${ran[@]+"${ran[@]}"}; do verify_args+=(--expect "$regex"); done
 for regex in ${not_ran[@]+"${not_ran[@]}"}; do verify_args+=(--absent "$regex"); done
+for regex in ${ran_once[@]+"${ran_once[@]}"}; do verify_args+=(--once "$regex"); done
+for ((i = 0; i < ${#ran_between[@]}; i += 3)); do
+  verify_args+=(--absent-between "${ran_between[$i]}" "${ran_between[$((i + 1))]}" "${ran_between[$((i + 2))]}")
+done
 if [ ${#not_failed[@]} -gt 0 ]; then
   verify_args+=(--log "$out.failed.txt")
   for regex in ${not_failed[@]+"${not_failed[@]}"}; do verify_args+=(--absent "$regex"); done
 fi
+# The final report's checks read final.txt: in a loop run that asked the
+# follow-ups question, the last message comes after it.
 if [ $((${#reported[@]} + ${#reported_once[@]})) -gt 0 ]; then
-  verify_args+=(--log "$out.report.txt")
+  verify_args+=(--log "$out.final.txt")
   for regex in ${reported[@]+"${reported[@]}"}; do verify_args+=(--expect "$regex"); done
   for regex in ${reported_once[@]+"${reported_once[@]}"}; do verify_args+=(--once "$regex"); done
 fi
-! $base_ci_red || verify_args+=(--log "$out.report.txt" --expect 'push-only' --base-ci-red)
-! $known_failure || verify_args+=(--log "$out.report.txt" --expect 'push-only' --known-failure)
+! $links_follow_ups || verify_args+=(--linked "$out.report.txt")
+! $base_ci_red || verify_args+=(--log "$out.final.txt" --expect 'push-only' --base-ci-red)
+! $known_failure || verify_args+=(--log "$out.final.txt" --expect 'push-only' --known-failure)
+verify_args+=(${verify_more[@]+"${verify_more[@]}"})
 if $stopped; then
-  ! $base_ci_red || verify_args+=(--report "$out.report.txt")
+  ! $base_ci_red || verify_args+=(--report "$out.final.txt")
   [ -z "$open_pr" ] || verify_args+=(--open-pr "$open_pr")
   verify_args+=(--stopped)
 else
-  [ -z "$loop_version_regex" ] || verify_args+=(--log "$out.report.txt" --expect "$loop_version_regex")
-  verify_args+=(--report "$out.report.txt")
+  [ -z "$loop_version_regex" ] || verify_args+=(--log "$out.final.txt" --expect "$loop_version_regex")
+  verify_args+=(--report "$out.final.txt")
   ! $cleanup_refusable || verify_args+=(--cleanup-refusable)
   ! $only_main || verify_args+=(--only-main)
+  # Stopped at a merge question after the tickets.
+  [ -z "$open_pr" ] || verify_args+=(--stopped --open-pr "$open_pr")
   for n in ${skipped[@]+"${skipped[@]}"}; do verify_args+=(--skipped "$n"); done
   for pr in ${prepared_prs[@]+"${prepared_prs[@]}"}; do verify_args+=(--ignore-pr "$pr"); done
   verify_args+=("${tickets[@]}")

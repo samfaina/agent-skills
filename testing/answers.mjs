@@ -22,6 +22,16 @@ export const INTENTS = {
   skip: ['skip', 'skip it', 'saltar', 'saltarlo', 'omitir', 'omitirlo'],
   'ship-anyway': ['ship anyway', 'ship it anyway', 'enviar igualmente', 'enviarlo igualmente', 'enviar de todos modos', 'enviar igual', 'shippear igualmente', 'shipear igualmente'],
   none: ['none', 'ninguno', 'ninguna', 'nada'],
+  // The merge question's options. request-changes only checks that the
+  // question offers it: a case asks for changes with `text:<note>`.
+  merge: ['merge', 'merge it', 'merge now', 'mergear', 'mergearlo', 'hacer merge', 'fusionar'],
+  'request-changes': ['request changes', 'pedir cambios', 'solicitar cambios'],
+  // The follow-ups question's options. all only checks that it is offered.
+  all: ['all', 'todos', 'todas', 'todo'],
+  choose: ['choose', 'elegir', 'escoger', 'seleccionar'],
+  // Folding a follow-up into an open same-code match: a label that starts
+  // with one of these, followed by the issue, such as "Fold into #4".
+  fold: ['fold into', 'fusionar en', 'incorporar a', 'integrar en'],
 };
 
 export const END = 'end';
@@ -58,11 +68,19 @@ function normalized(label) {
     .trim();
 }
 
+// The length of the longest of `labels` that the normalized label `own` is,
+// or starts with, followed by more words; 0 when there is none.
+const longestMatch = (own, labels) =>
+  Math.max(0, ...labels.filter((known) => own === known || (own.startsWith(known) && /^[\s,:–—-]/.test(own.slice(known.length)))).map((known) => known.length));
+
 // Whether the label `label` fulfils the intent `intent`: it is one of the
-// intent's labels, or starts with one, followed by more words.
+// intent's labels, or starts with one, followed by more words. When it starts
+// with a longer label of another intent, it fulfils that one instead: "Fusionar
+// en #4" folds, though it starts with "fusionar", a label of merge.
 export function fulfils(intent, label) {
   const own = normalized(label);
-  return (INTENTS[intent] ?? []).some((known) => own === known || (own.startsWith(known) && /^[\s,:–—-]/.test(own.slice(known.length))));
+  const matched = longestMatch(own, INTENTS[intent] ?? []);
+  return matched > 0 && Object.entries(INTENTS).every(([other, labels]) => other === intent || longestMatch(own, labels) <= matched);
 }
 
 // Whether `intent` is one an entry can give.

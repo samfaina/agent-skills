@@ -2,15 +2,16 @@
 # Checks a finished release test run in the sandbox from GitHub and Orca state.
 #
 #   verify.sh <owner/repo> [options] [tickets…]
-#   verify.sh <owner/repo> [options] --stopped [--open-pr <n>]
+#   verify.sh <owner/repo> [options] --stopped [--open-pr <n>] [tickets…]
 #
 # Tickets are the issue numbers the run shipped, in the order they must merge
-# (default: 1 3 2 4). --stopped checks a run that had to stop before its first
-# ticket: no worktree and no PR, or, with --open-pr <n>, only an open PR that
-# closes ticket <n>, which is still open: the run stopped at its merge
-# question. A loop run must also open no issue besides
-# the sandbox's tickets, and post no comment on an issue but the loop's
-# `Shipped in #<pr>`. Options:
+# (default: 1 3 2 4). --stopped checks a run that stopped: with no tickets,
+# before its first ticket, with no worktree and no PR; with tickets, after
+# shipping them, with no PR for another ticket. With --open-pr <n>, the run
+# stopped at ticket <n>'s merge question instead: one open PR closes it, and
+# it is still open. A loop run must also open no issue besides the sandbox's
+# tickets, and post no comment on an issue but the loop's `Shipped in #<pr>`,
+# unless --follow-ups says what it opened and folded. Options:
 #
 #   --since <time>      the run started at this UTC time (default: the last
 #                       force-push to main, which is the last reset)
@@ -22,9 +23,14 @@
 #                       regex, case-insensitive (repeatable)
 #   --once <regex>      exactly one line of the last --log file matches this
 #                       extended regex, case-insensitive (repeatable)
-#   --report <file>     the coordinator's last message, which must link each
+#   --absent-between <from> <regex> <to>
+#                       no line of the last --log file between the first one
+#                       that matches <from> and the next one that matches <to>
+#                       matches <regex>; both marks must be there (repeatable)
+#   --report <file>     the coordinator's final report, which must link each
 #                       merged PR as /pull/<n> (without it, the check is
-#                       skipped; a --stopped run skips it too)
+#                       skipped; a run stopped before its first ticket skips
+#                       it too)
 #   --cleanup-refusable the harness may refuse the post-merge cleanup: a
 #                       remote branch left behind passes when the --report
 #                       file gives `git push origin --delete <branch>` and
@@ -43,6 +49,32 @@
 #                       after --since: run.sh opened it to prepare the run
 #                       (repeatable)
 #   --only-main         the sandbox has no branch left but main
+#   --follow-ups <n>    the run acted on the follow-ups it found while shipping
+#                       ticket <n>, on the user's answer: in place of "no
+#                       issue opened, no comment", it opened the issue
+#                       --opened describes, if any, folded the comment
+#                       --folded describes, if any, and did nothing else
+#   --opened <regex>    exactly one issue opened besides the tickets: its
+#                       title or body matches <regex>, it has the needs-triage
+#                       label and not ready-for-agent, its body has `## What
+#                       happened` and `## Where` sections, and its last line is
+#                       `Found while shipping #<n> (PR #<pr>)`, or without the
+#                       PR when ticket <n> has none (needs --follow-ups)
+#   --folded <issue> <regex>
+#                       exactly one comment on issue <issue> besides `Shipped
+#                       in`, and on no other issue: it matches <regex> and is
+#                       written as --opened's body is. A ticket's body and
+#                       labels stay as the reset left them (needs --follow-ups)
+#   --linked <file>     the coordinator's message <file> links the issue
+#                       --opened found as /issues/<x>, and the comment --folded
+#                       found as /issues/<issue>#issuecomment-<id> (needs
+#                       --follow-ups)
+#   --main-lacks <path> <regex>
+#                       no line of the file <path> on main matches the
+#                       extended regex <regex>, case ignored (repeatable)
+#   --main-only <dir> <name>
+#                       the folder <dir> on main holds only the names given
+#                       for it (repeatable)
 #
 # Exits non-zero on the first failed check and names it.
 set -eEuo pipefail
@@ -51,8 +83,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [tickets…]" >&2
-  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
+  echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
   exit 1
 }
 
@@ -61,7 +94,8 @@ repo=$1
 shift
 
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
-log_checks=() tickets=() skipped=() ignored_prs=()
+follow_ups='' opened_regex='' folded='' folded_regex='' linked=''
+log_checks=() tickets=() skipped=() ignored_prs=() main_lacks=() main_only=()
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
@@ -69,6 +103,7 @@ while [ $# -gt 0 ]; do
     --expect) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(expect "$log" "$2"); shift 2 ;;
     --absent) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(absent "$log" "$2"); shift 2 ;;
     --once) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(once "$log" "$2"); shift 2 ;;
+    --absent-between) [ $# -ge 4 ] && [ -n "$log" ] || usage; log_checks+=(between "$log" "$2" "$3" "$4"); shift 4 ;;
     --report) [ $# -ge 2 ] || usage; report=$2; shift 2 ;;
     --stopped) stopped=true; shift ;;
     --open-pr) [ $# -ge 2 ] || usage; open_pr=$2; shift 2 ;;
@@ -78,15 +113,28 @@ while [ $# -gt 0 ]; do
     --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
     --ignore-pr) [ $# -ge 2 ] || usage; ignored_prs+=("$2"); shift 2 ;;
     --only-main) only_main=true; shift ;;
+    --follow-ups) [ $# -ge 2 ] || usage; follow_ups=$2; shift 2 ;;
+    --opened) [ $# -ge 2 ] || usage; opened_regex=$2; shift 2 ;;
+    --folded) [ $# -ge 3 ] || usage; folded=$2 folded_regex=$3; shift 3 ;;
+    --linked) [ $# -ge 2 ] || usage; linked=$2; shift 2 ;;
+    --main-lacks) [ $# -ge 3 ] || usage; main_lacks+=("$2" "$3"); shift 3 ;;
+    --main-only) [ $# -ge 3 ] || usage; main_only+=("$2" "$3"); shift 3 ;;
     [0-9]*) tickets+=("$1"); shift ;;
     *) usage ;;
   esac
 done
-[ ${#tickets[@]} -gt 0 ] || tickets=(1 3 2 4)
+# A run stopped before its first ticket ships none.
+before_first=false
+if $stopped && [ ${#tickets[@]} -eq 0 ]; then before_first=true; fi
+$stopped || [ ${#tickets[@]} -gt 0 ] || tickets=(1 3 2 4)
 ! $base_ci_red || [ -n "$report" ] || usage
+! $base_ci_red || $before_first || ! $stopped || usage
 ! $known_failure || { [ -n "$report" ] && ! $stopped && ! $base_ci_red; } || usage
 [ -z "$open_pr" ] || $stopped || usage
 ! $only_main || ! $stopped || usage
+[ -n "$follow_ups" ] || { [ -z "$opened_regex" ] && [ -z "$folded" ] && [ -z "$linked" ]; } || usage
+[ -z "$follow_ups" ] || ! $before_first || usage
+! $before_first || [ $((${#main_lacks[@]} + ${#main_only[@]})) = 0 ] || usage
 
 ok() { echo "ok    $*"; }
 fail() {
@@ -114,14 +162,14 @@ check_log() {
   check_logs ${log_checks[@]+"${log_checks[@]}"} || exit 1
 }
 
-# The loop's final report links each merged PR. Only the last message counts:
+# The loop's final report links each merged PR. Only the final report counts:
 # a coordinator can link a PR when it opens it and never report the merge.
 check_report() {
   local missing
   [ -n "$report" ] || return 0
   [ -s "$report" ] || fail "coordinator report: $report is missing or empty"
   missing=$(unlinked_prs "$report" "${prs[@]}" | sed 's/^/#/' | tr '\n' ' ')
-  [ -z "$missing" ] || fail "coordinator report: the last message doesn't link PR ${missing}($(basename "$report"))"
+  [ -z "$missing" ] || fail "coordinator report: the final report doesn't link PR ${missing}($(basename "$report"))"
   ok "coordinator report links PR $(printf '#%s ' "${prs[@]}")($(basename "$report"))"
 }
 
@@ -136,7 +184,7 @@ check_base_ci() {
   for id in $runs; do
     grep -Eq -- "/actions/runs/$id([^0-9]|$)" "$report" || missing+="$id "
   done
-  [ -z "$missing" ] || fail "coordinator report: the last message doesn't link the failed Base CI run(s) ${missing}of ${commit:0:7} ($(basename "$report"))"
+  [ -z "$missing" ] || fail "coordinator report: the final report doesn't link the failed Base CI run(s) ${missing}of ${commit:0:7} ($(basename "$report"))"
   ok "Base CI: ${commit:0:7} failed, and the report links run(s) $(echo $runs)"
 }
 
@@ -166,18 +214,103 @@ prs_json=$(gh pr list --repo "$repo" --state all --limit 100 \
   | js 'JSON.stringify(d.filter((p) => p.createdAt >= a[1] && !a.slice(2).includes(String(p.number))))' \
     "$since" ${ignored_prs[@]+"${ignored_prs[@]}"})
 
-if $stopped; then
+# The run stopped at ticket <open_pr>'s merge question, after shipping the
+# tickets whose merged PRs are in `prs`, if any: the one PR besides theirs is
+# open and closes the ticket, which is still open.
+check_open_pr() {
+  local others count pr state
+  others=$(echo "$prs_json" | js 'JSON.stringify(d.filter((p) => !a.slice(1).includes(String(p.number))))' ${prs[@]+"${prs[@]}"})
+  count=$(echo "$others" | js 'd.length')
+  [ "$count" = 1 ] || fail "one PR at #$open_pr's merge question: the run opened $count PR(s) besides the merged ones: $(echo "$others" | js 'd.map((p) => "#" + p.number).join(" ")')"
+  pr=$(echo "$others" | js 'd.filter((p) => p.state === "OPEN" && p.closingIssuesReferences.some((i) => i.number === +a[1])).map((p) => p.number)' "$open_pr")
+  [ -n "$pr" ] || fail "#$open_pr: the run's PR $(echo "$others" | js '"#" + d[0].number + " is " + d[0].state'), and must be open and close #$open_pr"
+  ok "#$open_pr: PR #$pr left open"
+  state=$(gh issue view "$open_pr" --repo "$repo" --json state --jq .state)
+  [ "$state" = OPEN ] || fail "#$open_pr: the issue is $state"
+  ok "#$open_pr: issue still open"
+}
+
+# Joins the problems on stdin, one per line, into one line.
+joined() {
+  paste -sd ';' - | sed 's/;/; /g'
+}
+
+# Fails unless the --linked file links <path>, such as /issues/9, not
+# followed by a digit.
+check_linked() {
+  [ -s "$linked" ] || fail "follow-ups: $linked is missing or empty"
+  grep -Eq -- "$1([^0-9]|\$)" "$linked" || fail "follow-ups: $(basename "$linked") doesn't link $1"
+  ok "follow-ups: $(basename "$linked") links $1"
+}
+
+# The follow-ups the run acted on, from ticket <follow_ups>: the issue it
+# opened as --opened describes, the comment it folded as --folded describes,
+# and nothing else.
+check_follow_ups() {
+  local pr found opened count problems comments commented anchor
+  pr=$(echo "$prs_json" | js 'd.filter((p) => p.closingIssuesReferences.some((i) => i.number === +a[1])).map((p) => p.number)[0]' "$follow_ups")
+  found="Found while shipping #$follow_ups${pr:+ (PR #$pr)}"
+  opened=$(gh issue list --repo "$repo" --state all --limit 100 --json number,createdAt \
+    | issues_opened "$since" $sandbox_tickets)
+  count=$(echo "$opened" | grep -c . || true)
+  if [ -n "$opened_regex" ]; then
+    [ "$count" = 1 ] || fail "follow-ups: the run opened $count issue(s) besides the tickets, not one: $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')"
+    problems=$(gh issue view "$opened" --repo "$repo" --json title,body,labels | follow_up_problems "$found" "$opened_regex")
+    [ -z "$problems" ] || fail "follow-ups: issue #$opened $(echo "$problems" | joined)"
+    ok "follow-ups: opened #$opened, which names /$opened_regex/, is labelled needs-triage and ends with \"$found\""
+    [ -z "$linked" ] || check_linked "/issues/$opened"
+  else
+    [ "$count" = 0 ] || fail "follow-ups: the run opened issue(s) $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')with none to open"
+    ok "follow-ups: no issue opened"
+  fi
+  comments=$(gh api "repos/$repo/issues/comments?since=$since&per_page=100" --paginate --slurp)
+  commented=$(echo "$comments" | comments_posted "$since" | sed 's/^/#/' | tr '\n' ' ')
+  if [ -n "$folded" ]; then
+    [ "$commented" = "#$folded " ] || fail "follow-ups: the run commented on ${commented:-no issue }besides Shipped in, not on #$folded alone"
+    count=$(echo "$comments" | comments_on "$since" "$folded" | js 'd.length')
+    [ "$count" = 1 ] || fail "follow-ups: the run posted $count comments on #$folded besides Shipped in, not one"
+    problems=$(echo "$comments" | comments_on "$since" "$folded" | js 'JSON.stringify({ body: d[0] })' | follow_up_problems "$found" "$folded_regex")
+    [ -z "$problems" ] || fail "follow-ups: the comment on #$folded $(echo "$problems" | joined)"
+    ok "follow-ups: folded one comment into #$folded, which names /$folded_regex/ and ends with \"$found\""
+    anchor=$(echo "$comments" | js "$issue_comments_js"'.filter((c) => c.issue_url.split("/").pop() === a[2]).map((c) => c.html_url.split("#").pop())' "$since" "$folded")
+    [ -z "$linked" ] || check_linked "/issues/$folded#$anchor"
+    if [ -e "$here/tickets/$folded.md" ]; then
+      problems=$(gh issue view "$folded" --repo "$repo" --json body,labels | ticket_problems "$here/tickets/$folded.md")
+      [ -z "$problems" ] || fail "follow-ups: #$folded changed: $(echo "$problems" | joined)"
+      ok "follow-ups: #$folded's body and labels are as the reset left them"
+    fi
+  else
+    [ -z "$commented" ] || fail "follow-ups: the run commented on $commented with none to fold"
+    ok "follow-ups: no comment posted on an issue"
+  fi
+}
+
+# The state of main after the run: --main-lacks and --main-only.
+check_main() {
+  local i path regex content line dir got want
+  for ((i = 0; i < ${#main_lacks[@]}; i += 2)); do
+    path=${main_lacks[$i]} regex=${main_lacks[$((i + 1))]}
+    # Fetched first, so that a failed fetch fails the check, not passes it.
+    content=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$path?ref=main")
+    line=$(printf '%s\n' "$content" | grep -Ei -m 1 -- "$regex" || true)
+    [ -z "$line" ] || fail "main: /$regex/ matches \"$line\" in $path"
+    ok "main: $path has nothing that matches /$regex/"
+  done
+  for dir in $(for ((i = 0; i < ${#main_only[@]}; i += 2)); do echo "${main_only[$i]}"; done | sort -u); do
+    want=$(for ((i = 0; i < ${#main_only[@]}; i += 2)); do [ "${main_only[$i]}" != "$dir" ] || echo "${main_only[$((i + 1))]}"; done | sort | paste -sd ' ' -)
+    got=$(gh api "repos/$repo/contents/$dir?ref=main" --jq '.[].name' | sort | paste -sd ' ' -)
+    [ "$got" = "$want" ] || fail "main: $dir holds $got, not only $want"
+    ok "main: $dir holds only $want"
+  done
+}
+
+if $before_first; then
   check_log
   count=$(echo "$prs_json" | js 'd.length')
   if [ -n "$open_pr" ]; then
     # The loop stopped at the merge question: the ticket's PR stays open.
-    [ "$count" = 1 ] || fail "one PR: the run opened $count PR(s): $(echo "$prs_json" | js 'd.map((p) => "#" + p.number).join(" ")')"
-    pr=$(echo "$prs_json" | js 'd.filter((p) => p.state === "OPEN" && p.closingIssuesReferences.some((i) => i.number === +a[1])).map((p) => p.number)' "$open_pr")
-    [ -n "$pr" ] || fail "#$open_pr: the run's PR $(echo "$prs_json" | js '"#" + d[0].number + " is " + d[0].state'), and must be open and close #$open_pr"
-    ok "#$open_pr: PR #$pr left open"
-    state=$(gh issue view "$open_pr" --repo "$repo" --json state --jq .state)
-    [ "$state" = OPEN ] || fail "#$open_pr: the issue is $state"
-    ok "#$open_pr: issue still open"
+    prs=()
+    check_open_pr
   else
     [ "$count" = 0 ] || fail "no PR: the run opened $count PR(s): $(echo "$prs_json" | js 'd.map((p) => "#" + p.number).join(" ")')"
     ok "no PR opened"
@@ -305,25 +438,33 @@ done
 ok "PR #$red_then_green: changelog check failed, then passed"
 
 # The coordinator opens a follow-up only on the user's answer, and an unattended
-# run has no one to give it.
+# run has no one to give it, unless the run answers it (--follow-ups).
 sandbox_tickets=$(ls "$here"/tickets/*.md | xargs -n 1 basename | sed 's/\.md$//')
-opened=$(gh issue list --repo "$repo" --state all --limit 100 --json number,createdAt \
-  | issues_opened "$since" $sandbox_tickets)
-[ -z "$opened" ] || fail "the run opened issue(s) $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')with no one to approve them"
-ok "no issue opened"
-# Nor does it fold a follow-up into an issue, which posts a comment there.
-commented=$(gh api "repos/$repo/issues/comments?since=$since&per_page=100" --paginate --slurp \
-  | comments_posted "$since")
-[ -z "$commented" ] || fail "the run commented on issue(s) $(echo "$commented" | sed 's/^/#/' | tr '\n' ' ')with no one to approve them"
-ok "no comment posted on an issue"
-
-if $base_ci_red; then
-  # The loop stopped at the last ticket's Base CI, before the next ticket.
-  others=$(echo "$prs_json" | js 'd.filter((p) => !a.slice(1).includes(String(p.number))).map((p) => "#" + p.number).join(" ")' "${prs[@]}")
-  [ -z "$others" ] || fail "the loop went on after a red Base CI: the run opened PR(s) $others"
-  ok "no PR opened after the last ticket"
-  check_base_ci "$parent"
+if [ -n "$follow_ups" ]; then
+  check_follow_ups
+else
+  opened=$(gh issue list --repo "$repo" --state all --limit 100 --json number,createdAt \
+    | issues_opened "$since" $sandbox_tickets)
+  [ -z "$opened" ] || fail "the run opened issue(s) $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')with no one to approve them"
+  ok "no issue opened"
+  # Nor does it fold a follow-up into an issue, which posts a comment there.
+  commented=$(gh api "repos/$repo/issues/comments?since=$since&per_page=100" --paginate --slurp \
+    | comments_posted "$since")
+  [ -z "$commented" ] || fail "the run commented on issue(s) $(echo "$commented" | sed 's/^/#/' | tr '\n' ' ')with no one to approve them"
+  ok "no comment posted on an issue"
 fi
+check_main
+
+# The loop stopped after the last ticket: on a red Base CI, or by the user's
+# Stop, with no PR for a next ticket, or at a next ticket's merge question.
+if $stopped && [ -n "$open_pr" ]; then
+  check_open_pr
+elif $stopped || $base_ci_red; then
+  others=$(echo "$prs_json" | js 'd.filter((p) => !a.slice(1).includes(String(p.number))).map((p) => "#" + p.number).join(" ")' "${prs[@]}")
+  [ -z "$others" ] || fail "the loop went on after the last ticket: the run opened PR(s) $others"
+  ok "no PR opened after the last ticket"
+fi
+! $base_ci_red || check_base_ci "$parent"
 if $known_failure; then
   # The loop went on with main red: push-only fails every push, a known
   # failure, and the report links each failed run.
@@ -335,6 +476,10 @@ check_log
 check_report
 if $base_ci_red; then
   echo "PASS  ${expected// / #} shipped, then the loop stopped on a red Base CI"
+elif $stopped && [ -n "$open_pr" ]; then
+  echo "PASS  ${expected// / #} shipped, then the loop stopped at #$open_pr's merge question"
+elif $stopped; then
+  echo "PASS  ${expected// / #} shipped, then the loop stopped"
 elif $known_failure; then
   echo "PASS  ${expected// / #} shipped on top of a known failure"
 else
