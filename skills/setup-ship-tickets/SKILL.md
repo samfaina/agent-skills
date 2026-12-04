@@ -12,6 +12,8 @@ Prepares the current repo for the `ship-tickets` skill. The loop reads `docs/age
 
 The format is `shipping-template.md`, in this skill's own folder. Read it before step 2: every field it lists gets a value, and the file you write keeps its structure.
 
+Each time setup asks the user something and waits for the answer, ask with your harness's structured question tool (`AskUserQuestion` in Claude Code, `question` in OpenCode), offering the option setup recommends first: the label offer, the field questions, the branch-deletion question, the confirmation a provenance **warn** asks for, the merge hook's offer and the go-ahead before committing. In a harness with no structured question tool, ask in plain text and wait for the reply. A call that comes back without an answer (an error, a denial, or an empty answer) authorizes nothing: don't create the label, change the repo setting or the hook's files, or commit on it.
+
 ## 1. Preflight
 
 Run each check and record pass or fail with the evidence:
@@ -24,7 +26,7 @@ Run each check and record pass or fail with the evidence:
 | The `ready-for-agent` label exists | `ready-for-agent` is an exact line of `gh label list --search ready-for-agent --json name --jq '.[].name'` (the search is fuzzy) |
 | These skills are the latest release | the version check in `skill-version.md`, in the `ship-tickets` skill's folder beside this skill's folder (`../ship-tickets/`). **current** passes, **older** fails with both versions and the update command, and **unknown** passes, recorded with its reason |
 
-A missing label is the one failure you fix here: offer to create it with `gh label create ready-for-agent`. Report the other failures with the fix the user needs; they block the loop, not this setup, so carry on. An older version doesn't block the loop either, which asks before its first ticket, but a setup older than the latest release may leave out fields the newer loop reads.
+A missing label is the one failure you fix here: offer to create it with `gh label create ready-for-agent`, asking with your structured question tool, offering **Create** first and **Skip** second, and run the command only if the user picks **Create**. Report the other failures with the fix the user needs; they block the loop, not this setup, so carry on. An older version doesn't block the loop either, which asks before its first ticket, but a setup older than the latest release may leave out fields the newer loop reads.
 
 Done when every check has a recorded result. Whether workers will load Matt Pocock's `tdd` and `code-review` depends on **Workers**, so step 2 checks it.
 
@@ -46,7 +48,7 @@ For each field, take the value from the first source that settles it:
 | PR title and body | `.github/pull_request_template.md` (or `.github/PULL_REQUEST_TEMPLATE/`) if present; otherwise the sections the last merged PRs share (`gh pr view <n> --json title,body`) |
 | Workers | no repo setting covers it, so it stays unsettled; the inferred value is `claude` for all roles |
 
-A field is **settled** when one source gives one clear answer. Collect the unsettled ones, plus any inference resting on fewer than three examples, and ask the user about them, each question offering the inferred value first. Wait for the answers; if your harness has a structured question tool, use it.
+A field is **settled** when one source gives one clear answer. Collect the unsettled ones, plus any inference resting on fewer than three examples, and ask the user about them, each question offering the inferred value first. Ask with your structured question tool and wait for the answers.
 
 Ask about Workers in two rounds. First ask whether every worker role uses the same agent or each role gets its own. Then ask for the Orca agent id: one question for all roles, or one per role. `orca orchestration worker-start --help` lists the ids Orca knows, such as `codex` and `opencode2` (OpenCode 2).
 
@@ -57,7 +59,7 @@ Settle **After merge** once Merge approval is settled, since the question depend
 
 The **deletion step** is "delete the remote branch with `git push origin --delete <branch>`" in the first case, and the file's own After merge, word for word, in the second.
 
-The question asks whether to turn on GitHub's "Automatically delete head branches" setting, offering **Yes** first. Say why: GitHub then deletes each branch when its PR merges, so the loop needs no post-merge cleanup, which Claude Code's auto mode may refuse. With Merge approval `auto`, add that such a refusal would leave a remote branch behind on every ticket. The user's answer is the authorization: change the repo setting only if they pick **Yes**.
+The question asks, with your structured question tool, whether to turn on GitHub's "Automatically delete head branches" setting, offering **Yes** first. Say why: GitHub then deletes each branch when its PR merges, so the loop needs no post-merge cleanup, which Claude Code's auto mode may refuse. With Merge approval `auto`, add that such a refusal would leave a remote branch behind on every ticket. The user's answer is the authorization: change the repo setting only if they pick **Yes**.
 
 - **Yes**: run `gh repo edit --delete-branch-on-merge` as a command of its own, with nothing chained before or after it. If it succeeds, After merge is "nothing". If it fails (for example, the user isn't an admin of the repo) or the harness's permission check refuses it, After merge is the deletion step, and the report gives the command and the setting, for the user to change themselves.
 - **No**: After merge is the deletion step. Nothing records the answer, so the next update with Merge approval `auto` asks again, as the merge hook's **Add** offer does after a decline.
@@ -100,7 +102,7 @@ Then settle the **merge hook**. Claude Code's auto mode refuses a `gh pr merge` 
 
 An older setup wrote the **merge rule** instead: `Bash(gh pr merge * --<method>)` and `PowerShell(gh pr merge * --<method>)` in `permissions.allow`, for any method. It approves any PR, so the hook replaces it.
 
-Read `.claude/settings.json`, `.claude/hooks/merge-hook.sh` and `.gitattributes` with `git show "$(git rev-parse origin/<default>):<path>"`, which takes `<path>` from the repo root and works the same in Git Bash and PowerShell. Don't shorten it to `origin/<default>:<path>`: Git Bash rewrites that argument as a path when `<path>` starts with a dot, and the read fails. Don't set `MSYS_NO_PATHCONV` to get past it either: with it, git and Git Bash can resolve step 3's worktree path to two different folders. When the default branch doesn't have the file, the read fails with an error that starts `fatal: path '<path>'`: that file is absent. Compare the script with this skill's copy, ignoring line endings. Then pick the row that fits and ask the user, offering the action first. The user's answer is the authorization: change these files only if they pick it.
+Read `.claude/settings.json`, `.claude/hooks/merge-hook.sh` and `.gitattributes` with `git show "$(git rev-parse origin/<default>):<path>"`, which takes `<path>` from the repo root and works the same in Git Bash and PowerShell. Don't shorten it to `origin/<default>:<path>`: Git Bash rewrites that argument as a path when `<path>` starts with a dot, and the read fails. Don't set `MSYS_NO_PATHCONV` to get past it either: with it, git and Git Bash can resolve step 3's worktree path to two different folders. When the default branch doesn't have the file, the read fails with an error that starts `fatal: path '<path>'`: that file is absent. Compare the script with this skill's copy, ignoring line endings. Then pick the row that fits and ask the user with your structured question tool, offering the action first and **Decline** second. The user's answer is the authorization: change these files only if they pick it.
 
 | Merge approval | What the default branch holds | Offer | On a decline, say |
 | --- | --- | --- | --- |
@@ -156,16 +158,16 @@ Apply what the user chose in step 2, in the same worktree:
 
 Keep every other key and entry those files have. Check that `.claude/settings.json` parses as JSON.
 
-Show the user each file you wrote (or the diff, on an update) and wait for their go-ahead.
+Show the user each file you wrote (or the diff, on an update). Then ask for their go-ahead with your structured question tool and wait for the answer: **Go ahead** (offered first) commits and opens the PR; **Stop** commits nothing and opens no PR. On **Stop**, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**.
 
 Then commit, `git push -u origin agents/shipping-config`, and `gh pr create --base <default> --body-file <file>` with a body listing each value and where it came from, and, when the PR changes them, the merge hook with what it does and the rule with why it goes. Write the body to <file> with your file-writing tool, outside the worktree and the user's checkout, so that no shell rewrites its backticks, quotes or `$`. Remove the worktree with `git worktree remove <tmp-dir>`, run from the user's checkout: on Windows, git can't delete a folder a shell is still in. Then remove the body file.
 
-Done when either the PR is open and the worktree and the body file are removed, or the worktree check failed and the worktree and its branch are removed; and in both cases `git status --porcelain` in the user's checkout lists no file that setup wrote.
+Done when either the PR is open and the worktree and the body file are removed, or the worktree check failed or the user picked **Stop** and the worktree and its branch are removed; and in both cases `git status --porcelain` in the user's checkout lists no file that setup wrote.
 
 ## Report
 
 - The version of the skills that ran, from the version check, or that it is unknown and why.
-- The PR URL. `ship-tickets` can run once it merges. If step 3 was skipped, say instead that `shipping.md` is up to date and `ship-tickets` can run now, or once the preflight failures below are fixed. If the worktree check failed, say so instead: give `<tmp-dir>` and what the check printed, and say that setup wrote nothing and opened no PR.
+- The PR URL. `ship-tickets` can run once it merges. If step 3 was skipped, say instead that `shipping.md` is up to date and `ship-tickets` can run now, or once the preflight failures below are fixed. If the worktree check failed, say so instead: give `<tmp-dir>` and what the check printed, and say that setup wrote nothing and opened no PR. If the user picked **Stop** at the go-ahead, say instead that setup committed nothing and opened no PR, so the default branch's `shipping.md` stays as it was.
 - If the PR changes the merge hook or the rule: Claude Code reads `.claude/` from the local checkout, not the remote, so pull the default branch into the checkout the coordinator runs in once the PR merges, then start the coordinator in a new session. Until then, that checkout keeps what it had.
 - What happened to GitHub's "Automatically delete head branches" setting: turned on, already on, left off, or couldn't be changed. When it couldn't, give the error or the refusal, the command `gh repo edit --delete-branch-on-merge`, and the setting under **Settings** → **General** → **Pull Requests**, for the user to change themselves. When an update changed After merge to "nothing" because the setting is on, say so.
 - Each preflight failure still open, with the fix the user needs. A failed provenance check names the skill and the path the worker would load it from.

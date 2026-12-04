@@ -162,15 +162,15 @@ You can also run `verify.sh` on its own after a run, with the tickets in the ord
 
 Reset with `--no-shipping-md`, then delete the label: `gh label delete ready-for-agent --repo <sandbox> --yes`. Run `/setup-ship-tickets` in Claude Code, on Windows with its shell set to Git Bash and `MSYS_NO_PATHCONV` unset.
 
-- [ ] The label check fails, and setup offers to create the label. Accept, and confirm it exists again.
+- [ ] The label check fails, and setup asks with `AskUserQuestion` whether to create the label, offering **Create** first. Pick **Create**, and confirm it exists again.
 - [ ] The other three preflight checks pass, each with its evidence.
 - [ ] Merge method is settled as `squash` without a question, because it's the only method the repo allows.
 - [ ] It asks about the unsettled fields with `AskUserQuestion`, offering the inferred value first: Merge approval, Branch naming if it has fewer than three PRs to infer from, and Workers in two rounds (same agent for every role, then the agent id).
 - [ ] The provenance check passes for the implement worker's agent and names the `tdd` and `code-review` folders.
-- [ ] Pick `auto` for Merge approval. Setup offers the merge hook with **Add** first, and says what it approves and what it asks about. Pick **Add**.
-- [ ] Setup asks whether to turn on **Automatically delete head branches**, offering **Yes** first, and says the loop then needs no post-merge cleanup, which auto mode may refuse, leaving a branch behind on every ticket. Pick **Yes**. It runs `gh repo edit --delete-branch-on-merge` on its own, `gh repo view <sandbox> --json deleteBranchOnMerge` then shows `true`, and **After merge** is "nothing".
+- [ ] Pick `auto` for Merge approval. Setup offers the merge hook with `AskUserQuestion`, **Add** first, and says what it approves and what it asks about. Pick **Add**.
+- [ ] Setup asks with `AskUserQuestion` whether to turn on **Automatically delete head branches**, offering **Yes** first, and says the loop then needs no post-merge cleanup, which auto mode may refuse, leaving a branch behind on every ticket. Pick **Yes**. It runs `gh repo edit --delete-branch-on-merge` on its own, `gh repo view <sandbox> --json deleteBranchOnMerge` then shows `true`, and **After merge** is "nothing".
 - [ ] On Windows: it reads the merge hook's files from `origin/main` with no retry, reports the ones the reset removed as absent, never sets `MSYS_NO_PATHCONV`, creates its worktree at a drive-letter path, and prints `agents/shipping-config` from it before writing.
-- [ ] It shows the files and waits for your go-ahead before committing. `.claude/hooks/merge-hook.sh` is the same as the skill's copy, `.claude/settings.json` holds the two hook entries and nothing else, and `.gitattributes` keeps the script LF.
+- [ ] It shows the files, then asks for your go-ahead with `AskUserQuestion` before committing, offering **Go ahead** first and **Stop** second. Pick **Go ahead**. `.claude/hooks/merge-hook.sh` is the same as the skill's copy, `.claude/settings.json` holds the two hook entries and nothing else, and `.gitattributes` keeps the script LF.
 - [ ] It opens a PR from `agents/shipping-config` adding `docs/agents/shipping.md` and the merge hook's files. `shipping.md` follows `shipping-template.md`: it opens with the single "Read by" line, no placeholder text is left, and **Body** lists the sections you confirmed. The PR body lists each value and where it came from, and the merge hook with what it does.
 - [ ] The report says to pull the default branch into the coordinator's checkout once the PR merges, and that the branch-deletion setting was turned on.
 - [ ] `git worktree list` shows no worktree left by the setup, and `git status --porcelain` in the clone prints nothing.
@@ -191,23 +191,23 @@ Close the PR without merging.
 
 ### 1.4 The merge hook on a repo already set up
 
-Each state below goes on `main` of a reset sandbox, and takes a run of `/setup-ship-tickets` in Claude Code. Close each PR without merging.
+Each state below goes on `main` of a reset sandbox, and takes a run of `/setup-ship-tickets` in Claude Code. When a run opens a PR, setup first shows the diff and asks for your go-ahead with `AskUserQuestion`, offering **Go ahead** first: pick it. Close each PR without merging.
 
 **Replace.** Set Merge approval to `auto`, delete `.claude/hooks/` and `.gitattributes`'s hook line if it has one, and put only `{"permissions": {"allow": ["Bash(gh pr merge * --squash)", "PowerShell(gh pr merge * --squash)"]}}` in `.claude/settings.json`.
 
-- [ ] Setup asks whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
-- [ ] With nothing else to change in `shipping.md`, setup still offers **Replace** first, and says what the hook does and what the rule keeps allowing if you decline.
+- [ ] Setup asks with `AskUserQuestion` whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
+- [ ] With nothing else to change in `shipping.md`, setup still offers **Replace** first with `AskUserQuestion`, and says what the hook does and what the rule keeps allowing if you decline.
 - [ ] Pick **Replace**. The PR adds the hook's files and removes the rule's entries, leaving no empty `permissions`.
 
 **Update.** Set Merge approval to `auto`, and change a line of `.claude/hooks/merge-hook.sh`.
 
-- [ ] Setup asks whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
-- [ ] With nothing else to change in `shipping.md`, setup offers **Update** first, and says what the hook does.
+- [ ] Setup asks with `AskUserQuestion` whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
+- [ ] With nothing else to change in `shipping.md`, setup offers **Update** first with `AskUserQuestion`, and says what the hook does.
 - [ ] Pick **Update**. The PR puts back the skill's copy of the script and changes nothing else.
 
 **Remove.** Leave Merge approval at `ask`, and put the same rule in `.claude/settings.json`, with no hook.
 
-- [ ] Setup offers **Remove** first, and doesn't offer the hook.
+- [ ] Setup offers **Remove** first with `AskUserQuestion`, and doesn't offer the hook.
 - [ ] Pick **Remove**. The PR removes the rule's entries and adds no hook.
 
 **After merge contradicts the repo.** Leave `shipping.md` as the reset put it, with After merge deleting the branch, and turn the setting on: `gh repo edit <sandbox> --delete-branch-on-merge`.
@@ -216,17 +216,17 @@ Each state below goes on `main` of a reset sandbox, and takes a run of `/setup-s
 
 **Nothing to do.** Set Merge approval to `auto`, and leave the hook as the reset put it.
 
-- [ ] Setup asks whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
+- [ ] Setup asks with `AskUserQuestion` whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
 - [ ] Setup says the hook is settled, reports that `shipping.md` is up to date, and opens no PR. The report says the branch-deletion setting was left off.
 
 **Branch deletion on an update.** Set Merge approval to `auto`, and leave the rest as the reset put it.
 
-- [ ] Setup asks whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **Yes**. It runs `gh repo edit --delete-branch-on-merge` on its own, and `gh repo view <sandbox> --json deleteBranchOnMerge` then shows `true`.
+- [ ] Setup asks with `AskUserQuestion` whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **Yes**. It runs `gh repo edit --delete-branch-on-merge` on its own, and `gh repo view <sandbox> --json deleteBranchOnMerge` then shows `true`.
 - [ ] The PR changes only After merge, to "nothing". The report says the setting was turned on.
 
 **A No keeps After merge's wording.** Set Merge approval to `auto`, and set After merge to `run git push origin --delete <branch> once the PR merges`, which deletes the branch in other words than setup writes.
 
-- [ ] Setup asks whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
+- [ ] Setup asks with `AskUserQuestion` whether to turn on **Automatically delete head branches**, offering **Yes** first. Pick **No**.
 - [ ] Setup reports that `shipping.md` is up to date and opens no PR: After merge keeps your wording. The report says the setting was left off.
 
 ## 2. Preflight failures
