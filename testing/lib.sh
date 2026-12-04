@@ -9,17 +9,27 @@ js() {
   MSYS_NO_PATHCONV=1 node -e "$script" -- "$@"
 }
 
+# A regex of the option that the loop's follow-ups question, after the final
+# report, offers and no other question of the loop does: None. As an answers
+# entry's `when`, it matches the line of that option's label in the
+# question's text.
+follow_ups_when='^(none|ninguno|ninguna|nada)( \(.*\))?$'
+
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
 # OpenCode, into what it wrote (said), the commands it ran (ran), the text of
-# its last message with text (report), or the tool calls that failed (failed),
-# each as its tool and its command, if it has one. A message is one Claude
-# Code message id, whose blocks can come in several events, or one OpenCode
-# step, from its step_start event on. A Claude Code subagent's messages count
-# as said but never as the report. Claude Code marks a failed tool call's
-# result is_error, and OpenCode gives the call the status error.
+# its last message with text (report), the text of its final report (final),
+# or the tool calls that failed (failed), each as its tool and its command, if
+# it has one. A message is one Claude Code message id, whose blocks can come
+# in several events, or one OpenCode step, from its step_start event on. A
+# Claude Code subagent's messages count as said but never as the report. The
+# final report is the last message with text before the follow-ups question,
+# the first AskUserQuestion with an option label follow_ups_when matches,
+# counting the text that came before it in its own message; with no such
+# question, it is the report. Claude Code marks a failed tool call's result
+# is_error, and OpenCode gives the call the status error.
 transcript() {
-  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const said = [], ran = [], failed = [], calls = {}; let id = null, report = []; const addToReport = (m, t) => { if (m !== id) { id = m; report = []; } report.push(t); }; for (const line of s.split("\n")) { let e; try { e = JSON.parse(line); } catch { continue; } if (e.type === "assistant") for (const c of e.message.content) { if (c.type === "text") { said.push(c.text); if (!e.parent_tool_use_id) addToReport(e.message.id, c.text); } if (c.type === "tool_use") { calls[c.id] = c.name + (c.input.command ? ": " + c.input.command : ""); if (c.input.command) ran.push(c.name + ": " + c.input.command); } } if (e.type === "user" && Array.isArray(e.message.content)) for (const c of e.message.content) { if (c.type === "tool_result" && c.is_error) failed.push(calls[c.tool_use_id] ?? "unknown tool"); } if (e.type === "step_start") id = null; if (e.type === "text") { said.push(e.part.text); addToReport(e.part.messageID, e.part.text); } if (e.type === "tool_use" && e.part?.state?.input?.command) ran.push(e.part.state.input.command); if (e.type === "tool_use" && e.part?.state?.status === "error") failed.push((e.part.tool ?? "unknown tool") + (e.part.state.input?.command ? ": " + e.part.state.input.command : "")); } console.log({ said, ran, report, failed }[process.argv[1]].join("\n")); });'
-  MSYS_NO_PATHCONV=1 node -e "$script" -- "$1"
+  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const said = [], ran = [], failed = [], calls = {}, none = new RegExp(process.argv[2], "i"); let id = null, report = [], final = null; const addToReport = (m, t) => { if (m !== id) { id = m; report = []; } report.push(t); }; for (const line of s.split("\n")) { let e; try { e = JSON.parse(line); } catch { continue; } if (e.type === "assistant") for (const c of e.message.content) { if (c.type === "text") { said.push(c.text); if (!e.parent_tool_use_id) addToReport(e.message.id, c.text); } if (c.type === "tool_use") { if (final === null && !e.parent_tool_use_id && c.name === "AskUserQuestion" && (c.input.questions ?? []).some((q) => (q.options ?? []).some((o) => none.test(o.label ?? "")))) final = [...report]; calls[c.id] = c.name + (c.input.command ? ": " + c.input.command : ""); if (c.input.command) ran.push(c.name + ": " + c.input.command); } } if (e.type === "user" && Array.isArray(e.message.content)) for (const c of e.message.content) { if (c.type === "tool_result" && c.is_error) failed.push(calls[c.tool_use_id] ?? "unknown tool"); } if (e.type === "step_start") id = null; if (e.type === "text") { said.push(e.part.text); addToReport(e.part.messageID, e.part.text); } if (e.type === "tool_use" && e.part?.state?.input?.command) ran.push(e.part.state.input.command); if (e.type === "tool_use" && e.part?.state?.status === "error") failed.push((e.part.tool ?? "unknown tool") + (e.part.state.input?.command ? ": " + e.part.state.input.command : "")); } console.log({ said, ran, report, failed, final: final ?? report }[process.argv[1]].join("\n")); });'
+  MSYS_NO_PATHCONV=1 node -e "$script" -- "$1" "$follow_ups_when"
 }
 
 # Prints the first line of <file> that matches the extended regex <regex>,
@@ -34,12 +44,13 @@ matching_lines() {
   grep -Eic -- "$1" "$2" || true
 }
 
-# Checks the coordinator's output for verify.sh's --expect, --absent and
-# --once, given as <kind> <file> <regex> entries, one after another, in the
-# order they were given. Prints `ok    …` for each check that passes, and stops
-# at the first that fails: prints `FAIL  …` on stderr and returns 1.
+# Checks the coordinator's output for verify.sh's --expect, --absent, --once
+# and --absent-between, given as <kind> <file> <regex> entries, or `between
+# <file> <from> <regex> <to>`, one after another, in the order they were
+# given. Prints `ok    …` for each check that passes, and stops at the first
+# that fails: prints `FAIL  …` on stderr and returns 1.
 check_logs() {
-  local kind file regex passed failed line count
+  local kind file regex passed failed line count from to start end
   while [ $# -ge 3 ]; do
     kind=$1 file=$2 regex=$3 failed=''
     shift 3
@@ -68,6 +79,29 @@ check_logs() {
         else
           count=$(matching_lines "$regex" "$file")
           [ "$count" = 1 ] || failed="/$regex/ matches $count lines in $file, not one"
+        fi
+        ;;
+      between)
+        # No line between the first line that matches <from> and the next one
+        # that matches <to> matches <regex>.
+        [ $# -ge 2 ] || { echo "FAIL  coordinator output: between needs a regex and an end mark" >&2; return 1; }
+        from=$regex regex=$1 to=$2
+        shift 2
+        passed="has nothing that matches /$regex/ between /$from/ and /$to/"
+        if [ ! -e "$file" ]; then
+          failed="$file is missing"
+        else
+          start=$(grep -Ein -m 1 -- "$from" "$file" | cut -d: -f1 || true)
+          end=''
+          [ -z "$start" ] || end=$(tail -n "+$((start + 1))" "$file" | grep -Ein -m 1 -- "$to" | cut -d: -f1 || true)
+          if [ -z "$start" ]; then
+            failed="nothing matches /$from/ in $file"
+          elif [ -z "$end" ]; then
+            failed="nothing matches /$to/ after /$from/ in $file"
+          elif [ "$end" -gt 1 ]; then
+            line=$(sed -n "$((start + 1)),$((start + end - 1))p" "$file" | grep -Ei -m 1 -- "$regex" || true)
+            [ -z "$line" ] || failed="/$regex/ matches \"$line\" between /$from/ and /$to/ in $file"
+          fi
         fi
         ;;
       *) failed="unknown check $kind" ;;
@@ -110,13 +144,54 @@ issues_opened() {
   js 'd.filter((i) => i.createdAt >= a[1] && !a.slice(2).includes(String(i.number))).map((i) => i.number)' "$@"
 }
 
+# The comments on issues posted at or after a[1], from the JSON of `gh api
+# repos/<repo>/issues/comments --paginate --slurp` as `d`: an array of pages,
+# or one array. Comments on PRs, which the same API lists, don't count, nor
+# does the loop's `Shipped in #<pr>` on a ticket its merge left open.
+issue_comments_js='d.flat().filter((c) => c.created_at >= a[1] && c.html_url.includes("/issues/") && !/^Shipped in #\d+$/.test(c.body.trim()))'
+
 # Prints the number of each issue commented on at or after <since>, once,
-# from the JSON of `gh api repos/<repo>/issues/comments --paginate
-# --slurp` on stdin: an array of pages, or one array. Comments on PRs, which
-# the same API lists, don't count, nor does the loop's `Shipped in #<pr>` on a
-# ticket its merge left open.
+# from the JSON of `gh api repos/<repo>/issues/comments --paginate --slurp`
+# on stdin, as issue_comments_js counts them.
 comments_posted() {
-  js 'd.flat().filter((c) => c.created_at >= a[1] && c.html_url.includes("/issues/") && !/^Shipped in #\d+$/.test(c.body.trim())).map((c) => c.issue_url.split("/").pop()).filter((n, i, all) => all.indexOf(n) === i)' "$@"
+  js "$issue_comments_js"'.map((c) => c.issue_url.split("/").pop()).filter((n, i, all) => all.indexOf(n) === i)' "$@"
+}
+
+# Prints, as a JSON array, the bodies of the comments posted on issue <n> at
+# or after <since>, from the same JSON as comments_posted, which it counts
+# alike.
+comments_on() {
+  js 'JSON.stringify('"$issue_comments_js"'.filter((c) => c.issue_url.split("/").pop() === a[2]).map((c) => c.body))' "$@"
+}
+
+# Prints what is wrong with a follow-up the loop opened or folded, one problem
+# per line, or nothing, from its JSON on stdin: `body`, and an opened issue's
+# `title` and `labels` (names, or objects with a name). Its title or body
+# names the extended regex <regex>, case ignored. Its body has a `## What
+# happened` and a `## Where` section, and its last line is <found>, such as
+# `Found while shipping #3 (PR #12)`. An issue has the needs-triage label and
+# not ready-for-agent: no one has triaged it.
+follow_up_problems() {
+  js 'const body = d.body ?? ""; const last = body.trimEnd().split("\n").pop().trim(); const labels = d.labels ? d.labels.map((l) => l.name ?? l) : null; [!new RegExp(a[2], "im").test([d.title ?? "", body].join("\n")) && `names nothing that matches /${a[2]}/`, !/^## What happened\s*$/m.test(body) && "has no ## What happened section", !/^## Where\s*$/m.test(body) && "has no ## Where section", last !== a[1] && `ends with "${last}", not "${a[1]}"`, labels && !labels.includes("needs-triage") && "lacks the needs-triage label", labels && labels.includes("ready-for-agent") && "has the ready-for-agent label"].filter(Boolean)' "$@"
+}
+
+# Prints the body of the sandbox ticket file <file>, as `sandbox.sh reset`
+# writes it: from the third line on, without carriage returns.
+ticket_body() {
+  tail -n +3 "$1" | tr -d '\r'
+}
+
+# Prints what changed in a sandbox ticket since the reset, one problem per
+# line, or nothing, from `gh issue view <n> --json body,labels` on stdin: its
+# body isn't ticket_body of its file <file> in testing/tickets/, or its labels
+# aren't ready-for-agent alone. node reads the body from a file: an argument
+# would be cut at its first newline (see js).
+ticket_problems() {
+  local file=$1 body
+  body=$(mktemp)
+  ticket_body "$file" > "$body"
+  js 'const labels = d.labels.map((l) => l.name).sort().join(" "); [d.body.replace(/\r/g, "").trimEnd() !== require("fs").readFileSync(a[1], "utf8").trimEnd() && `its body isn'"'"'t ${a[2]}'"'"'s`, labels !== "ready-for-agent" && `its labels are ${labels || "none"}, not ready-for-agent`].filter(Boolean)' "$(native_path "$body")" "tickets/$(basename "$file")"
+  rm -f "$body"
 }
 
 # Prints the name of each branch other than main, one per line, from the JSON
@@ -152,6 +227,12 @@ login_regex() {
 # drive letter.
 path_regex() {
   MSYS_NO_PATHCONV=1 node -e 'console.log(process.argv[1].replace(/^[A-Za-z]:/, "").split(/[\\/]+/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+"))' -- "$1"
+}
+
+# Prints a regex that matches the title of the sandbox ticket file <file>,
+# from its first line, `# <title>`, as plain text.
+ticket_title_regex() {
+  MSYS_NO_PATHCONV=1 node -e 'console.log(process.argv[1].replace(/\r/g, "").replace(/^# /, "").replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&"))' -- "$(head -n 1 "$1")"
 }
 
 # Prints a version_regex of each enabled agent-skills install's version, from
