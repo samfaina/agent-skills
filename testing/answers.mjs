@@ -30,8 +30,9 @@ export const INTENTS = {
   all: ['all', 'todos', 'todas', 'todo'],
   choose: ['choose', 'elegir', 'escoger', 'seleccionar'],
   // Folding a follow-up into an open same-code match: a label that starts
-  // with one of these, followed by the issue, such as "Fold into #4".
-  fold: ['fold into', 'fusionar en', 'incorporar a', 'integrar en'],
+  // with one of these, followed by the issue, such as "Fold into #4" or
+  // "Comentario en #4", as a fold is a comment on the issue.
+  fold: ['fold into', 'comment on', 'fusionar en', 'incorporar a', 'integrar en', 'comentario en', 'comentar en'],
 };
 
 export const END = 'end';

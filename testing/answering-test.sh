@@ -97,10 +97,10 @@ for case in 'merge|Merge (Recommended)|merge_en' 'merge|Mergear|merge_es' 'merge
 done
 # fold covers each wording of folding into an issue, in English and Spanish,
 # and never the option that opens a new one.
-for label in 'Fusionar en #4' 'Incorporar a #4 (Add wordCount())' 'Integrar en #4'; do
+for label in 'Fusionar en #4' 'Incorporar a #4 (Add wordCount())' 'Integrar en #4' 'Comentario en #4' 'Comment on #4'; do
   answers '[{"when":".","intents":["fold"]}]'
   check "fold picks $label" "$label" \
-    "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"Abrir una issue nueva\"},{\"label\":\"$label\"}]}]")"
+    "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"Issue nuevo\"},{\"label\":\"$label\"}]}]")"
 done
 # A label is the intent of its longest known label: Fusionar en #4 folds, so
 # it doesn't also merge.
