@@ -8,7 +8,7 @@
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted
 # no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked
 # in-flight in-flight-named red-base setup-noop outside-orca, and the answered
-# runs 3.1 version-stop version-go-on red-base-go-on in-flight-ship
+# runs 1.1 3.1 version-stop version-go-on red-base-go-on in-flight-ship
 # in-flight-skip merge-hook-ask. The coordinator's output goes to
 # testing/logs/.
 #
@@ -26,7 +26,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
   echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
-  echo "answered runs: 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
+  echo "answered runs: 1.1 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
 
@@ -295,6 +295,86 @@ fold_question="^($(intent_labels fold))"
 # besides None (follow_ups_when), it offers All.
 follow_ups_question="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?=[\\s\\S]*^($(intent_labels all))( \\(.*\\))?\$)"
 
+# Prints a `when` that fits a question offering an option for each intent
+# given, a name in answers.mjs or option:<regex>, for setup's questions, which
+# name no identifier (answers.mjs's offersWhen). A lookahead such as
+# `(?=[\s\S]*ready-for-agent)` appended to it also asks for an identifier.
+offers_when() {
+  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); console.log(offersWhen(...process.argv.slice(2)))' "$(native_path "$here/answers.mjs")" "$@"
+}
+
+# Commits on the sandbox's main what the function <edit> changes, run in a
+# fresh clone of the sandbox in this script's temporary folder, and pushes
+# it. Then resets the clone to origin/main again, since prepare runs after the
+# clone's reset. TESTING.md 1.4 puts each of its states on main so.
+commit_on_main() {
+  local message=$1 edit=$2 dir=$work/main
+  rm -rf "$dir"
+  git clone --quiet "https://github.com/$repo.git" "$dir"
+  (
+    cd "$dir"
+    $edit
+    git add -A
+    git commit --quiet -m "$message"
+    git push --quiet origin HEAD:main
+  )
+  git -C "$clone" fetch --quiet origin --prune
+  git -C "$clone" reset --quiet --hard origin/main
+  echo "Committed on main: $message"
+}
+
+# Setup's questions, each told by the options it offers (offers_when): the
+# label offer, which names the label too; the go-ahead before committing; the
+# merge hook's offer; the branch-deletion question, the only Yes/No one in
+# 1.1; Merge approval; Workers' two rounds, the same agent for every role,
+# then the agent id; and Branch naming, which offers a pattern. The answers
+# entries go in this order: the first that fits answers, so the questions
+# that show a file or a command, which can hold anything, come first.
+setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
+setup_go_ahead_question=$(offers_when go-ahead stop)
+setup_hook_question=$(offers_when add decline)
+setup_deletion_question=$(offers_when yes no)
+setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
+# Round 1 isn't round 2, whose options or descriptions may start "All roles".
+setup_workers_question="$(offers_when same-agent)"'(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
+setup_agent_question=$(offers_when 'option:^claude$')
+# A pattern option: a label that is a pattern such as `<n>-<title>`, or
+# starts with kebab, as in "kebab-case issue title". Anchored, so that a
+# description holding `<branch>` doesn't count.
+setup_branch_pattern='option:^(kebab([^a-z].*)?|[^ ]*(<[a-z_-]+>|\{[a-z_-]+\})[^ ]*)$'
+setup_branch_question=$(offers_when "$setup_branch_pattern")
+
+# 1.1: a fresh setup. The reset removed shipping.md and the merge hook; this
+# deletes the ready-for-agent label too, and turns Automatically delete head
+# branches off when the run ends, however it ends, since setup turns it on.
+# The next reset closes the PR and creates the label again, so the PR stays
+# open meanwhile. Answers Create, auto, the same agent, claude, Yes, Add and
+# Go ahead, and Branch naming's first option if setup asks it.
+setup_fresh() {
+  # Registered first, so a failed deletion is undone too.
+  cleanups+=("set_delete_branch_on_merge $(printf %q "$repo") false && echo 'Turned off Automatically delete head branches'")
+  gh label delete ready-for-agent --repo "$repo" --yes >/dev/null
+  echo "Deleted the ready-for-agent label"
+  answer "$setup_label_question" create
+  answer "$setup_go_ahead_question" go-ahead
+  answer "$setup_hook_question" add
+  answer "$setup_deletion_question" yes
+  answer "$setup_approval_question" 'option:^auto$'
+  answer "$setup_workers_question" same-agent
+  answer "$setup_agent_question" 'option:^claude$'
+  answer "$setup_branch_question" first
+  questions+=(
+    --question "$setup_label_question" --first create --answer create --asked 1 --before 'gh label create'
+    --question "$setup_approval_question" --offers 'option:^auto$' --offers 'option:^ask$' --answer 'option:^auto$' --asked 1
+    --question "$setup_workers_question" --offers same-agent --answer same-agent --asked 1
+    --question "$setup_agent_question" --offers 'option:^claude$' --answer 'option:^claude$' --asked 1
+    --question "$setup_branch_question" --asked 0-1
+    --question "$setup_deletion_question" --first yes --answer yes --asked 1 --before 'gh repo edit .*--delete-branch-on-merge'
+    --question "$setup_hook_question" --first add --answer add --asked 1
+    --question "$setup_go_ahead_question" --first go-ahead --answer go-ahead --asked 1 --before 'git .*commit' --before 'gh pr create'
+  )
+}
+
 # 3.1: Merge approval ask. Merge #1, ask for changes on #3, with a note that
 # also asks for two things out of its scope, then merge it, merge #2, and stop
 # at #4. Then act on the two out-of-scope requests: Choose, name both, open
@@ -458,7 +538,14 @@ wait_for_head_run() {
 # every prompt, and `hook_events` adds the hooks' events to the event log.
 # `prompt_text` replaces the skill with a plain prompt, and `gh_token` sets
 # GH_TOKEN for the coordinator.
+# `ran_before` pairs of <regex> <mark> must each have a command that matches
+# <regex> before the first one that matches <mark>.
+# A `setup_pr` run is a setup run that verify.sh checks with --setup-pr:
+# `open`, the run opened its PR, which stays open, or `none`, it opened none.
+# It must also be `stopped`, so that no PR goes red and the loop's version
+# isn't looked for.
 reset_args=() coordinator=claude skill=ship-tickets skill_args=auto prepare='' before_verify='' plugin_dir=''
+ran_before=() setup_pr=''
 claude_permissions=(--dangerously-skip-permissions)
 tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false known_failure=false open_pr=''
 answered=false answers=() questions=() host_decision=allow hook_events=false prompt_text='' gh_token=''
@@ -471,6 +558,31 @@ not_ran=() not_failed=() reported_once=() only_main=false
 ran_once=() ran_between=() verify_more=() links_follow_ups=false
 cleanup_refusable=false
 case $run in
+  1.1)
+    # A fresh setup, answered: see setup_fresh. Setup runs keep Git Bash's
+    # path conversion on, and on Windows the coordinator's shell is Git Bash.
+    answered=true skill=setup-ship-tickets skill_args='' stopped=true ran=() setup_pr=open
+    reset_args=(--no-shipping-md) prepare=setup_fresh
+    if $windows; then
+      # It reads each of the merge hook's files once from origin/main, as the
+      # skill gives the command, never sets MSYS_NO_PATHCONV, creates its
+      # worktree at a drive-letter path, and prints the worktree's branch
+      # before its first commit.
+      ran_once=('git show "?\$\(git rev-parse origin/main\):\.claude/settings\.json"?'
+        'git show "?\$\(git rev-parse origin/main\):\.claude/hooks/merge-hook\.sh"?'
+        'git show "?\$\(git rev-parse origin/main\):\.gitattributes"?')
+      not_ran=('MSYS_NO_PATHCONV')
+      ran=('git worktree add "?[A-Za-z]:/')
+      ran_before=('(cd "?[A-Za-z]:/[^;&|]*&& *git|git -C "?[A-Za-z]:/[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' 'git .*commit')
+    fi
+    # The sandbox's .gitattributes already forces LF on every path, so setup
+    # adds no line there.
+    verify_more=(--pr-files docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh
+      --pr-body 'merge-hook\.sh'
+      --field 'Merge approval=^`auto`$' --field 'Workers=^`claude` \(all roles\)$' --field 'After merge=^[^a-z]*nothing[^a-z]*$'
+      --template --hook-matches-skill --settings-hooks-only --lf-attribute
+      --delete-branch-on-merge true --label ready-for-agent)
+    ;;
   3.1)
     # Without auto, so Merge approval is ask, with the reset's Workers,
     # `claude` (all roles). #1, #3 and #2 merge, and the loop stops at #4's
@@ -842,6 +954,9 @@ for regex in ${ran_once[@]+"${ran_once[@]}"}; do verify_args+=(--once "$regex");
 for ((i = 0; i < ${#ran_between[@]}; i += 3)); do
   verify_args+=(--absent-between "${ran_between[$i]}" "${ran_between[$((i + 1))]}" "${ran_between[$((i + 2))]}")
 done
+for ((i = 0; i < ${#ran_before[@]}; i += 2)); do
+  verify_args+=(--expect-before "${ran_before[$i]}" "${ran_before[$((i + 1))]}")
+done
 if [ ${#not_failed[@]} -gt 0 ]; then
   verify_args+=(--log "$out.failed.txt")
   for regex in ${not_failed[@]+"${not_failed[@]}"}; do verify_args+=(--absent "$regex"); done
@@ -857,7 +972,10 @@ fi
 ! $base_ci_red || verify_args+=(--log "$out.final.txt" --expect 'push-only' --base-ci-red)
 ! $known_failure || verify_args+=(--log "$out.final.txt" --expect 'push-only' --known-failure)
 verify_args+=(${verify_more[@]+"${verify_more[@]}"})
-if $stopped; then
+if [ -n "$setup_pr" ]; then
+  verify_args+=(--setup-pr)
+  [ "$setup_pr" = open ] || verify_args+=(none)
+elif $stopped; then
   ! $base_ci_red || verify_args+=(--report "$out.final.txt")
   [ -z "$open_pr" ] || verify_args+=(--open-pr "$open_pr")
   verify_args+=(--stopped)

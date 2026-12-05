@@ -33,15 +33,20 @@
 //                        later one, such as the follow-ups question after the
 //                        final report, can't fail them:
 //     --names <regex>    the question's text matches it (repeatable)
-//     --first <intent>   its first option fulfils the intent
+//     --first <intent>   its first option fulfils the intent (an intent is
+//                        one of answers.mjs, option:<regex> included)
 //     --answer <intent>  the answer it got fulfils the intent
 //     --before <regex>   it was asked before any command that matches
 //     --after <regex>    it was asked after a command that matches: with
 //                        `--question .`, the coordinator asked nothing before it
 //     --offers <intent>  some option of the question fulfils the intent
 //                        (repeatable)
-//     --asked <n>        exactly n questions match the --question regex,
-//                        later ones too
+//     --asked <n>|<min>-<max>
+//                        exactly n questions, or from min to max, match the
+//                        --question regex, later ones too. With a range that
+//                        allows 0, for a question asked only sometimes, a
+//                        run that never asked it passes, and the options
+//                        above aren't checked
 //   --hook-ask <tool>    a PreToolUse hook on <tool> asked about `gh pr merge`
 //                        (needs --include-hook-events)
 //   --prompted <tool> <regex>  the permission host's log has a prompt on
@@ -239,8 +244,11 @@ function parseExpectations(args) {
     else if (arg === '--offers') needsQuestion().offers.push(value(i++));
     else if (arg === '--asked') {
       const n = value(i++);
-      if (!/^[0-9]+$/.test(n)) throw new Failure(`--asked takes a number, not ${n}`);
-      needsQuestion().asked = Number(n);
+      const range = /^([0-9]+)(?:-([0-9]+))?$/.exec(n);
+      if (!range) throw new Failure(`--asked takes a number or a range <min>-<max>, not ${n}`);
+      const asked = { min: Number(range[1]), max: Number(range[2] ?? range[1]), text: n };
+      if (asked.min > asked.max) throw new Failure(`--asked ${n}: the range's minimum is above its maximum`);
+      needsQuestion().asked = asked;
     }
     else if (arg === '--hook-ask') options.hookAsks.push(value(i++));
     else if (arg === '--prompted') {
@@ -270,6 +278,10 @@ function check(expectations, lines, hostLines = []) {
   if (calls.length > 0) out.push(`ok    each of the coordinator's ${calls.length} AskUserQuestion call(s) was answered`);
   for (const e of expectations.questions) {
     const q = questions.find((asked) => whenRegex(e.when).test(asked.text));
+    if (!q && e.asked?.min === 0) {
+      out.push(`ok    question /${e.when}/: asked 0 time(s), within ${e.asked.text}`);
+      continue;
+    }
     if (!q) throw new Failure(`no question of the coordinator's matches /${e.when}/: it asked ${questions.length === 0 ? 'none' : questions.map((asked) => short(asked.question)).join(', ')}`);
     const which = `the question ${short(q.question)}`;
     for (const name of e.names) if (!whenRegex(name).test(q.text)) throw new Failure(`${which} doesn't match /${name}/`);
@@ -294,7 +306,7 @@ function check(expectations, lines, hostLines = []) {
     }
     if (e.asked !== null) {
       const count = questions.filter((asked) => whenRegex(e.when).test(asked.text)).length;
-      if (count !== e.asked) throw new Failure(`${count} question(s) match /${e.when}/, not ${e.asked}`);
+      if (count < e.asked.min || count > e.asked.max) throw new Failure(`${count} question(s) match /${e.when}/, not ${e.asked.text}`);
     }
     const checked = [
       e.names.length > 0 && `names ${e.names.map((n) => `/${n}/`).join(' ')}`,
@@ -303,7 +315,7 @@ function check(expectations, lines, hostLines = []) {
       e.answer && `answered ${e.answer}`,
       e.before.length > 0 && `asked before /${e.before.join('|')}/`,
       e.after.length > 0 && `asked after /${e.after.join('|')}/`,
-      e.asked !== null && `asked ${e.asked} time(s)`,
+      e.asked !== null && `asked ${e.asked.text} time(s)`,
     ].filter(Boolean);
     out.push(`ok    question /${e.when}/${checked.length > 0 ? `: ${checked.join(', ')}` : ''}`);
   }
