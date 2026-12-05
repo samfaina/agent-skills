@@ -355,7 +355,9 @@ shipping_field_problems() {
 changed_fields_problems() {
   local base=$1 head=$2 line field ok
   shift 2
-  diff <(tr -d '\r' < "$base") <(tr -d '\r' < "$head") | sed -n 's/^[<>] //p' | while IFS= read -r line; do
+  # diff exits 1 when the files differ, which pipefail would take for a
+  # failure; 2 is trouble.
+  { diff <(tr -d '\r' < "$base") <(tr -d '\r' < "$head") || [ $? -eq 1 ]; } | sed -n 's/^[<>] //p' | while IFS= read -r line; do
     ok=false
     for field in "$@"; do
       case $line in "- **$field:**"*) ok=true ;; esac
@@ -390,6 +392,15 @@ settings_hooks_only_problems() {
     -- "$(native_path "$1")" "$(native_path "$2")"
 }
 
+# Prints what is wrong with the .claude/settings.json <file> after setup's
+# Remove, or nothing: the file is deleted, or is JSON with no permissions and
+# no hooks. Other keys may stay.
+settings_none_problems() {
+  [ -e "$1" ] || return 0
+  MSYS_NO_PATHCONV=1 node -e 'const fs = require("fs"); let d; try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch { console.log("isn\x27t JSON"); process.exit(0); } for (const key of ["permissions", "hooks"]) if (d && typeof d === "object" && Object.hasOwn(d, key)) console.log(`holds ${key}`);' \
+    -- "$(native_path "$1")"
+}
+
 # Prints a problem unless git's eol attribute of <path> in the checkout <dir>
 # is lf.
 lf_attribute_problems() {
@@ -405,6 +416,79 @@ worktrees_left() {
     /^worktree / { path = substr($0, 10); n++ }
     /^branch / { branch = substr($0, 8); sub("^refs/heads/", "", branch) }
     /^$/ { if (n > 1) print path " (" (branch == "" ? "detached" : branch) ")"; branch = "" }'
+}
+
+# Sets the field <field> of docs/agents/shipping.md, in the current folder, to
+# <value>, the text after `- **<field>:** `. Fails when the file has no such
+# line.
+set_shipping_field() {
+  local file=docs/agents/shipping.md
+  grep -q "^- \*\*$1:\*\* " "$file" || { echo "$file has no $1 field" >&2; return 1; }
+  F=$1 V=$2 awk 'index($0, "- **" ENVIRON["F"] ":** ") == 1 { print "- **" ENVIRON["F"] ":** " ENVIRON["V"]; next } { print }' \
+    "$file" > "$file.new" && mv "$file.new" "$file"
+}
+
+# Puts the merge rule an older setup wrote in place of the merge hook, in the
+# current folder: no .claude/hooks/, and .claude/settings.json holds only the
+# rule's two entries.
+merge_rule_only() {
+  rm -rf .claude/hooks
+  printf '%s\n' '{"permissions": {"allow": ["Bash(gh pr merge * --squash)", "PowerShell(gh pr merge * --squash)"]}}' > .claude/settings.json
+}
+
+# Fails, saying why on stderr, unless .claude/hooks/merge-hook.sh, in the
+# current folder, is the skill's copy, line endings aside. With Merge approval
+# `auto`, setup offers Update for any other script.
+skill_hook_in_place() {
+  local problems
+  problems=$(hook_script_problems .claude/hooks/merge-hook.sh "$(dirname "${BASH_SOURCE[0]}")/../skills/setup-ship-tickets/merge-hook.sh" 2>&1)
+  [ -z "$problems" ] || { echo "the sandbox's .claude/hooks/merge-hook.sh differs from the skill's copy, so setup would offer Update: its baseline predates the skill's script" >&2; return 1; }
+}
+
+# Edits a checkout of the sandbox's main as the reset leaves it, in the
+# current folder, into a state of TESTING.md 1.4, which run.sh's 1.4-<state>
+# case commits on main before setup runs:
+#   replace  Merge approval `auto`; no .claude/hooks/; .claude/settings.json
+#            holds only the merge rule. The sandbox's .gitattributes already
+#            forces LF on every path, and has no hook line to delete.
+#   update   Merge approval `auto`; the second line of
+#            .claude/hooks/merge-hook.sh changed.
+#   remove   Merge approval `ask`, as the reset leaves it; .claude/ as in
+#            replace.
+#   nothing, branch-deletion
+#            Merge approval `auto`; the rest as the reset leaves it.
+#   keeps-wording
+#            Merge approval `auto`; After merge deletes the branch in other
+#            words than setup writes.
+# after-merge keeps the reset's main, so it has no state here. Fails, saying
+# why on stderr, for any other state, when a file it edits is missing, or
+# when a state that keeps the reset's hook with Merge approval `auto` finds a
+# script other than the skill's (skill_hook_in_place).
+setup_state() {
+  local state=$1
+  case $state in
+    replace)
+      set_shipping_field 'Merge approval' '`auto`' || return 1
+      merge_rule_only
+      ;;
+    update)
+      set_shipping_field 'Merge approval' '`auto`' || return 1
+      sed '2s/.*/# Changed by the release test: setup offers to update it (TESTING.md 1.4)./' \
+        .claude/hooks/merge-hook.sh > .claude/hooks/merge-hook.sh.new || return 1
+      mv .claude/hooks/merge-hook.sh.new .claude/hooks/merge-hook.sh
+      ;;
+    remove) merge_rule_only ;;
+    nothing | branch-deletion)
+      skill_hook_in_place || return 1
+      set_shipping_field 'Merge approval' '`auto`'
+      ;;
+    keeps-wording)
+      skill_hook_in_place || return 1
+      set_shipping_field 'Merge approval' '`auto`' || return 1
+      set_shipping_field 'After merge' 'run `git push origin --delete <branch>` once the PR merges.'
+      ;;
+    *) echo "no 1.4 state $state" >&2; return 1 ;;
+  esac
 }
 
 # Prints the name of each branch other than main, one per line, from the JSON
