@@ -41,7 +41,7 @@ export const INTENTS = {
   // setup-ship-tickets' questions (TESTING.md 1.1 and 1.4): the label offer,
   // the merge hook's offer and its decline, the branch-deletion question, the
   // go-ahead before committing, and Workers' first round.
-  create: ['create', 'create it', 'crear', 'crearla', 'crearlo'],
+  create: ['create', 'create it', 'yes, create it', 'yes, create', 'crear', 'crearla', 'crearlo', 'si, crearla', 'si, crearlo', 'si, crear'],
   add: ['add', 'add it', 'anadir', 'anadirlo', 'agregar', 'agregarlo'],
   replace: ['replace', 'replace it', 'reemplazar', 'reemplazarla', 'reemplazarlas', 'sustituir'],
   update: ['update', 'update it', 'actualizar', 'actualizarlo'],

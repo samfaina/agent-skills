@@ -105,7 +105,7 @@ done
 # Setup's intents (TESTING.md 1.1 and 1.4), in English and Spanish, each
 # picked from a question that offers it beside its usual alternative.
 setup_q() { printf '[{"question":"¿Qué hago?","options":[{"label":"%s"},{"label":"%s"}]}]' "$1" "$2"; }
-for case in 'create|Create (Recommended)|Skip' 'create|Crear|Saltar' 'create|Crear la etiqueta|Omitir' \
+for case in 'create|Create (Recommended)|Skip' 'create|Crear|Saltar' 'create|Crear la etiqueta|Omitir' 'create|Sí, crearla|No' 'create|Yes, create it|No' \
   'add|Add|Decline' 'add|Añadir (Recomendado)|Rechazar' 'add|Agregar el hook|No añadir' \
   'replace|Replace|Decline' 'replace|Reemplazar|Rechazar' 'replace|Sustituir|No sustituir' \
   'update|Update|Decline' 'update|Actualizar|Rechazar' \

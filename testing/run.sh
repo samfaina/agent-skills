@@ -333,7 +333,8 @@ commit_on_main() {
 setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
 setup_go_ahead_question=$(offers_when go-ahead stop)
 setup_hook_question=$(offers_when add decline)
-setup_deletion_question=$(offers_when yes no)
+# Not the label offer, whose options may be "Sí, crearla" and "No".
+setup_deletion_question="$(offers_when yes no)(?!$(offers_when create))"
 setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
 # Round 1 isn't round 2, whose options or descriptions may start "All roles".
 setup_workers_question="$(offers_when same-agent)"'(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
