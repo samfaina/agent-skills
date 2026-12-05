@@ -355,7 +355,9 @@ shipping_field_problems() {
 changed_fields_problems() {
   local base=$1 head=$2 line field ok
   shift 2
-  diff <(tr -d '\r' < "$base") <(tr -d '\r' < "$head") | sed -n 's/^[<>] //p' | while IFS= read -r line; do
+  # diff exits 1 when the files differ, which pipefail would take for a
+  # failure; 2 is trouble.
+  { diff <(tr -d '\r' < "$base") <(tr -d '\r' < "$head") || [ $? -eq 1 ]; } | sed -n 's/^[<>] //p' | while IFS= read -r line; do
     ok=false
     for field in "$@"; do
       case $line in "- **$field:**"*) ok=true ;; esac

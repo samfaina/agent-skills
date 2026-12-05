@@ -551,6 +551,10 @@ check "changed_fields_problems: a line of another field changed" \
 { cat "$sandbox_md"; echo 'A line added.'; } > "$work/added.md"
 check "changed_fields_problems: a line added outside any field" 'changes a line of no field given: "A line added."' \
   "$(changed_fields_problems "$sandbox_md" "$work/added.md" 'After merge')"
+# verify.sh runs it with pipefail and set -e: diff's exit 1, files that
+# differ, must not fail it.
+check "changed_fields_problems: succeeds, with pipefail, when the files differ" 0 \
+  "$(changed_fields_problems "$sandbox_md" "$work/shipping.md" 'Merge approval' 'After merge' >/dev/null; echo $?)"
 
 # --template: shipping.md opens with the template's one "Read by" line and
 # keeps no placeholder text of the template's.
