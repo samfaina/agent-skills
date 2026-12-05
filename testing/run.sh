@@ -323,11 +323,20 @@ commit_on_main() {
   echo "Committed on main: $message"
 }
 
+# A command that reads <path regex> from origin/main by its commit id, as
+# `git show "$(git rev-parse origin/main):<path>"`, or in a loop over paths,
+# as `for f in <path> …; do git show "$R:$f"`.
+shown_by_id() {
+  local id='(\$\(git rev-parse origin/main\)|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)'
+  echo "git show \"?$id:$1|$1.*git show \"?$id:"
+}
+
 # Setup's questions, each told by the options it offers (offers_when): the
 # label offer, which names the label too; the go-ahead before committing; the
-# merge hook's offer; the branch-deletion question, the only Yes/No one in
-# 1.1; Merge approval; Workers' two rounds, the same agent for every role,
-# then the agent id; and Branch naming, which offers a pattern. The answers
+# merge hook's offer; the branch-deletion question, the Yes/No one that
+# offers no create option; Merge approval; Workers' two rounds, the same
+# agent for every role, then the agent id; and Branch naming, which offers a
+# pattern. The answers
 # entries go in this order: the first that fits answers, so the questions
 # that show a file or a command, which can hold anything, come first.
 setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
@@ -565,16 +574,17 @@ case $run in
     answered=true skill=setup-ship-tickets skill_args='' stopped=true ran=() setup_pr=open
     reset_args=(--no-shipping-md) prepare=setup_fresh
     if $windows; then
-      # It reads each of the merge hook's files once from origin/main, as the
-      # skill gives the command, never sets MSYS_NO_PATHCONV, creates its
-      # worktree at a drive-letter path, and prints the worktree's branch
-      # before its first commit.
-      ran_once=('git show "?\$\(git rev-parse origin/main\):\.claude/settings\.json"?'
-        'git show "?\$\(git rev-parse origin/main\):\.claude/hooks/merge-hook\.sh"?'
-        'git show "?\$\(git rev-parse origin/main\):\.gitattributes"?')
-      not_ran=('MSYS_NO_PATHCONV')
-      ran=('git worktree add "?[A-Za-z]:/')
-      ran_before=('(cd "?[A-Za-z]:/[^;&|]*&& *git|git -C "?[A-Za-z]:/[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' 'git .*commit')
+      # It reads the merge hook's files from origin/main by its commit id, as
+      # the skill gives the command, never by the origin/main:.<path>
+      # shorthand Git Bash rewrites, and never sets MSYS_NO_PATHCONV. It
+      # creates its worktree at a drive-letter path, written out or from
+      # cygpath -m, and prints the worktree's branch from there before its
+      # first commit. A command may hold the id or the path in a variable.
+      ran=("$(shown_by_id '\.claude/settings\.json')" "$(shown_by_id '\.claude/hooks/merge-hook\.sh')"
+        "$(shown_by_id '\.gitattributes')"
+        '(git worktree add "?[A-Za-z]:/|cygpath -m.*git worktree add "?\$)')
+      not_ran=('MSYS_NO_PATHCONV' 'git show "?origin/[^ :"]*:\.')
+      ran_before=('(cd "?([A-Za-z]:/|\$)[^;&|]*&& *git|git -C "?([A-Za-z]:/|\$)[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' 'git .*commit')
     fi
     # The sandbox's .gitattributes already forces LF on every path, so setup
     # adds no line there.
