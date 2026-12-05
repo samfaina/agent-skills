@@ -32,6 +32,90 @@ transcript() {
   MSYS_NO_PATHCONV=1 node -e "$script" -- "$1" "$follow_ups_when"
 }
 
+# workers.mjs, which reads the Claude Code workers' transcripts.
+workers_mjs=$(dirname "${BASH_SOURCE[0]}")/workers.mjs
+
+# Prints, as JSON, what the Claude Code worker transcript <file> holds: its
+# dispatch id, whether its brief is an implement spec, and each worker_done it
+# sent, with the .worker-done.md written before it (workers.mjs read).
+worker_transcript() {
+  MSYS_NO_PATHCONV=1 node "$(native_path "$workers_mjs")" read "$(native_path "$1")"
+}
+
+# Prints what is wrong with a worker's transcript, one problem per line, or
+# nothing, from worker_transcript's JSON on stdin: it sent no worker_done, one
+# was sent without --body-file .worker-done.md or with --body, or an implement
+# worker's summary lacks a plain tdd: or code-review: line (workers.mjs
+# problems).
+worker_done_problems() {
+  MSYS_NO_PATHCONV=1 node "$(native_path "$workers_mjs")" problems
+}
+
+# Prints each dispatch id (ctx_…) in the coordinator's event log on stdin,
+# from Claude Code or OpenCode, once, with the agent of the worker-start call
+# whose result names it, or `unknown`, as `<dispatch> <agent>` lines
+# (workers.mjs dispatches).
+coordinator_dispatches() {
+  MSYS_NO_PATHCONV=1 node "$(native_path "$workers_mjs")" dispatches
+}
+
+# Prints the path of each transcript of the worker <dispatch>, one per line: a
+# .jsonl in any folder directly under Claude Code's projects folder
+# <projects>, modified at or after <since>, an ISO time, whose brief holds the
+# dispatch id (workers.mjs find).
+find_worker_transcripts() {
+  MSYS_NO_PATHCONV=1 node "$(native_path "$workers_mjs")" find "$(native_path "$1")" "$2" "$3"
+}
+
+# Checks the transcript of each Claude Code worker the coordinator started,
+# from its event log <log>, under Claude Code's projects folder <projects>,
+# modified since <since>, the run's start (coordinator_dispatches,
+# find_worker_transcripts, worker_done_problems). Prints `ok    …` for each
+# transcript that passes, and `skip  …` for a worker whose agent isn't
+# claude (ADR 0008), or whose agent no worker-start result names and that has
+# no transcript. Prints `FAIL  …` on stderr for each problem, naming the
+# dispatch and the transcript, for a Claude Code worker with no transcript,
+# and for a log or transcript workers.mjs couldn't read, and then returns 1.
+check_workers() {
+  local log=$1 projects=$2 since=$3 dispatches dispatch agent files file json problems failed=0 count lines line
+  dispatches=$(coordinator_dispatches < "$log") \
+    || { echo "FAIL  workers: couldn't read the dispatches in $log" >&2; return 1; }
+  while read -r dispatch agent; do
+    [ -n "$dispatch" ] || continue
+    if [ "$agent" != claude ] && [ "$agent" != unknown ]; then
+      echo "skip  worker $dispatch: its agent is $agent, and run.sh reads Claude Code workers' transcripts only"
+      continue
+    fi
+    files=$(find_worker_transcripts "$projects" "$since" "$dispatch") \
+      || { echo "FAIL  worker $dispatch: couldn't look for its transcript under $(native_path "$projects")" >&2; failed=1; continue; }
+    if [ -z "$files" ]; then
+      if [ "$agent" = unknown ]; then
+        echo "skip  worker $dispatch: no worker-start result names its agent, and no transcript has its id"
+      else
+        echo "FAIL  worker $dispatch: its agent is claude, and no transcript under $(native_path "$projects") modified since $since has its id in its brief" >&2
+        failed=1
+      fi
+      continue
+    fi
+    while IFS= read -r file; do
+      if ! json=$(worker_transcript "$file") || ! problems=$(printf '%s' "$json" | worker_done_problems); then
+        echo "FAIL  worker $dispatch ($file): couldn't read its transcript" >&2
+        failed=1
+        continue
+      fi
+      if [ -n "$problems" ]; then
+        while IFS= read -r line; do echo "FAIL  worker $dispatch ($file): $line" >&2; done <<<"$problems"
+        failed=1
+        continue
+      fi
+      count=$(printf '%s' "$json" | js 'd.sends.length')
+      lines=$(printf '%s' "$json" | js 'd.implement ? ", with plain tdd: and code-review: lines" : ""')
+      echo "ok    worker $dispatch sent $count worker_done from .worker-done.md$lines ($file)"
+    done <<<"$files"
+  done <<<"$dispatches"
+  return "$failed"
+}
+
 # Prints the first line of <file> that matches the extended regex <regex>,
 # case ignored, or nothing.
 first_match() {
