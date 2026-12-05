@@ -41,6 +41,9 @@ import { pathToFileURL } from 'node:url';
 class Failure extends Error {}
 
 const SHELLS = ['Bash', 'PowerShell'];
+// A dispatch id, and a command that starts a worker.
+const DISPATCH = /ctx_[A-Za-z0-9]+/g;
+const WORKER_START = /orchestration\s+worker-start\b/;
 
 // The events of a JSON Lines file, a line that isn't JSON aside.
 function events(text) {
@@ -68,6 +71,10 @@ function briefOf(all) {
   return brief ? messageText(brief.message.content) : '';
 }
 
+// Whether <text> holds the dispatch id <dispatch> whole, not as the start of
+// a longer id.
+const holdsDispatch = (text, dispatch) => (text.match(DISPATCH) ?? []).includes(dispatch);
+
 // The transcripts of the worker <dispatch> under Claude Code's projects folder
 // <projects>, as paths below it: each .jsonl directly in one of its folders,
 // modified at or after <since> (an ISO time), whose brief holds the dispatch
@@ -84,7 +91,7 @@ export function workerTranscripts(projects, since, dispatch) {
       if (!file.isFile() || !file.name.endsWith('.jsonl')) continue;
       const path = `${dir}/${file.name}`;
       if (statSync(path).mtimeMs < from) continue;
-      if (briefOf(events(readFileSync(path, 'utf8'))).includes(dispatch)) out.push(path);
+      if (holdsDispatch(briefOf(events(readFileSync(path, 'utf8'))), dispatch)) out.push(path);
     }
   }
   return out.sort();
@@ -117,7 +124,7 @@ export function readTranscript(text) {
     }
   }
   return {
-    dispatch: /ctx_[A-Za-z0-9]+/.exec(briefText)?.[0] ?? null,
+    dispatch: briefText.match(DISPATCH)?.[0] ?? null,
     implement: briefText.includes('`tdd:`') && briefText.includes('`code-review:`'),
     sends,
   };
@@ -158,7 +165,7 @@ export function workerDoneProblems({ implement, sends }) {
   sends.forEach(({ command, summary }, i) => {
     const n = i + 1;
     const wrong = [];
-    if (!/(^|[\\/])\.worker-done\.md$/.test(bodyFile(command) ?? '')) wrong.push('passes no --body-file ending in .worker-done.md');
+    if (!isSummaryFile(bodyFile(command))) wrong.push('passes no --body-file ending in .worker-done.md');
     if (/(^|\s)--body(=|\s|$)/.test(command)) wrong.push('passes --body');
     // A command of several lines, such as a PowerShell here-string, stays on
     // one line of the problem, with \n for each line break.
@@ -168,18 +175,19 @@ export function workerDoneProblems({ implement, sends }) {
   return out;
 }
 
-const DISPATCH = /ctx_[A-Za-z0-9]+/g;
-
-// The agent a worker-start command passes with --agent, or null.
-const agentOf = (command) => /(?:^|\s)--agent(?:=|\s+)["']?([A-Za-z0-9_.-]+)/.exec(command)?.[1] ?? null;
+// The agent a command that starts a worker passes with --agent, or null, as
+// for any other command.
+const startedAgent = (command) =>
+  typeof command === 'string' && WORKER_START.test(command) ? (/(?:^|\s)--agent(?:=|\s+)["']?([A-Za-z0-9_.-]+)/.exec(command)?.[1] ?? null) : null;
 
 // Each dispatch id in a coordinator's event log, from Claude Code or OpenCode,
 // once, in the order it first appears, as { dispatch, agent }: the agent of
 // the worker-start call whose result names the id, or null when none does.
-export function runDispatches(text) {
+export function coordinatorDispatches(text) {
   const order = [];
   const agents = {};
-  const seen = (s, agent = null) => {
+  // Records each dispatch id in <s>, and <agent> as the agent of each.
+  const note = (s, agent = null) => {
     for (const id of String(s ?? '').match(DISPATCH) ?? []) {
       if (!(id in agents)) {
         order.push(id);
@@ -194,21 +202,18 @@ export function runDispatches(text) {
     if (e.type === 'assistant' && Array.isArray(e.message?.content)) {
       for (const c of e.message.content) {
         if (c.type !== 'tool_use') continue;
-        const command = c.input?.command;
-        if (typeof command === 'string' && /orchestration\s+worker-start\b/.test(command)) starts[c.id] = agentOf(command);
-        seen(JSON.stringify(c.input));
+        starts[c.id] = startedAgent(c.input?.command);
+        note(JSON.stringify(c.input));
       }
     } else if (e.type === 'user' && Array.isArray(e.message?.content)) {
       for (const c of e.message.content) {
-        if (c.type === 'tool_result') seen(JSON.stringify(c.content), starts[c.tool_use_id]);
+        if (c.type === 'tool_result') note(JSON.stringify(c.content), starts[c.tool_use_id]);
       }
     } else if (e.type === 'tool_use' && e.part?.state) {
       // OpenCode: the call and its result come in one event.
       const { input, ...result } = e.part.state;
-      const command = input?.command;
-      const agent = typeof command === 'string' && /orchestration\s+worker-start\b/.test(command) ? agentOf(command) : null;
-      seen(JSON.stringify(input));
-      seen(JSON.stringify(result), agent);
+      note(JSON.stringify(input));
+      note(JSON.stringify(result), startedAgent(input?.command));
     }
   }
   return order.map((dispatch) => ({ dispatch, agent: agents[dispatch] }));
@@ -227,7 +232,7 @@ async function main([subcommand, ...args]) {
     return [JSON.stringify(readTranscript(readFileSync(args[0], 'utf8')))];
   }
   if (subcommand === 'problems') return workerDoneProblems(JSON.parse(await stdin()));
-  if (subcommand === 'dispatches') return runDispatches(await stdin()).map(({ dispatch, agent }) => `${dispatch} ${agent ?? 'unknown'}`);
+  if (subcommand === 'dispatches') return coordinatorDispatches(await stdin()).map(({ dispatch, agent }) => `${dispatch} ${agent ?? 'unknown'}`);
   if (subcommand === 'find') {
     if (args.length !== 3) throw new Failure('usage: find <projects> <since> <dispatch>');
     return workerTranscripts(...args);

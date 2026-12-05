@@ -615,6 +615,7 @@ check "worktrees_left: a worktree left, by its branch" "$(native_path "$work/lef
 # `code-review:` lines. The worker writes its summary to .worker-done.md with
 # Write, then sends worker_done with --body-file. In the JSON below, `\\` is a
 # backslash and `\t` a tab.
+
 # Writes a worker transcript to <file>: its brief names <dispatch>, and holds
 # the implement spec when <role> is implement. The events after it come on
 # stdin.
@@ -628,11 +629,17 @@ worker_log() {
     cat
   } > "$file"
 }
-# A Write of .worker-done.md with <summary> as JSON string text, and a
-# worker_done sent by <tool> with <flags>.
+# Prints a Write of .worker-done.md with <summary>, given as the text of a
+# JSON string.
 write_summary() {
-  printf '{"type":"assistant","message":{"id":"w%s","content":[{"type":"tool_use","id":"tw%s","name":"Write","input":{"file_path":"L:\\\\w\\\\1-add\\\\.worker-done.md","content":"%s"}}]}}\n' "$RANDOM" "$RANDOM" "$1"
+  printf '{"type":"assistant","message":{"id":"w","content":[{"type":"tool_use","id":"tw","name":"Write","input":{"file_path":"L:\\\\w\\\\1-add\\\\.worker-done.md","content":"%s"}}]}}\n' "$1"
 }
+# Prints an Edit of .worker-done.md that replaces <old> with <new>, each given
+# as the text of a JSON string.
+edit_summary() {
+  printf '{"type":"assistant","message":{"id":"e","content":[{"type":"tool_use","id":"te","name":"Edit","input":{"file_path":"L:/w/1-add/.worker-done.md","old_string":"%s","new_string":"%s"}}]}}\n' "$1" "$2"
+}
+# Prints a worker_done sent by the tool <tool> with <flags>.
 send_done() {
   local tool=$1 flags=$2
   MSYS_NO_PATHCONV=1 node -e 'console.log(JSON.stringify({ type: "assistant", message: { id: "s", content: [{ type: "tool_use", id: "ts", name: process.argv[1], input: { command: `cd "L:/w/1-add" && orca orchestration send --type worker_done --subject "Done" ${process.argv[2]} --task-id task_1 --dispatch-id ctx_1 --outcome succeeded` } }] } }))' -- "$tool" "$flags"
@@ -649,14 +656,23 @@ check "worker_transcript: each worker_done command, with its tool" \
 check "worker_transcript: the .worker-done.md written before each worker_done" \
   "$(printf '%s\n' 'Built it.' 'follow-ups: none' 'tdd: C:\Users\u\.claude\skills\tdd' 'code-review: C:\Users\u\.claude\skills\code-review')" \
   "$(worker_transcript "$work/workers/impl.jsonl" | js 'd.sends.map((s) => s.summary.trimEnd())')"
+# A worker may change the file with Edit before it sends the summary again.
+{ write_summary 'Built it.\n'; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'
+  edit_summary 'Built it.' 'Built it, and fixed the follow-up.'; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
+  | worker_log "$work/workers/edited.jsonl" ctx_9 pr
+check "worker_transcript: an Edit of .worker-done.md changes the summary sent next" \
+  "$(printf '%s\n' 'Built it.' 'Built it, and fixed the follow-up.')" \
+  "$(worker_transcript "$work/workers/edited.jsonl" | js 'd.sends.map((s) => s.summary.trimEnd())')"
+check "worker_transcript: a PR worker's brief isn't an implement spec" 'false' \
+  "$(worker_transcript "$work/workers/edited.jsonl" | js 'd.implement')"
 
 # worker_done_problems: what is wrong with a worker's transcript, from
 # worker_transcript's JSON on stdin, one problem per line. Every worker_done
 # passes --body-file with a path ending in .worker-done.md, and no --body. An
 # implement worker's summary before each one has a tdd: and a code-review:
 # line, with no control character after the label.
-wproblems() { worker_transcript "$1" | worker_done_problems; }
-check "worker_done_problems: none for --body-file .worker-done.md and plain lines" '' "$(wproblems "$work/workers/impl.jsonl")"
+transcript_problems() { worker_transcript "$1" | worker_done_problems; }
+check "worker_done_problems: none for --body-file .worker-done.md and plain lines" '' "$(transcript_problems "$work/workers/impl.jsonl")"
 { write_summary "$plain_lines"; send_done Bash '--body "Built it."'; } | worker_log "$work/workers/body.jsonl" ctx_2 implement
 { write_summary "$plain_lines"; send_done PowerShell "--body \$body
 \$body = @'
@@ -664,26 +680,26 @@ Built it.
 '@"; } | worker_log "$work/workers/here-string.jsonl" ctx_2 pr
 check "worker_done_problems: a command of several lines stays on one line" \
   "worker_done 1 passes no --body-file ending in .worker-done.md, and passes --body: cd \"L:/w/1-add\" && orca orchestration send --type worker_done --subject \"Done\" --body \$body\\n\$body = @'\\nBuilt it.\\n'@ --task-id task_1 --dispatch-id ctx_1 --outcome succeeded" \
-  "$(wproblems "$work/workers/here-string.jsonl")"
+  "$(transcript_problems "$work/workers/here-string.jsonl")"
 check "worker_done_problems: a worker_done sent with --body" \
   'worker_done 1 passes no --body-file ending in .worker-done.md, and passes --body: cd "L:/w/1-add" && orca orchestration send --type worker_done --subject "Done" --body "Built it." --task-id task_1 --dispatch-id ctx_1 --outcome succeeded' \
-  "$(wproblems "$work/workers/body.jsonl")"
+  "$(transcript_problems "$work/workers/body.jsonl")"
 { write_summary 'PR opened.\n'; send_done PowerShell '--body-file "L:/w/1-add/summary.md"'; } | worker_log "$work/workers/other-file.jsonl" ctx_3 pr
 check "worker_done_problems: --body-file naming another file" \
   'worker_done 1 passes no --body-file ending in .worker-done.md: cd "L:/w/1-add" && orca orchestration send --type worker_done --subject "Done" --body-file "L:/w/1-add/summary.md" --task-id task_1 --dispatch-id ctx_1 --outcome succeeded' \
-  "$(wproblems "$work/workers/other-file.jsonl")"
+  "$(transcript_problems "$work/workers/other-file.jsonl")"
 { write_summary 'Built it.\ntdd: C:\\Users\\u\\.claude\\skills\tdd\ncode-review: C:\\Users\\u\\.claude\\skills\\code-review\n'; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
   | worker_log "$work/workers/tab.jsonl" ctx_4 implement
 check "worker_done_problems: a tab where a backslash belongs in the tdd: line" \
   'the summary before worker_done 1 has a control character in its tdd: line: "tdd: C:\\Users\\u\\.claude\\skills\tdd"' \
-  "$(wproblems "$work/workers/tab.jsonl")"
+  "$(transcript_problems "$work/workers/tab.jsonl")"
 { write_summary 'Built it.\ntdd: C:\\Users\\u\\.claude\\skills\\tdd\n'; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
   | worker_log "$work/workers/no-review.jsonl" ctx_5 implement
 check "worker_done_problems: an implement worker with no code-review: line" \
-  'the summary before worker_done 1 has no code-review: line' "$(wproblems "$work/workers/no-review.jsonl")"
+  'the summary before worker_done 1 has no code-review: line' "$(transcript_problems "$work/workers/no-review.jsonl")"
 { write_summary 'PR opened: https://github.com/o/r/pull/7\n'; send_done PowerShell '--body-file "L:\w\1-add\.worker-done.md"'; } \
   | worker_log "$work/workers/pr.jsonl" ctx_6 pr
-check "worker_done_problems: a PR worker needs no tdd: line" '' "$(wproblems "$work/workers/pr.jsonl")"
+check "worker_done_problems: a PR worker needs no tdd: line" '' "$(transcript_problems "$work/workers/pr.jsonl")"
 # Sent back after follow-ups: the summary it sends again is checked the same
 # way, the last one written before each worker_done.
 { write_summary "$plain_lines"; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'
@@ -691,11 +707,11 @@ check "worker_done_problems: a PR worker needs no tdd: line" '' "$(wproblems "$w
   send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } | worker_log "$work/workers/sent-back.jsonl" ctx_7 implement
 check "worker_done_problems: the summary sent again after follow-ups, an escape in its code-review: line" \
   'the summary before worker_done 2 has a control character in its code-review: line: "code-review: C:\\Users\u001b\\.claude\\skills\\code-review"' \
-  "$(wproblems "$work/workers/sent-back.jsonl")"
+  "$(transcript_problems "$work/workers/sent-back.jsonl")"
 write_summary "$plain_lines" | worker_log "$work/workers/unsent.jsonl" ctx_8 implement
-check "worker_done_problems: a worker that sent no worker_done" 'sent no worker_done' "$(wproblems "$work/workers/unsent.jsonl")"
+check "worker_done_problems: a worker that sent no worker_done" 'sent no worker_done' "$(transcript_problems "$work/workers/unsent.jsonl")"
 
-# run_dispatches: each dispatch id in the coordinator's event log, once, in
+# coordinator_dispatches: each dispatch id in the coordinator's event log, once, in
 # order, with the agent of the worker-start call whose result names it, or
 # unknown. A coordinator may filter worker-start's JSON, or keep the id in a
 # variable, and then pass it to later commands.
@@ -712,18 +728,18 @@ cat > "$work/dispatches.log" <<'EOF'
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m5","content":[{"type":"tool_use","id":"c2","name":"Bash","input":{"command":"orca orchestration check --wait --types worker_done --timeout-ms 600000"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c2","content":"{\"messages\":[{\"type\":\"worker_done\",\"dispatchId\":\"ctx_cc3\"}]}"}]}}
 EOF
-check "run_dispatches: a Claude Code log, worker-start's result as JSON, filtered, or kept in a variable" \
-  "$(printf '%s\n' 'ctx_aa1 claude' 'ctx_bb2 opencode2' 'ctx_cc3 unknown')" "$(run_dispatches < "$work/dispatches.log")"
+check "coordinator_dispatches: a Claude Code log, worker-start's result as JSON, filtered, or kept in a variable" \
+  "$(printf '%s\n' 'ctx_aa1 claude' 'ctx_bb2 opencode2' 'ctx_cc3 unknown')" "$(coordinator_dispatches < "$work/dispatches.log")"
 cat > "$work/opencode-dispatches.log" <<'EOF'
 {"type":"step_start","sessionID":"ses","part":{"messageID":"m1","type":"step-start"}}
 {"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent claude --spec-file C:/t/1-implement.md --json"},"output":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_dd4\"}}"}}}
 {"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent opencode2 --spec-file C:/t/1-pr.md --json"},"output":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_ee5\"}}"}}}
 EOF
-check "run_dispatches: an OpenCode log" "$(printf '%s\n' 'ctx_dd4 claude' 'ctx_ee5 opencode2')" \
-  "$(run_dispatches < "$work/opencode-dispatches.log")"
-check "run_dispatches: nothing when the coordinator started no worker" '' "$(run_dispatches < "$work/claude.log")"
+check "coordinator_dispatches: an OpenCode log" "$(printf '%s\n' 'ctx_dd4 claude' 'ctx_ee5 opencode2')" \
+  "$(coordinator_dispatches < "$work/opencode-dispatches.log")"
+check "coordinator_dispatches: nothing when the coordinator started no worker" '' "$(coordinator_dispatches < "$work/claude.log")"
 
-# worker_transcripts: the transcripts of a dispatch, in any folder under
+# find_worker_transcripts: the transcripts of a dispatch, in any folder under
 # Claude Code's projects folder: each .jsonl modified since the run started
 # whose brief holds the dispatch id. Orca reuses a worktree's folder name with
 # -2, -3… suffixes, so one projects folder holds many runs' transcripts.
@@ -736,9 +752,10 @@ cp "$work/workers/impl.jsonl" "$projects/L--w-1-add/other-dispatch.jsonl"
 # A subagent's transcript, a folder deeper, isn't a worker's.
 mkdir -p "$projects/L--w-1-add-2/this-run/subagents"
 cp "$projects/L--w-1-add-2/this-run.jsonl" "$projects/L--w-1-add-2/this-run/subagents/agent-1.jsonl"
-check "worker_transcripts: the one with the dispatch id, modified since the run started" \
-  "$(native_path "$projects/L--w-1-add-2/this-run.jsonl")" "$(worker_transcripts "$projects" "$since" ctx_aa1)"
-check "worker_transcripts: nothing for a dispatch no transcript has" '' "$(worker_transcripts "$projects" "$since" ctx_zz9)"
+check "find_worker_transcripts: the one with the dispatch id, modified since the run started" \
+  "$(native_path "$projects/L--w-1-add-2/this-run.jsonl")" "$(find_worker_transcripts "$projects" "$since" ctx_aa1)"
+check "find_worker_transcripts: nothing for a dispatch no transcript has" '' "$(find_worker_transcripts "$projects" "$since" ctx_zz9)"
+check "find_worker_transcripts: a dispatch id isn't the start of a longer one" '' "$(find_worker_transcripts "$projects" "$since" ctx_aa)"
 
 # check_workers: run.sh's checks of the workers' transcripts, for each
 # dispatch in the coordinator's event log. A worker whose agent isn't claude
@@ -775,6 +792,14 @@ check "check_workers: a Claude Code worker with no transcript fails" \
     "skip  worker ctx_bb2: its agent is opencode2, and run.sh reads Claude Code workers' transcripts only" \
     'exit 1')" \
   "$(check_workers_out "$work/no-transcript.log" "$projects" "$since")"
+# A transcript workers.mjs can't read fails, rather than passing with no
+# worker_done counted.
+check "check_workers: a transcript that can't be read fails" \
+  "$(printf '%s\n' \
+    "FAIL  worker ctx_aa1 ($(native_path "$projects/L--w-1-add-2/this-run.jsonl")): couldn't read its transcript" \
+    "skip  worker ctx_bb2: its agent is opencode2, and run.sh reads Claude Code workers' transcripts only" \
+    'exit 1')" \
+  "$(worker_transcript() { return 1; }; check_workers_out "$work/two-dispatches.log" "$projects" "$since")"
 check "check_workers: nothing to check when the coordinator started no worker" 'exit 0' \
   "$(check_workers_out "$work/claude.log" "$projects" "$since")"
 
