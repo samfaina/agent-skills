@@ -3,6 +3,7 @@
 #
 #   verify.sh <owner/repo> [options] [tickets…]
 #   verify.sh <owner/repo> [options] --stopped [--open-pr <n>] [tickets…]
+#   verify.sh <owner/repo> [options] --setup-pr [none] [setup options]
 #
 # Tickets are the issue numbers the run shipped, in the order they must merge
 # (default: 1 3 2 4). --stopped checks a run that stopped: with no tickets,
@@ -75,6 +76,40 @@
 #   --main-only <dir> <name>
 #                       the folder <dir> on main holds only the names given
 #                       for it (repeatable)
+#   --expect-before <regex> <mark>
+#                       some line of the last --log file before the first one
+#                       that matches <mark> matches <regex>; the mark must be
+#                       there (repeatable)
+#
+# --setup-pr checks a setup-ship-tickets run (TESTING.md 1.1 and 1.4) in place
+# of tickets: since --since, the run opened exactly one PR, open, from
+# agents/shipping-config, and no other PR and no issue; with `none`, no PR at
+# all. No git worktree is left in the sandbox's clone either. The setup
+# options check the PR's head, from a clone of its own, and the repo:
+#
+#   --pr-files <path>…  the PR changes exactly these paths
+#   --pr-body <regex>   a line of the PR's body matches it, case ignored
+#                       (repeatable)
+#   --field '<field>=<regex>'
+#                       the field of the PR's docs/agents/shipping.md matches
+#                       the regex, case ignored (repeatable)
+#   --changed-fields <field>…
+#                       the PR's diff of shipping.md touches only those
+#                       fields' lines
+#   --template          shipping.md opens with the template's single "Read
+#                       by" line, has each of its fields, and keeps none of
+#                       its placeholder text
+#   --hook-matches-skill
+#                       .claude/hooks/merge-hook.sh is the skill's copy, line
+#                       endings aside
+#   --settings-hooks-only
+#                       .claude/settings.json holds the merge hook's two
+#                       entries and nothing else
+#   --lf-attribute      git check-attr eol gives lf for the hook script
+#   --delete-branch-on-merge true|false
+#                       the repo's Automatically delete head branches after
+#                       the run (with none too)
+#   --label <name>      the label exists (with none too)
 #
 # Exits non-zero on the first failed check and names it.
 set -eEuo pipefail
@@ -86,6 +121,7 @@ usage() {
   echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
   echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
   exit 1
 }
 
@@ -96,6 +132,15 @@ shift
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
 follow_ups='' opened_regex='' folded='' folded_regex='' linked=''
 log_checks=() tickets=() skipped=() ignored_prs=() main_lacks=() main_only=()
+setup_pr='' pr_files=() pr_bodies=() fields=() changed_fields=() template=false hook_matches_skill=false settings_hooks_only=false
+lf_attribute=false delete_branch_on_merge='' label=''
+# Sets `variadic` to a variadic option's values: its arguments up to the next
+# option.
+variadic=()
+take_values() {
+  variadic=()
+  while [ $# -gt 0 ] && [[ $1 != --* ]]; do variadic+=("$1"); shift; done
+}
 while [ $# -gt 0 ]; do
   case $1 in
     --since) [ $# -ge 2 ] || usage; since=$2; shift 2 ;;
@@ -104,6 +149,22 @@ while [ $# -gt 0 ]; do
     --absent) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(absent "$log" "$2"); shift 2 ;;
     --once) [ $# -ge 2 ] && [ -n "$log" ] || usage; log_checks+=(once "$log" "$2"); shift 2 ;;
     --absent-between) [ $# -ge 4 ] && [ -n "$log" ] || usage; log_checks+=(between "$log" "$2" "$3" "$4"); shift 4 ;;
+    --expect-before) [ $# -ge 3 ] && [ -n "$log" ] || usage; log_checks+=(before "$log" "$2" "$3"); shift 3 ;;
+    --setup-pr)
+      setup_pr=open
+      shift
+      if [ "${1:-}" = none ]; then setup_pr=none; shift; fi
+      ;;
+    --pr-files) shift; take_values "$@"; [ ${#variadic[@]} -gt 0 ] || usage; pr_files+=("${variadic[@]}"); shift ${#variadic[@]} ;;
+    --pr-body) [ $# -ge 2 ] || usage; pr_bodies+=("$2"); shift 2 ;;
+    --field) [ $# -ge 2 ] && [[ $2 == ?*=* ]] || usage; fields+=("$2"); shift 2 ;;
+    --changed-fields) shift; take_values "$@"; [ ${#variadic[@]} -gt 0 ] || usage; changed_fields+=("${variadic[@]}"); shift ${#variadic[@]} ;;
+    --template) template=true; shift ;;
+    --hook-matches-skill) hook_matches_skill=true; shift ;;
+    --settings-hooks-only) settings_hooks_only=true; shift ;;
+    --lf-attribute) lf_attribute=true; shift ;;
+    --delete-branch-on-merge) [ $# -ge 2 ] && [[ $2 =~ ^(true|false)$ ]] || usage; delete_branch_on_merge=$2; shift 2 ;;
+    --label) [ $# -ge 2 ] || usage; label=$2; shift 2 ;;
     --report) [ $# -ge 2 ] || usage; report=$2; shift 2 ;;
     --stopped) stopped=true; shift ;;
     --open-pr) [ $# -ge 2 ] || usage; open_pr=$2; shift 2 ;;
@@ -123,6 +184,21 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+# A setup run checks its PR's content only when it opened one, and its repo
+# options only in a setup run.
+# needs_clone: an option reads the PR's files, from a clone of its own.
+needs_clone=false
+if [ $((${#fields[@]} + ${#changed_fields[@]})) -gt 0 ] || $template || $hook_matches_skill || $settings_hooks_only || $lf_attribute; then
+  needs_clone=true
+fi
+pr_checks=$((${#pr_files[@]} + ${#pr_bodies[@]}))
+! $needs_clone || pr_checks=$((pr_checks + 1))
+if [ -n "$setup_pr" ]; then
+  { ! $stopped && [ ${#tickets[@]} -eq 0 ] && [ -z "$report" ] && [ -z "$follow_ups" ]; } || usage
+  [ "$setup_pr" = open ] || [ "$pr_checks" = 0 ] || usage
+else
+  { [ "$pr_checks" = 0 ] && [ -z "$delete_branch_on_merge" ] && [ -z "$label" ]; } || usage
+fi
 # A run stopped before its first ticket ships none.
 before_first=false
 if $stopped && [ ${#tickets[@]} -eq 0 ]; then before_first=true; fi
@@ -207,6 +283,9 @@ check_orca() {
   [ -z "$workers" ] || fail "Orca: reclaimable workers left in the sandbox: $(echo "$workers" | tr '\n' ' ')"
   ok "Orca: no reclaimable worker in the sandbox"
 }
+
+# The sandbox's tickets: issues a run opens besides them are its own.
+sandbox_tickets=$(ls "$here"/tickets/*.md | xargs -n 1 basename | sed 's/\.md$//')
 
 # The run's PRs, filtered here: the index behind --search lags new PRs.
 prs_json=$(gh pr list --repo "$repo" --state all --limit 100 \
@@ -303,6 +382,137 @@ check_main() {
     ok "main: $dir holds only $want"
   done
 }
+
+# Fails with <what> and <problems>, one per line, joined, unless there are none.
+# Give it the problems through a variable assigned first, `problems=$(…)`: an
+# assignment whose command fails ends the run, as the ERR trap says, where a
+# command substitution given as an argument would pass.
+fail_on() {
+  [ -z "$2" ] || fail "$1: $(echo "$2" | joined)"
+}
+
+# The setup PR's files: its head, checked out in a clone of its own in
+# <dir>, and its shipping.md, as --field, --changed-fields and --template
+# check it.
+check_setup_pr_files() {
+  local pr=$1 dir=$2 file field base problems
+  git clone --quiet "https://github.com/$repo.git" "$dir"
+  git -C "$dir" fetch --quiet origin "refs/pull/$pr/head"
+  git -C "$dir" checkout --quiet --detach FETCH_HEAD
+  file=$dir/docs/agents/shipping.md
+  if [ ${#fields[@]} -gt 0 ] || [ ${#changed_fields[@]} -gt 0 ] || $template; then
+    [ -e "$file" ] || fail "setup PR: #$pr has no docs/agents/shipping.md"
+  fi
+  if [ ${#fields[@]} -gt 0 ]; then
+    problems=$(shipping_field_problems "$file" "${fields[@]}")
+    fail_on "shipping.md" "$problems"
+    for field in "${fields[@]}"; do ok "shipping.md: ${field%%=*} matches /${field#*=}/"; done
+  fi
+  if [ ${#changed_fields[@]} -gt 0 ]; then
+    # Assigned first, so that a failed merge-base fails the check, rather
+    # than read the index's copy, the PR's own.
+    base=$(git -C "$dir" merge-base origin/main HEAD)
+    git -C "$dir" show "$base:docs/agents/shipping.md" > "$dir.base.md"
+    problems=$(changed_fields_problems "$dir.base.md" "$file" "${changed_fields[@]}")
+    fail_on "shipping.md" "$problems"
+    ok "shipping.md: the PR changes only the lines of ${changed_fields[*]}"
+  fi
+  if $template; then
+    problems=$(template_problems "$file" "$here/../skills/setup-ship-tickets/shipping-template.md")
+    fail_on "shipping.md" "$problems"
+    ok "shipping.md: opens with the single Read by line, has every field, and keeps no placeholder"
+  fi
+  if $hook_matches_skill; then
+    file=$dir/.claude/hooks/merge-hook.sh
+    [ -e "$file" ] || fail "setup PR: #$pr has no .claude/hooks/merge-hook.sh"
+    problems=$(hook_script_problems "$file" "$here/../skills/setup-ship-tickets/merge-hook.sh")
+    fail_on ".claude/hooks/merge-hook.sh" "$problems"
+    ok ".claude/hooks/merge-hook.sh: the skill's copy"
+  fi
+  if $settings_hooks_only; then
+    file=$dir/.claude/settings.json
+    [ -e "$file" ] || fail "setup PR: #$pr has no .claude/settings.json"
+    problems=$(settings_hooks_only_problems "$file" "$here/sandbox/.claude/settings.json")
+    fail_on ".claude/settings.json" "$problems"
+    ok ".claude/settings.json: the merge hook's two entries and nothing else"
+  fi
+  if $lf_attribute; then
+    problems=$(lf_attribute_problems "$dir" .claude/hooks/merge-hook.sh)
+    fail_on ".gitattributes" "$problems"
+    ok ".gitattributes: git check-attr eol gives lf for the hook script"
+  fi
+}
+
+# A setup run: the PR it opened, if any, kept in `pr`, and no other PR, issue
+# or worktree, then the PR's content and the repo's settings the options name.
+pr=''
+check_setup() {
+  local regex opened clone got problems
+  problems=$(echo "$prs_json" | setup_prs_problems "$setup_pr")
+  fail_on "setup PR" "$problems"
+  if [ "$setup_pr" = none ]; then
+    ok "no PR opened"
+  else
+    pr=$(echo "$prs_json" | js 'd.find((p) => p.headRefName === a[1]).number' "$setup_branch")
+    ok "setup PR: #$pr, open, from $setup_branch, and no other PR"
+  fi
+
+  opened=$(gh issue list --repo "$repo" --state all --limit 100 --json number,createdAt \
+    | issues_opened "$since" $sandbox_tickets)
+  [ -z "$opened" ] || fail "the run opened issue(s) $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')"
+  ok "no issue opened"
+
+  repo_json=$(orca_repo "$repo")
+  [ "$repo_json" != null ] || fail "Orca: $repo isn't added to Orca as a repo, so its clone can't be checked"
+  clone=$(echo "$repo_json" | js 'd.path.replace(/\\/g, "/")')
+  problems=$(worktrees_left "$clone")
+  fail_on "clone: git worktree(s) left in $clone" "$problems"
+  ok "clone: no git worktree left"
+
+  if [ -n "$pr" ]; then
+    for regex in ${pr_bodies[@]+"${pr_bodies[@]}"}; do
+      problems=$(echo "$prs_json" | js 'JSON.stringify(d.find((p) => p.number === +a[1]))' "$pr" | pr_body_problems "$regex")
+      fail_on "setup PR #$pr" "$problems"
+      ok "setup PR: its body matches /$regex/"
+    done
+    if [ ${#pr_files[@]} -gt 0 ]; then
+      # Fetched first, so that a failed fetch fails the check, not passes it.
+      got=$(gh pr view "$pr" --repo "$repo" --json files --jq '.files[].path')
+      problems=$(echo "$got" | path_set_problems "${pr_files[@]}")
+      fail_on "setup PR #$pr" "$problems"
+      ok "setup PR: changes exactly ${pr_files[*]}"
+    fi
+    if $needs_clone; then
+      pr_dir=$(mktemp -d)
+      trap 'rm -rf "$pr_dir" "$pr_dir.base.md"' EXIT
+      check_setup_pr_files "$pr" "$pr_dir"
+    fi
+  fi
+
+  if [ -n "$delete_branch_on_merge" ]; then
+    got=$(gh repo view "$repo" --json deleteBranchOnMerge)
+    problems=$(echo "$got" | delete_branch_problems "$delete_branch_on_merge")
+    fail_on "repo" "$problems"
+    ok "repo: Automatically delete head branches is $delete_branch_on_merge"
+  fi
+  if [ -n "$label" ]; then
+    got=$(gh label list --repo "$repo" --limit 1000 --json name)
+    problems=$(echo "$got" | label_problems "$label")
+    fail_on "repo" "$problems"
+    ok "repo: the label $label exists"
+  fi
+}
+
+if [ -n "$setup_pr" ]; then
+  check_log
+  check_setup
+  if [ "$setup_pr" = none ]; then
+    echo "PASS  setup opened no PR"
+  else
+    echo "PASS  setup opened PR #$pr"
+  fi
+  exit 0
+fi
 
 if $before_first; then
   check_log
@@ -439,7 +649,6 @@ ok "PR #$red_then_green: changelog check failed, then passed"
 
 # The coordinator opens a follow-up only on the user's answer, and an unattended
 # run has no one to give it, unless the run answers it (--follow-ups).
-sandbox_tickets=$(ls "$here"/tickets/*.md | xargs -n 1 basename | sed 's/\.md$//')
 if [ -n "$follow_ups" ]; then
   check_follow_ups
 else

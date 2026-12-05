@@ -12,6 +12,11 @@
 // - a name in INTENTS: the option of this run whose label is one of that
 //   intent's labels, in English or Spanish, since the coordinator writes in the
 //   user's language. Exactly one option must fulfil it.
+// - `option:<regex>`: the one option whose normalized label (below) matches
+//   the regex, case ignored, for a field value that is an identifier rather
+//   than a word, such as `option:^auto$`. Exactly one option must match.
+// - `first`: the question's first option, whatever its label, such as the
+//   value setup infers for a field.
 // - `text:<words>`: those words, as the question's free-text "Other".
 // - `end`: no answer. The hook ends the session at this question.
 
@@ -33,6 +38,19 @@ export const INTENTS = {
   // with one of these, followed by the issue, such as "Fold into #4" or
   // "Comentario en #4", as a fold is a comment on the issue.
   fold: ['fold into', 'comment on', 'fusionar en', 'incorporar a', 'integrar en', 'comentario en', 'comentar en'],
+  // setup-ship-tickets' questions (TESTING.md 1.1 and 1.4): the label offer,
+  // the merge hook's offer and its decline, the branch-deletion question, the
+  // go-ahead before committing, and Workers' first round.
+  create: ['create', 'create it', 'yes, create it', 'yes, create', 'crear', 'crearla', 'crearlo', 'si, crearla', 'si, crearlo', 'si, crear'],
+  add: ['add', 'add it', 'anadir', 'anadirlo', 'agregar', 'agregarlo'],
+  replace: ['replace', 'replace it', 'reemplazar', 'reemplazarla', 'reemplazarlas', 'sustituir'],
+  update: ['update', 'update it', 'actualizar', 'actualizarlo'],
+  remove: ['remove', 'remove them', 'quitar', 'quitarlas', 'eliminar', 'eliminarlas', 'borrar', 'borrarlas'],
+  decline: ['decline', 'rechazar', 'declinar', 'no anadir', 'no agregar', 'no reemplazar', 'no sustituir', 'no actualizar', 'no quitar', 'no eliminar', 'dejar como esta', 'dejarlo como esta'],
+  yes: ['yes', 'yes, turn it on', 'turn it on', 'si', 'activar', 'activarla', 'activarlo'],
+  no: ['no', 'leave it off', 'keep it off', 'dejarla desactivada', 'dejarlo desactivado', 'no activar'],
+  'go-ahead': ['go ahead', 'proceed', 'commit', 'adelante', 'confirmar', 'proceder', 'hacer commit', 'commitear'],
+  'same-agent': ['same agent', 'the same agent', 'one agent for every role', 'one agent for all roles', 'all roles', 'mismo agente', 'el mismo agente', 'un solo agente', 'un agente para todos', 'todos los roles', 'the same for every role', 'the same for all', 'same for every role', 'same for all', 'el mismo para todos', 'mismo para todos', 'el mismo para todos los roles', 'el mismo en todos'],
 };
 
 export const END = 'end';
@@ -40,6 +58,19 @@ export const END = 'end';
 // that a check tells it from a question the hook couldn't answer.
 export const END_MARK = '[release-test:end]';
 export const TEXT = 'text:';
+export const OPTION = 'option:';
+export const FIRST = 'first';
+
+// The regex of an `option:<regex>` intent, or null when it isn't one, or its
+// regex doesn't compile.
+function optionRegex(intent) {
+  if (typeof intent !== 'string' || !intent.startsWith(OPTION) || intent.length === OPTION.length) return null;
+  try {
+    return new RegExp(intent.slice(OPTION.length), 'i');
+  } catch {
+    return null;
+  }
+}
 
 // What a person reads of a question: its header, its text, and each option's
 // label and description, one per line.
@@ -80,12 +111,15 @@ const longestMatch = (own, labels) =>
 // en #4" folds, though it starts with "fusionar", a label of merge.
 export function fulfils(intent, label) {
   const own = normalized(label);
+  const regex = optionRegex(intent);
+  if (regex) return regex.test(own);
   const matched = longestMatch(own, INTENTS[intent] ?? []);
   return matched > 0 && Object.entries(INTENTS).every(([other, labels]) => other === intent || longestMatch(own, labels) <= matched);
 }
 
 // Whether `intent` is one an entry can give.
-export const isIntent = (intent) => typeof intent === 'string' && (intent === END || Object.hasOwn(INTENTS, intent) || (intent.startsWith(TEXT) && intent.length > TEXT.length));
+export const isIntent = (intent) =>
+  typeof intent === 'string' && (intent === END || intent === FIRST || Object.hasOwn(INTENTS, intent) || optionRegex(intent) !== null || (intent.startsWith(TEXT) && intent.length > TEXT.length));
 
 // The answers entries' problems, one per line, or '' when there is none: a
 // `when` that isn't a regex, or an intent that isn't one.
@@ -101,10 +135,46 @@ export function entryProblems(entries) {
       }
       if (typeof entry?.when !== 'string') problems.push(`entry ${index}: when must be a string`);
       if (!Array.isArray(entry?.intents) || entry.intents.length === 0) problems.push(`entry ${index}: intents must list at least one intent`);
-      else for (const intent of entry.intents) if (!isIntent(intent)) problems.push(`entry ${index}: ${JSON.stringify(intent)} is not an intent: ${Object.keys(INTENTS).join(', ')}, ${END} or ${TEXT}<words>`);
+      else for (const intent of entry.intents) if (!isIntent(intent)) problems.push(`entry ${index}: ${JSON.stringify(intent)} is not an intent: ${Object.keys(INTENTS).join(', ')}, ${FIRST}, ${END}, ${OPTION}<regex> or ${TEXT}<words>`);
       return problems;
     })
     .join('\n');
+}
+
+// What may come around a label on its line: emphasis before and after it, and
+// after it a note in parentheses and closing punctuation.
+const EMPHASIS = '[*_`]*';
+const CLOSING = `${EMPHASIS}(?:[ \\t]*\\([^)\\n]*\\))?[ \\t.!:;,]*`;
+// The letters a known label, which normalized strips of accents, stands for.
+const ACCENTED = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]', n: '[nñ]', c: '[cç]' };
+
+// A regex of a line of a question's text that starts with one of `intent`'s
+// labels: alone, or followed by more words, as fulfils takes them.
+function labelLine(intent) {
+  const regex = optionRegex(intent);
+  if (regex) {
+    // option:<regex>: its ^ and $ stand for the label's start and end.
+    const source = regex.source;
+    const start = source.startsWith('^');
+    const end = source.endsWith('$') && !source.endsWith('\\$');
+    const inner = source.slice(start ? 1 : 0, end ? -1 : undefined);
+    return `^${start ? EMPHASIS : '[^\\n]*?'}(?:${inner})${end ? CLOSING : '[^\\n]*'}$`;
+  }
+  if (!Object.hasOwn(INTENTS, intent)) throw new Error(`offersWhen can't look for ${JSON.stringify(intent)}: only for a name in INTENTS or ${OPTION}<regex>`);
+  const labels = INTENTS[intent].map((label) =>
+    [...label].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))).join(''),
+  );
+  return `^${EMPHASIS}(?:${labels.join('|')})(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)$`;
+}
+
+// A `when` that fits a question offering, for each of `intents`, an option
+// that fulfils it, for questions that name no identifier, such as setup's.
+// It looks at each line of the question's text, so a description or the
+// question itself that starts with a label counts too: tell a question by two
+// of its options, or by an identifier besides, which a lookahead such as
+// `(?=[\s\S]*ready-for-agent)` appended to it adds.
+export function offersWhen(...intents) {
+  return `(?<![\\s\\S])${intents.map((intent) => `(?=[\\s\\S]*${labelLine(intent)})`).join('')}`;
 }
 
 // The index of the first entry whose `when` matches the question, or -1.
@@ -112,6 +182,7 @@ export const entryFor = (entries, q) => entries.findIndex((entry) => whenRegex(e
 
 // The one option of `q` that fulfils `intent`, or why there is none.
 export function optionFor(intent, q) {
+  if (intent === FIRST) return labelsOf(q).length > 0 ? { label: labelsOf(q)[0] } : { why: 'it offers no option' };
   const found = labelsOf(q).filter((label) => fulfils(intent, label));
   if (found.length === 1) return { label: found[0] };
   return { why: found.length === 0 ? `no option fulfils ${intent}` : `several options fulfil ${intent}: ${found.map((label) => `"${label}"`).join(', ')}` };

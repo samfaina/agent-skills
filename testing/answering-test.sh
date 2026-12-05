@@ -102,6 +102,91 @@ for label in 'Fusionar en #4' 'Incorporar a #4 (Add wordCount())' 'Integrar en #
   check "fold picks $label" "$label" \
     "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"Issue nuevo\"},{\"label\":\"$label\"}]}]")"
 done
+# Setup's intents (TESTING.md 1.1 and 1.4), in English and Spanish, each
+# picked from a question that offers it beside its usual alternative.
+setup_q() { printf '[{"question":"¿Qué hago?","options":[{"label":"%s"},{"label":"%s"}]}]' "$1" "$2"; }
+for case in 'create|Create (Recommended)|Skip' 'create|Crear|Saltar' 'create|Crear la etiqueta|Omitir' 'create|Sí, crearla|No' 'create|Yes, create it|No' \
+  'add|Add|Decline' 'add|Añadir (Recomendado)|Rechazar' 'add|Agregar el hook|No añadir' \
+  'replace|Replace|Decline' 'replace|Reemplazar|Rechazar' 'replace|Sustituir|No sustituir' \
+  'update|Update|Decline' 'update|Actualizar|Rechazar' \
+  'remove|Remove|Decline' 'remove|Quitar|Rechazar' 'remove|Eliminar las reglas|Mantener' \
+  'decline|Decline|Add' 'decline|Rechazar|Añadir' 'decline|No añadir|Añadir' 'decline|Declinar|Reemplazar' \
+  'yes|Yes (Recommended)|No' 'yes|Sí|No' 'yes|Sí, activarla|No, dejarla desactivada' \
+  'no|No|Yes' 'no|No|Sí' 'no|No, dejarla desactivada|Sí, activarla' \
+  'go-ahead|Go ahead (Recommended)|Stop' 'go-ahead|Adelante|Parar' 'go-ahead|Confirmar|Detener' \
+  'same-agent|Same agent for every role|One agent per role' 'same-agent|Mismo agente para todos los roles|Un agente por rol' \
+  'same-agent|El mismo agente|Uno por rol' 'same-agent|El mismo para todos (Recommended)|Uno por rol' 'same-agent|The same for every role|One per role'; do
+  IFS='|' read -r intent label other <<<"$case"
+  answers "[{\"when\":\".\",\"intents\":[\"$intent\"]}]"
+  check "$intent picks $label" "$label" "$(pick "$(setup_q "$other" "$label")")"
+done
+
+# option:<regex> picks the one option whose normalized label matches, for a
+# field value that is an identifier: Merge approval's auto, Workers' claude.
+approval_q='[{"question":"Merge approval?","header":"Merge approval","options":[{"label":"`ask` (Recommended)","description":"Wait for Merge."},{"label":"**auto**","description":"Merge when green."}]}]'
+agents_q='[{"question":"¿Qué agente?","options":[{"label":"claude (Recomendado)"},{"label":"codex"},{"label":"opencode2"}]}]'
+answers '[{"when":".","intents":["option:^auto$"]}]'
+check "option: picks the one label that matches, without its emphasis" '**auto**' "$(pick "$approval_q")"
+answers '[{"when":".","intents":["option:^ask$"]}]'
+check "option: matches the label without its note in parentheses" '`ask` (Recommended)' "$(pick "$approval_q")"
+answers '[{"when":".","intents":["option:^CLAUDE$"]}]'
+check "option: ignores case" 'claude (Recomendado)' "$(pick "$agents_q")"
+answers '[{"when":".","intents":["option:^opencode$"]}]'
+check "option: no option matches: the reason says so" true \
+  "$(hook "$agents_q" 'o.continue === false && /no option fulfils option:\^opencode\$/.test(o.hookSpecificOutput.permissionDecisionReason)')"
+answers '[{"when":".","intents":["option:^c"]}]'
+check "option: two options match: the reason names both" true \
+  "$(hook "$agents_q" 'o.continue === false && /several options fulfil option:\^c: "claude \(Recomendado\)", "codex"/.test(o.hookSpecificOutput.permissionDecisionReason)')"
+answers '[{"when":".","intents":["option:("]}]'
+check "option: a regex that isn't one makes the answers unreadable" true \
+  "$(hook "$agents_q" 'o.continue === false && /"option:\(" is not an intent/.test(o.stopReason)')"
+
+# first picks the question's first option, whatever its label: Branch
+# naming's inferred pattern.
+answers '[{"when":".","intents":["first"]}]'
+check "first picks the first option" 'claude (Recomendado)' "$(pick "$agents_q")"
+
+# offersWhen: a `when` that fits a question offering an option for each
+# intent given, as setup's questions name no identifier (run.sh's
+# offers_when): a line of its text starts with one of the intent's labels,
+# with emphasis, accents, a note in parentheses or more words after it. A
+# description that starts so counts too, so each setup question is told by
+# two of its options, or by an identifier besides.
+offers_when() {
+  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); console.log(JSON.stringify(offersWhen(...process.argv.slice(2))))' \
+    "$t/answers.mjs" "$@"
+}
+# Whether the when built from the intents after <questions> fits each
+# question of <questions>, as 1 or 0.
+fits() {
+  local questions=$1
+  shift
+  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { entryFor } = await import(pathToFileURL(process.argv[1]).href); console.log(JSON.parse(process.argv[3]).map((q) => entryFor([{ when: JSON.parse(process.argv[2]) }], q) + 1).join(""))' \
+    "$t/answers.mjs" "$(offers_when "$@")" "$questions"
+}
+label_q='{"question":"The ready-for-agent label is missing. Create it with gh label create?","header":"Label","options":[{"label":"**Crear** (Recomendado)","description":"Create runs gh label create."},{"label":"Saltar"}]}'
+hook_q='{"question":"Add the merge hook?","options":[{"label":"Añadir el hook"},{"label":"No añadir"}]}'
+deletion_q='{"question":"Turn on Automatically delete head branches?","options":[{"label":"Sí"},{"label":"No"}]}'
+go_ahead_q='{"question":"Commit and open the PR?","options":[{"label":"Go ahead","description":"Add, commit and push."},{"label":"Stop."}]}'
+setup_qs="[$label_q,$hook_q,$deletion_q,$go_ahead_q]"
+check "offersWhen: create fits the label question only" 1000 "$(fits "$setup_qs" create)"
+check "offersWhen: add and decline fit the merge hook's offer only" 0100 "$(fits "$setup_qs" add decline)"
+check "offersWhen: yes and no fit the branch-deletion question only" 0010 "$(fits "$setup_qs" yes no)"
+check "offersWhen: go-ahead and stop fit the go-ahead only" 0001 "$(fits "$setup_qs" go-ahead stop)"
+
+approval_es='{"question":"¿Merge approval?","options":[{"label":"ask"},{"label":"auto (Recomendado)","description":"auto merges."}]}'
+workers_q='{"question":"Which agent?","options":[{"label":"`claude` (Recommended)"},{"label":"codex"}]}'
+branch_q='{"question":"Branch naming?","options":[{"label":"`<n>-<kebab-title>` (Recommended)"},{"label":"Something else"}]}'
+field_qs="[${approval_q:1:${#approval_q}-2},$approval_es,$workers_q,$branch_q]"
+check "offersWhen: option:^auto\$ and option:^ask\$ fit Merge approval, in English and Spanish" 1100 \
+  "$(fits "$field_qs" 'option:^auto$' 'option:^ask$')"
+check "offersWhen: option:^claude\$ fits Workers' second round only" 0010 \
+  "$(fits "$field_qs" 'option:^claude$')"
+check "offersWhen: an unanchored option: regex fits a label that holds it" 0001 \
+  "$(fits "$field_qs" 'option:<[a-z-]+>')"
+check "offersWhen: an intent it can't look for fails" true \
+  "$(node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); try { offersWhen("text:hi"); console.log(false); } catch { console.log(true); }' "$t/answers.mjs")"
+
 # A label is the intent of its longest known label: Fusionar en #4 folds, so
 # it doesn't also merge.
 answers '[{"when":".","intents":["merge"]}]'
@@ -238,6 +323,15 @@ check "check: --offers an intent no option fulfils fails" fail "$(checked --ques
 # --asked: how many questions match, counting every one, not the first only.
 check "check: --asked the number of matching questions" pass "$(checked --question '0\.0\.1' --asked 1)"
 check "check: --asked another number fails" fail "$(checked --question '0\.0\.1' --asked 2)"
+# --asked <min>-<max>: a question setup asks only sometimes, such as Branch
+# naming. Asked 0 times, nothing else of it is checked.
+check "check: --asked 0-1 on a question asked once" pass "$(checked --question '0\.0\.1' --asked 0-1)"
+check "check: --asked 0-1 on a question never asked" pass "$(checked --question 'push-only' --asked 0-1 --answer go-on)"
+check "check: --asked 1-2 on a question never asked fails" fail "$(checked --question 'push-only' --asked 1-2)"
+check "check: --asked with a range upside down is refused" fail "$(checked --question '0\.0\.1' --asked 2-1)"
+# --first and --offers take option:<regex> intents too.
+check "check: --first and --offers with option: intents" pass "$(checked --question '0\.0\.1' --first 'option:^stop$' --offers 'option:^go')"
+check "check: --first with an option: intent the first option doesn't match fails" fail "$(checked --question '0\.0\.1' --first 'option:^go')"
 
 # A later question that matches, such as the follow-ups question after the
 # final report, doesn't count: the first one is checked. And an answer that
@@ -250,6 +344,8 @@ check "check: only the first matching question is checked" pass "$(checked --que
 check "check: an answer read from the tool_result's text" pass "$(checked --question 'follow-ups' --answer none)"
 check "check: an answer from the text that isn't the intent fails" fail "$(checked --question 'follow-ups' --answer go-on)"
 check "check: --asked counts the later questions that match too" pass "$(checked --question '0\.0\.1' --asked 2)"
+check "check: --asked 0-1 on a question asked twice fails" fail "$(checked --question '0\.0\.1' --asked 0-1)"
+check "check: the failure says how many matched and the range" 1 "$(grep -cF 'FAIL  2 question(s) match /0\.0\.1/, not 0-1' "$work/check.out")"
 
 # A question an `end` intent left unanswered doesn't fail the check.
 cat >> "$work/answered.log" <<'EOF'

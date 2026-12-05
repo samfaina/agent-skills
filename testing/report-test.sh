@@ -258,6 +258,25 @@ check "check_logs: between, then the next entry" \
   "$(printf '%s\n' 'ok    coordinator output has nothing that matches /w2/ between /#3 fix/ and /merge/ (ran.txt)' \
     'ok    coordinator output matches /merge 13/ (ran.txt)' 'exit 0')" \
   "$(check_logs_out between "$logs/ran.txt" '#3 fix' 'w2' 'merge' expect "$logs/ran.txt" 'merge 13')"
+# verify.sh's --expect-before: some line before the first line that matches
+# the mark matches the regex. 1.1 checks that setup printed its worktree's
+# branch before its first commit.
+printf '%s\n' 'Bash: git worktree add C:/t/x -b agents/shipping-config origin/main' \
+  'Bash: cd C:/t/x && git rev-parse --abbrev-ref HEAD' 'Bash: cd C:/t/x && git add -A && git commit -m x' \
+  'Bash: git commit --amend' > "$logs/setup.txt"
+check "check_logs: before passes when a line before the mark matches" \
+  "$(printf '%s\n' 'ok    coordinator output matches /--abbrev-ref HEAD/ before /git .*commit/ (setup.txt)' 'exit 0')" \
+  "$(check_logs_out before "$logs/setup.txt" '--abbrev-ref HEAD' 'git .*commit')"
+check "check_logs: before fails when the only match comes after the mark" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /--amend/ before /git .*commit/ in $logs/setup.txt" 'exit 1')" \
+  "$(check_logs_out before "$logs/setup.txt" '--amend' 'git .*commit')"
+check "check_logs: before fails when nothing matches the mark" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /gh pr create/ in $logs/setup.txt" 'exit 1')" \
+  "$(check_logs_out before "$logs/setup.txt" 'worktree add' 'gh pr create')"
+check "check_logs: before, then the next entry" \
+  "$(printf '%s\n' 'ok    coordinator output matches /worktree add/ before /--abbrev-ref/ (setup.txt)' \
+    'ok    coordinator output matches /amend/ (setup.txt)' 'exit 0')" \
+  "$(check_logs_out before "$logs/setup.txt" 'worktree add' '--abbrev-ref' expect "$logs/setup.txt" 'amend')"
 check "check_logs: an unknown kind fails" \
   "$(printf '%s\n' 'FAIL  coordinator output: unknown check twice' 'exit 1')" \
   "$(check_logs_out twice "$logs/said.txt" 'merged')"
@@ -467,6 +486,127 @@ cat > "$work/red-kinds.json" <<'EOF'
 EOF
 check "failed_runs: a run that timed out or couldn't start failed too" "$(printf '21\n22')" \
   "$(failed_runs < "$work/red-kinds.json")"
+
+# verify.sh's --setup-pr (TESTING.md 1.1): the PRs the run opened, from `gh
+# pr list --json number,state,headRefName`, filtered by the run's start.
+# --setup-pr wants one open PR from agents/shipping-config and no other,
+# --setup-pr none no PR at all.
+setup_pr='{"number": 21, "state": "OPEN", "headRefName": "agents/shipping-config", "body": "Adds `.claude/hooks/merge-hook.sh`, which approves a plain merge."}'
+other_pr='{"number": 22, "state": "OPEN", "headRefName": "1-add-slugify", "body": ""}'
+check "setup_prs_problems: one open PR from agents/shipping-config" '' \
+  "$(echo "[$setup_pr]" | setup_prs_problems open)"
+check "setup_prs_problems: none opened" 'the run opened no PR, not one from agents/shipping-config' \
+  "$(echo '[]' | setup_prs_problems open)"
+check "setup_prs_problems: another PR besides it" 'the run opened #22 from 1-add-slugify besides the setup PR' \
+  "$(echo "[$setup_pr,$other_pr]" | setup_prs_problems open)"
+check "setup_prs_problems: the setup PR closed" 'the PR from agents/shipping-config, #21, is CLOSED, not open' \
+  "$(echo "[${setup_pr/OPEN/CLOSED}]" | setup_prs_problems open)"
+check "setup_prs_problems: none wanted, none opened" '' "$(echo '[]' | setup_prs_problems none)"
+check "setup_prs_problems: none wanted, one opened" 'the run opened #21 from agents/shipping-config, and should open no PR' \
+  "$(echo "[$setup_pr]" | setup_prs_problems none)"
+
+# --pr-body: the setup PR's body names the merge hook's script.
+check "pr_body_problems: the body matches" '' "$(echo "$setup_pr" | pr_body_problems 'merge-hook\.sh')"
+check "pr_body_problems: the body doesn't match" 'its body has nothing that matches /settings\.json/' \
+  "$(echo "$setup_pr" | pr_body_problems 'settings\.json')"
+
+# --pr-files: the exact set of paths the PR changes, from `gh pr view --json
+# files --jq '.files[].path'`, in any order.
+pr_files=$(printf '%s\n' .claude/settings.json docs/agents/shipping.md .claude/hooks/merge-hook.sh)
+check "path_set_problems: the same paths in another order" '' \
+  "$(echo "$pr_files" | path_set_problems docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh)"
+check "path_set_problems: a path missing and one more" "$(printf '%s\n' 'changes .gitattributes, which it should leave' "doesn't change docs/agents/shipping.md")" \
+  "$(printf '%s\n' .claude/settings.json .gitattributes .claude/hooks/merge-hook.sh | path_set_problems docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh)"
+
+# --label and --delete-branch-on-merge: the repo after the run, from `gh
+# label list --json name` and `gh repo view --json deleteBranchOnMerge`.
+check "label_problems: the label exists" '' "$(echo '[{"name":"needs-triage"},{"name":"ready-for-agent"}]' | label_problems ready-for-agent)"
+check "label_problems: the label is missing" 'the label ready-for-agent is missing' \
+  "$(echo '[{"name":"ready-for-agent-2"}]' | label_problems ready-for-agent)"
+check "delete_branch_problems: the setting as wanted" '' "$(echo '{"deleteBranchOnMerge":true}' | delete_branch_problems true)"
+check "delete_branch_problems: the setting otherwise" 'Automatically delete head branches is false, not true' \
+  "$(echo '{"deleteBranchOnMerge":false}' | delete_branch_problems true)"
+
+# The setup PR's shipping.md: a fresh setup's, as 1.1 answers it, made from
+# the sandbox's.
+sandbox_md=$here/sandbox/docs/agents/shipping.md
+template=$here/../skills/setup-ship-tickets/shipping-template.md
+sed -e 's/^- \*\*Merge approval:\*\* .*/- **Merge approval:** `auto`/' \
+  -e 's/^- \*\*After merge:\*\* .*/- **After merge:** nothing/' "$sandbox_md" > "$work/shipping.md"
+check "shipping_field_problems: each field's value matches" '' \
+  "$(shipping_field_problems "$work/shipping.md" 'Merge approval=^`auto`$' 'Workers=`claude` \(all roles\)' 'After merge=^nothing$')"
+check "shipping_field_problems: a value that doesn't match, and a field missing" \
+  "$(printf '%s\n' 'Merge approval is "`auto`", which doesn'"'"'t match /^`ask`$/' 'has no Reviewers field')" \
+  "$(shipping_field_problems "$work/shipping.md" 'Merge approval=^`ask`$' 'Reviewers=x')"
+
+# --changed-fields: the diff from main's shipping.md touches only those
+# fields' lines (TESTING.md 1.4).
+check "changed_fields_problems: only the fields given changed" '' \
+  "$(changed_fields_problems "$sandbox_md" "$work/shipping.md" 'Merge approval' 'After merge')"
+check "changed_fields_problems: a line of another field changed" \
+  "$(printf '%s\n' 'changes a line of no field given: "- **Merge approval:** `ask`"' 'changes a line of no field given: "- **Merge approval:** `auto`"')" \
+  "$(changed_fields_problems "$sandbox_md" "$work/shipping.md" 'After merge')"
+{ cat "$sandbox_md"; echo 'A line added.'; } > "$work/added.md"
+check "changed_fields_problems: a line added outside any field" 'changes a line of no field given: "A line added."' \
+  "$(changed_fields_problems "$sandbox_md" "$work/added.md" 'After merge')"
+
+# --template: shipping.md opens with the template's one "Read by" line and
+# keeps no placeholder text of the template's.
+check "template_problems: none for a filled file" '' "$(template_problems "$work/shipping.md" "$template")"
+check "template_problems: the template itself keeps its paragraph and its placeholders" \
+  "$(printf '%s\n' 'keeps the placeholder "fill this in"' 'keeps the placeholder "e.g."' 'keeps the placeholder "` | `"' \
+    'keeps the placeholder "how to derive the worktree"' 'keeps the placeholder "one id for every role"' \
+    'keeps the placeholder "the sections, in order, and what each holds"')" \
+  "$(template_problems "$template" "$template")"
+{ sed -n '1,3p' "$work/shipping.md"; echo 'Read by the `ship-tickets` skill.'; sed -n '4,$p' "$work/shipping.md" | grep -v 'Workers'; } > "$work/twice.md"
+check "template_problems: two Read by lines, and a field missing" \
+  "$(printf '%s\n' 'has 2 "Read by" lines, not one' 'has no Workers field')" \
+  "$(template_problems "$work/twice.md" "$template")"
+{ echo '# Shipping'; echo; echo 'Filled in by setup.'; sed -n '2,$p' "$work/shipping.md"; } > "$work/late.md"
+check "template_problems: a line before the Read by line" \
+  "doesn't open with \"Read by the \`ship-tickets\` skill (samfaina/agent-skills).\" but with \"Filled in by setup.\"" \
+  "$(template_problems "$work/late.md" "$template")"
+
+# --hook-matches-skill: the PR's merge-hook.sh is the skill's, line endings
+# aside.
+skill_hook=$here/../skills/setup-ship-tickets/merge-hook.sh
+sed 's/$/\r/' "$skill_hook" > "$work/crlf-hook.sh"
+check "hook_script_problems: the skill's copy with CRLF line endings" '' "$(hook_script_problems "$work/crlf-hook.sh" "$skill_hook")"
+{ cat "$skill_hook"; echo 'exit 0'; } > "$work/changed-hook.sh"
+check "hook_script_problems: a changed copy" "differs from the skill's copy" "$(hook_script_problems "$work/changed-hook.sh" "$skill_hook")"
+
+# --settings-hooks-only: the PR's .claude/settings.json holds the merge hook's
+# two entries, as the sandbox's does, and nothing else.
+hooks_json=$here/sandbox/.claude/settings.json
+check "settings_hooks_only_problems: the two entries alone" '' "$(settings_hooks_only_problems "$hooks_json" "$hooks_json")"
+js 'd.hooks.PreToolUse.reverse(); d.hooks.PreToolUse[0].hooks[0] = Object.fromEntries(Object.entries(d.hooks.PreToolUse[0].hooks[0]).reverse()); JSON.stringify(d)' < "$hooks_json" > "$work/reordered.json"
+check "settings_hooks_only_problems: the two entries in another order, their keys too" '' \
+  "$(settings_hooks_only_problems "$work/reordered.json" "$hooks_json")"
+js 'd.permissions = {}; JSON.stringify(d)' < "$hooks_json" > "$work/permissions.json"
+check "settings_hooks_only_problems: an empty permissions besides" 'holds permissions besides hooks' \
+  "$(settings_hooks_only_problems "$work/permissions.json" "$hooks_json")"
+js 'd.hooks.PreToolUse.pop(); JSON.stringify(d)' < "$hooks_json" > "$work/one-entry.json"
+check "settings_hooks_only_problems: one entry missing" "its hooks aren't the merge hook's two entries" \
+  "$(settings_hooks_only_problems "$work/one-entry.json" "$hooks_json")"
+echo '{"hooks":' > "$work/broken.json"
+check "settings_hooks_only_problems: not JSON" "isn't JSON" "$(settings_hooks_only_problems "$work/broken.json" "$hooks_json")"
+
+# --lf-attribute: git check-attr eol gives lf for the hook script, here from
+# a line that forces LF on every path, as the sandbox's .gitattributes has.
+attrs=$work/attrs
+git init --quiet "$attrs"
+echo '* text=auto eol=lf' > "$attrs/.gitattributes"
+check "lf_attribute_problems: eol is lf" '' "$(lf_attribute_problems "$attrs" .claude/hooks/merge-hook.sh)"
+echo '*.md text' > "$attrs/.gitattributes"
+check "lf_attribute_problems: eol unspecified" 'git check-attr eol gives unspecified for .claude/hooks/merge-hook.sh, not lf' \
+  "$(lf_attribute_problems "$attrs" .claude/hooks/merge-hook.sh)"
+
+# No git worktree is left in the clone: setup removes its own.
+git -C "$attrs" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet --allow-empty -m init
+check "worktrees_left: nothing with the main checkout alone" '' "$(worktrees_left "$attrs")"
+git -C "$attrs" worktree add --quiet "$work/left" -b agents/shipping-config 2>/dev/null
+check "worktrees_left: a worktree left, by its branch" "$(native_path "$work/left") (agents/shipping-config)" \
+  "$(worktrees_left "$attrs")"
 
 # watch_coordinator: Orca is a stub here, and the clock a file it moves on by
 # STEP seconds (60 unless set) per wait. It appends to the coordinator's log on

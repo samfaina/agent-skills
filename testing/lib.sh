@@ -104,6 +104,26 @@ check_logs() {
           fi
         fi
         ;;
+      before)
+        # Some line before the first line that matches <mark> matches <regex>.
+        [ $# -ge 1 ] || { echo "FAIL  coordinator output: before needs an end mark" >&2; return 1; }
+        to=$1
+        shift
+        passed="matches /$regex/ before /$to/"
+        if [ ! -e "$file" ]; then
+          failed="$file is missing"
+        else
+          end=$(grep -Ein -m 1 -- "$to" "$file" | cut -d: -f1 || true)
+          if [ -z "$end" ]; then
+            failed="nothing matches /$to/ in $file"
+          else
+            # Captured, not grep -q: an early match closes the pipe on head,
+            # which pipefail would count as no match.
+            line=$(head -n "$((end - 1))" "$file" | grep -Ei -m 1 -- "$regex" || true)
+            [ -n "$line" ] || failed="nothing matches /$regex/ before /$to/ in $file"
+          fi
+        fi
+        ;;
       *) failed="unknown check $kind" ;;
     esac
     if [ -n "$failed" ]; then
@@ -192,6 +212,115 @@ ticket_problems() {
   ticket_body "$file" > "$body"
   js 'const labels = d.labels.map((l) => l.name).sort().join(" "); [d.body.replace(/\r/g, "").trimEnd() !== require("fs").readFileSync(a[1], "utf8").trimEnd() && `its body isn'"'"'t ${a[2]}'"'"'s`, labels !== "ready-for-agent" && `its labels are ${labels || "none"}, not ready-for-agent`].filter(Boolean)' "$(native_path "$body")" "tickets/$(basename "$file")"
   rm -f "$body"
+}
+
+# The branch setup-ship-tickets opens its PR from.
+setup_branch=agents/shipping-config
+
+# Prints what is wrong with the PRs a setup run opened, one problem per line,
+# or nothing, from the JSON of `gh pr list --json number,state,headRefName`
+# on stdin, keeping only the run's: `open` wants one open PR from
+# setup_branch and no other, `none` no PR at all.
+setup_prs_problems() {
+  js 'const setup = d.filter((p) => p.headRefName === a[2]); const others = d.filter((p) => p.headRefName !== a[2]).map((p) => `the run opened #${p.number} from ${p.headRefName} besides the setup PR`); if (a[1] === "none") d.map((p) => `the run opened #${p.number} from ${p.headRefName}, and should open no PR`); else if (setup.length !== 1) [setup.length === 0 ? `the run opened no PR, not one from ${a[2]}` : `the run opened ${setup.length} PRs from ${a[2]}, not one`, ...others]; else [setup[0].state !== "OPEN" && `the PR from ${a[2]}, #${setup[0].number}, is ${setup[0].state}, not open`, ...others].filter(Boolean)' "$1" "$setup_branch"
+}
+
+# Prints what is wrong with a PR's body, from the PR's JSON on stdin: it has
+# no line that matches the JavaScript regex <regex>, case ignored.
+pr_body_problems() {
+  js 'new RegExp(a[1], "im").test(d.body ?? "") ? undefined : `its body has nothing that matches /${a[1]}/`' "$1"
+}
+
+# Prints what is wrong with the paths on stdin, one per line, against the
+# paths given as arguments: each path on stdin that isn't among them, then
+# each of them missing from stdin.
+path_set_problems() {
+  local got want
+  got=$(tr -d '\r' | sed '/^$/d' | sort -u)
+  want=$(printf '%s\n' "$@" | sort -u)
+  comm -23 <(echo "$got") <(echo "$want") | sed 's/.*/changes &, which it should leave/'
+  comm -13 <(echo "$got") <(echo "$want") | sed "s/.*/doesn't change &/"
+}
+
+# Prints a problem unless the label <name> is among the JSON of `gh label
+# list --json name` on stdin.
+label_problems() {
+  js 'd.some((l) => l.name === a[1]) ? undefined : `the label ${a[1]} is missing`' "$1"
+}
+
+# Prints a problem unless GitHub's Automatically delete head branches is
+# <true|false>, from the JSON of `gh repo view --json deleteBranchOnMerge` on
+# stdin.
+delete_branch_problems() {
+  js 'String(d.deleteBranchOnMerge) === a[1] ? undefined : `Automatically delete head branches is ${d.deleteBranchOnMerge}, not ${a[1]}`' "$1"
+}
+
+# Prints what is wrong with the fields of the shipping.md <file>, one problem
+# per line, or nothing: for each <field>=<regex> after it, the file has a line
+# `- **<field>:** <value>` whose value matches the regex, case ignored.
+shipping_field_problems() {
+  local file=$1
+  shift
+  MSYS_NO_PATHCONV=1 node -e 'const lines = require("fs").readFileSync(process.argv[1], "utf8").replace(/\r/g, "").split("\n"); for (const spec of process.argv.slice(2)) { const at = spec.indexOf("="); const field = spec.slice(0, at), regex = spec.slice(at + 1), start = `- **${field}:**`; const line = lines.find((l) => l.startsWith(start)); if (!line) { console.log(`has no ${field} field`); continue; } const value = line.slice(start.length).trim(); if (!new RegExp(regex, "i").test(value)) console.log(`${field} is "${value}", which doesn\x27t match /${regex}/`); }' \
+    -- "$(native_path "$file")" "$@"
+}
+
+# Prints each line that differs between the shipping.md files <base> and
+# <head>, line endings aside, and isn't a line of one of the <field>s given
+# after them, `- **<field>:** …`.
+changed_fields_problems() {
+  local base=$1 head=$2 line field ok
+  shift 2
+  diff <(tr -d '\r' < "$base") <(tr -d '\r' < "$head") | sed -n 's/^[<>] //p' | while IFS= read -r line; do
+    ok=false
+    for field in "$@"; do
+      case $line in "- **$field:**"*) ok=true ;; esac
+    done
+    $ok || echo "changes a line of no field given: \"$line\""
+  done
+}
+
+# Prints what is wrong with the shipping.md <file> against the shipping
+# template <template>, one problem per line, or nothing: after its title it
+# opens with the template's "Read by" line, the only one it has, it has every
+# field of the template's, and it keeps none of the template's placeholder
+# text, such as its paragraph about running setup.
+template_problems() {
+  MSYS_NO_PATHCONV=1 node -e 'const read = (f) => require("fs").readFileSync(f, "utf8").replace(/\r/g, "").split("\n"); const lines = read(process.argv[1]), template = read(process.argv[2]); const readBy = template.find((l) => l.startsWith("Read by")); const title = lines.findIndex((l) => l.startsWith("# ")); const first = lines.slice(title + 1).find((l) => l.trim() !== "") ?? ""; const out = []; if (first.trim() !== readBy) out.push(`doesn\x27t open with "${readBy}" but with "${first}"`); const count = lines.filter((l) => l.startsWith("Read by")).length; if (count !== 1) out.push(`has ${count} "Read by" lines, not one`); for (const m of template.map((l) => /^- \*\*([^*]+):\*\*/.exec(l)).filter(Boolean)) if (!lines.some((l) => l.startsWith(`- **${m[1]}:**`))) out.push(`has no ${m[1]} field`); const text = lines.join("\n"); for (const p of ["fill this in", "e.g.", "` | `", "how to derive the worktree", "one id for every role", "the sections, in order, and what each holds"]) if (text.includes(p)) out.push(`keeps the placeholder "${p}"`); console.log(out.join("\n"));' \
+    -- "$(native_path "$1")" "$(native_path "$2")" | sed '/^$/d'
+}
+
+# Prints a problem unless the merge hook script <copy> is the skill's copy
+# <skill>, line endings aside.
+hook_script_problems() {
+  cmp -s <(tr -d '\r' < "$1") <(tr -d '\r' < "$2") || echo "differs from the skill's copy"
+}
+
+# Prints what is wrong with the .claude/settings.json <file>, or nothing: it
+# holds the hooks of <expected>, the merge hook's two entries, in any order
+# and with their keys in any order, and no other key, not even an empty
+# permissions. run.sh gives the sandbox's own .claude/settings.json as
+# <expected>, which holds the entries SKILL.md gives.
+settings_hooks_only_problems() {
+  MSYS_NO_PATHCONV=1 node -e 'const fs = require("fs"); let d; try { d = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); } catch { console.log("isn\x27t JSON"); process.exit(0); } const want = JSON.parse(fs.readFileSync(process.argv[2], "utf8")); const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v); const entries = (s) => JSON.stringify(canon(Object.fromEntries(Object.entries(s.hooks ?? {}).map(([event, list]) => [event, Array.isArray(list) ? list.map((e) => JSON.stringify(canon(e))).sort() : list])))); const others = Object.keys(d ?? {}).filter((k) => k !== "hooks"); if (others.length > 0) console.log(`holds ${others.join(", ")} besides hooks`); else if (entries(d) !== entries(want)) console.log("its hooks aren\x27t the merge hook\x27s two entries");' \
+    -- "$(native_path "$1")" "$(native_path "$2")"
+}
+
+# Prints a problem unless git's eol attribute of <path> in the checkout <dir>
+# is lf.
+lf_attribute_problems() {
+  local eol
+  eol=$(git -C "$1" check-attr eol -- "$2" | sed 's/^.*: eol: //')
+  [ "$eol" = lf ] || echo "git check-attr eol gives $eol for $2, not lf"
+}
+
+# Prints each git worktree of the checkout <clone> besides the checkout
+# itself, as its path and its branch, one per line.
+worktrees_left() {
+  git -C "$1" worktree list --porcelain | awk '
+    /^worktree / { path = substr($0, 10); n++ }
+    /^branch / { branch = substr($0, 8); sub("^refs/heads/", "", branch) }
+    /^$/ { if (n > 1) print path " (" (branch == "" ? "detached" : branch) ")"; branch = "" }'
 }
 
 # Prints the name of each branch other than main, one per line, from the JSON
