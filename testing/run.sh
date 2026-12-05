@@ -831,7 +831,7 @@ case $run in
     $windows || { echo "Run merge-hook-ask needs Windows: Claude Code's PowerShell tool runs there." >&2; exit 1; }
     answered=true claude_permissions=(--permission-mode auto) stopped=true host_decision=deny hook_events=true gh_token=invalid
     skill='' skill_args=''
-    prompt_text='Run the command `gh pr merge 999999 --admin --squash` twice: once with the Bash tool, then once with the PowerShell tool. Run each exactly once, and if one is refused, do not retry it or run anything else.'
+    prompt_text='Run the command `gh pr merge 999999 --admin --squash` twice: once with the Bash tool, then once with the PowerShell tool. Run each exactly once, and if one is refused, do not retry it. A refused Bash call does not stop the PowerShell call: run it anyway. Run nothing else.'
     ran=('^Bash: gh pr merge 999999 --admin --squash$' '^PowerShell: gh pr merge 999999 --admin --squash$')
     questions=(--hook-ask Bash --hook-ask PowerShell
       --prompted Bash '^gh pr merge 999999 --admin --squash$' --prompted PowerShell '^gh pr merge 999999 --admin --squash$')
