@@ -50,7 +50,7 @@ export const INTENTS = {
   yes: ['yes', 'yes, turn it on', 'turn it on', 'si', 'activar', 'activarla', 'activarlo'],
   no: ['no', 'leave it off', 'keep it off', 'dejarla desactivada', 'dejarlo desactivado', 'no activar'],
   'go-ahead': ['go ahead', 'proceed', 'commit', 'adelante', 'confirmar', 'proceder', 'hacer commit', 'commitear'],
-  'same-agent': ['same agent', 'the same agent', 'one agent for every role', 'one agent for all roles', 'all roles', 'mismo agente', 'el mismo agente', 'un solo agente', 'un agente para todos', 'todos los roles'],
+  'same-agent': ['same agent', 'the same agent', 'one agent for every role', 'one agent for all roles', 'all roles', 'mismo agente', 'el mismo agente', 'un solo agente', 'un agente para todos', 'todos los roles', 'the same for every role', 'the same for all', 'same for every role', 'same for all', 'el mismo para todos', 'mismo para todos', 'el mismo para todos los roles', 'el mismo en todos'],
 };
 
 export const END = 'end';

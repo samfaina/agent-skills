@@ -115,7 +115,7 @@ for case in 'create|Create (Recommended)|Skip' 'create|Crear|Saltar' 'create|Cre
   'no|No|Yes' 'no|No|Sí' 'no|No, dejarla desactivada|Sí, activarla' \
   'go-ahead|Go ahead (Recommended)|Stop' 'go-ahead|Adelante|Parar' 'go-ahead|Confirmar|Detener' \
   'same-agent|Same agent for every role|One agent per role' 'same-agent|Mismo agente para todos los roles|Un agente por rol' \
-  'same-agent|El mismo agente|Uno por rol'; do
+  'same-agent|El mismo agente|Uno por rol' 'same-agent|El mismo para todos (Recommended)|Uno por rol' 'same-agent|The same for every role|One per role'; do
   IFS='|' read -r intent label other <<<"$case"
   answers "[{\"when\":\".\",\"intents\":[\"$intent\"]}]"
   check "$intent picks $label" "$label" "$(pick "$(setup_q "$other" "$label")")"
