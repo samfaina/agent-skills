@@ -105,6 +105,8 @@
 #   --settings-hooks-only
 #                       .claude/settings.json holds the merge hook's two
 #                       entries and nothing else
+#   --settings-none     .claude/settings.json is deleted, or holds no
+#                       permissions and no hooks (after setup's Remove)
 #   --lf-attribute      git check-attr eol gives lf for the hook script
 #   --delete-branch-on-merge true|false
 #                       the repo's Automatically delete head branches after
@@ -121,7 +123,7 @@ usage() {
   echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
   echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
-  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--settings-none] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
   exit 1
 }
 
@@ -132,7 +134,7 @@ shift
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
 follow_ups='' opened_regex='' folded='' folded_regex='' linked=''
 log_checks=() tickets=() skipped=() ignored_prs=() main_lacks=() main_only=()
-setup_pr='' pr_files=() pr_bodies=() fields=() changed_fields=() template=false hook_matches_skill=false settings_hooks_only=false
+setup_pr='' pr_files=() pr_bodies=() fields=() changed_fields=() template=false hook_matches_skill=false settings_hooks_only=false settings_none=false
 lf_attribute=false delete_branch_on_merge='' label=''
 # Sets `variadic` to a variadic option's values: its arguments up to the next
 # option.
@@ -162,6 +164,7 @@ while [ $# -gt 0 ]; do
     --template) template=true; shift ;;
     --hook-matches-skill) hook_matches_skill=true; shift ;;
     --settings-hooks-only) settings_hooks_only=true; shift ;;
+    --settings-none) settings_none=true; shift ;;
     --lf-attribute) lf_attribute=true; shift ;;
     --delete-branch-on-merge) [ $# -ge 2 ] && [[ $2 =~ ^(true|false)$ ]] || usage; delete_branch_on_merge=$2; shift 2 ;;
     --label) [ $# -ge 2 ] || usage; label=$2; shift 2 ;;
@@ -188,7 +191,7 @@ done
 # options only in a setup run.
 # needs_clone: an option reads the PR's files, from a clone of its own.
 needs_clone=false
-if [ $((${#fields[@]} + ${#changed_fields[@]})) -gt 0 ] || $template || $hook_matches_skill || $settings_hooks_only || $lf_attribute; then
+if [ $((${#fields[@]} + ${#changed_fields[@]})) -gt 0 ] || $template || $hook_matches_skill || $settings_hooks_only || $settings_none || $lf_attribute; then
   needs_clone=true
 fi
 pr_checks=$((${#pr_files[@]} + ${#pr_bodies[@]}))
@@ -435,6 +438,11 @@ check_setup_pr_files() {
     problems=$(settings_hooks_only_problems "$file" "$here/sandbox/.claude/settings.json")
     fail_on ".claude/settings.json" "$problems"
     ok ".claude/settings.json: the merge hook's two entries and nothing else"
+  fi
+  if $settings_none; then
+    problems=$(settings_none_problems "$dir/.claude/settings.json")
+    fail_on ".claude/settings.json" "$problems"
+    ok ".claude/settings.json: deleted, or no permissions and no hooks"
   fi
   if $lf_attribute; then
     problems=$(lf_attribute_problems "$dir" .claude/hooks/merge-hook.sh)

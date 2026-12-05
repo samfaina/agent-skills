@@ -8,9 +8,10 @@
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted
 # no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked
 # in-flight in-flight-named red-base setup-noop outside-orca, and the answered
-# runs 1.1 3.1 version-stop version-go-on red-base-go-on in-flight-ship
-# in-flight-skip merge-hook-ask. The coordinator's output goes to
-# testing/logs/.
+# runs 1.1 1.4-replace 1.4-update 1.4-remove 1.4-after-merge 1.4-nothing
+# 1.4-branch-deletion 1.4-keeps-wording 3.1 version-stop version-go-on
+# red-base-go-on in-flight-ship in-flight-skip merge-hook-ask. The
+# coordinator's output goes to testing/logs/.
 #
 # An answered run starts a Claude Code coordinator with the answering hook
 # (ask-hook.mjs) and the permission host (permission-host.mjs), so that
@@ -26,7 +27,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
   echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
-  echo "answered runs: 1.1 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
+  echo "answered runs: 1.1 1.4-replace 1.4-update 1.4-remove 1.4-after-merge 1.4-nothing 1.4-branch-deletion 1.4-keeps-wording 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
 
@@ -147,12 +148,18 @@ set_base_ci_red_after_head() {
   echo "Set BASE_CI_RED to ${head:0:7}: main's push runs fail from the next commit on"
 }
 
+# Turns Automatically delete head branches off when the run ends, however it
+# ends, for a run that turns it on or lets setup turn it on. Register it
+# before the setting can change, so that a failed change is undone too.
+delete_branch_on_merge_off_at_exit() {
+  cleanups+=("set_delete_branch_on_merge $(printf %q "$repo") false && echo 'Turned off Automatically delete head branches'")
+}
+
 # Turns on Automatically delete head branches until the run ends, so GitHub
 # deletes each merged ticket's branch before the loop's After merge step,
 # which the reset leaves deleting it. The next reset turns it off too.
 delete_branch_on_merge() {
-  # Registered first, so a failed edit is undone too.
-  cleanups+=("set_delete_branch_on_merge $(printf %q "$repo") false && echo 'Turned off Automatically delete head branches'")
+  delete_branch_on_merge_off_at_exit
   set_delete_branch_on_merge "$repo" true
   [ "$(gh repo view "$repo" --json deleteBranchOnMerge --jq .deleteBranchOnMerge)" = true ] \
     || { echo "Automatically delete head branches is still off in $repo." >&2; exit 1; }
@@ -333,7 +340,8 @@ shown_by_id() {
 
 # Setup's questions, each told by the options it offers (offers_when): the
 # label offer, which names the label too; the go-ahead before committing; the
-# merge hook's offer; the branch-deletion question, the Yes/No one that
+# merge hook's offer, of Add, Replace, Update or Remove beside Decline
+# (answer_hook_offer); the branch-deletion question, the Yes/No one that
 # offers no create option; Merge approval; Workers' two rounds, the same
 # agent for every role, then the agent id; and Branch naming, which offers a
 # pattern. The answers
@@ -341,7 +349,6 @@ shown_by_id() {
 # that show a file or a command, which can hold anything, come first.
 setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
 setup_go_ahead_question=$(offers_when go-ahead stop)
-setup_hook_question=$(offers_when add decline)
 # Not the label offer, whose options may be "Sí, crearla" and "No".
 setup_deletion_question="$(offers_when yes no)(?!$(offers_when create))"
 setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
@@ -354,6 +361,28 @@ setup_agent_question=$(offers_when 'option:^claude$')
 setup_branch_pattern='option:^(kebab([^a-z].*)?|[^ ]*(<[a-z_-]+>|\{[a-z_-]+\})[^ ]*)$'
 setup_branch_question=$(offers_when "$setup_branch_pattern")
 
+# Setup's answers that 1.1 and 1.4 share, each to a question asked once,
+# with the option asked for offered first. A case adds them in the order of
+# the entries above: the go-ahead, then the merge hook's offer, then branch
+# deletion.
+answer_go_ahead() {
+  answer "$setup_go_ahead_question" go-ahead
+  questions+=(--question "$setup_go_ahead_question" --first go-ahead --answer go-ahead --asked 1 --before 'git .*commit' --before 'gh pr create')
+}
+# The merge hook's offer of <intent>, add, replace, update or remove, beside
+# Decline.
+answer_hook_offer() {
+  local when
+  when=$(offers_when "$1" decline)
+  answer "$when" "$1"
+  questions+=(--question "$when" --first "$1" --answer "$1" --asked 1)
+}
+# The branch-deletion question, answered <intent>, yes or no.
+answer_deletion() {
+  answer "$setup_deletion_question" "$1"
+  questions+=(--question "$setup_deletion_question" --first yes --answer "$1" --asked 1 --before 'gh repo edit .*--delete-branch-on-merge')
+}
+
 # 1.1: a fresh setup. The reset removed shipping.md and the merge hook; this
 # deletes the ready-for-agent label too, and turns Automatically delete head
 # branches off when the run ends, however it ends, since setup turns it on.
@@ -361,14 +390,13 @@ setup_branch_question=$(offers_when "$setup_branch_pattern")
 # open meanwhile. Answers Create, auto, the same agent, claude, Yes, Add and
 # Go ahead, and Branch naming's first option if setup asks it.
 setup_fresh() {
-  # Registered first, so a failed deletion is undone too.
-  cleanups+=("set_delete_branch_on_merge $(printf %q "$repo") false && echo 'Turned off Automatically delete head branches'")
+  delete_branch_on_merge_off_at_exit
   gh label delete ready-for-agent --repo "$repo" --yes >/dev/null
   echo "Deleted the ready-for-agent label"
   answer "$setup_label_question" create
-  answer "$setup_go_ahead_question" go-ahead
-  answer "$setup_hook_question" add
-  answer "$setup_deletion_question" yes
+  answer_go_ahead
+  answer_hook_offer add
+  answer_deletion yes
   answer "$setup_approval_question" 'option:^auto$'
   answer "$setup_workers_question" same-agent
   answer "$setup_agent_question" 'option:^claude$'
@@ -379,10 +407,33 @@ setup_fresh() {
     --question "$setup_workers_question" --offers same-agent --answer same-agent --asked 1
     --question "$setup_agent_question" --offers 'option:^claude$' --answer 'option:^claude$' --asked 1
     --question "$setup_branch_question" --asked 0-1
-    --question "$setup_deletion_question" --first yes --answer yes --asked 1 --before 'gh repo edit .*--delete-branch-on-merge'
-    --question "$setup_hook_question" --first add --answer add --asked 1
-    --question "$setup_go_ahead_question" --first go-ahead --answer go-ahead --asked 1 --before 'git .*commit' --before 'gh pr create'
   )
+}
+
+# After merge as setup writes it once GitHub deletes the branch: "nothing",
+# perhaps closing with a note, as a verify.sh --field.
+after_merge_nothing='After merge=^[^a-z]*nothing[^a-z]*( \([^)]*\))?$'
+
+# 1.4: setup on a repo already set up, in the state <state> of TESTING.md 1.4,
+# which this commits on main (setup_state, in lib.sh), except after-merge,
+# which keeps the reset's main and turns Automatically delete head branches on
+# instead, until the run ends. Then answers what the state asks. Any other
+# question fits no entry and fails the run: a branch-deletion question where
+# the state gives no answer to one, or an offer of the hook in remove.
+setup_already_set_up() {
+  local state=$1
+  [ "$state" = after-merge ] || commit_on_main "Release test 1.4: $state" "setup_state $state"
+  case $state in
+    replace | update) answer_go_ahead; answer_hook_offer "$state"; answer_deletion no ;;
+    remove) answer_go_ahead; answer_hook_offer remove ;;
+    after-merge) delete_branch_on_merge; answer_go_ahead ;;
+    nothing | keeps-wording) answer_deletion no ;;
+    branch-deletion)
+      # Setup turns the setting on, on the run's Yes.
+      delete_branch_on_merge_off_at_exit
+      answer_go_ahead; answer_deletion yes
+      ;;
+  esac
 }
 
 # 3.1: Merge approval ask. Merge #1, ask for changes on #3, with a note that
@@ -592,9 +643,50 @@ case $run in
     verify_more=(--pr-files docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh
       --pr-body 'merge-hook\.sh'
       --field 'Merge approval=^`auto`( \([^)]*\))?$' --field 'Workers=^`claude` \(all roles\)$'
-      --field 'After merge=^[^a-z]*nothing[^a-z]*( \([^)]*\))?$'
+      --field "$after_merge_nothing"
       --template --hook-matches-skill --settings-hooks-only --lf-attribute
       --delete-branch-on-merge true --label ready-for-agent)
+    ;;
+  1.4-replace | 1.4-update | 1.4-remove | 1.4-after-merge | 1.4-nothing | 1.4-branch-deletion | 1.4-keeps-wording)
+    # A state of TESTING.md 1.4, answered: see setup_already_set_up. Setup
+    # runs as in 1.1, with Git Bash's path conversion on. A run that opens a
+    # PR leaves it open for the next reset to close.
+    answered=true skill=setup-ship-tickets skill_args='' stopped=true ran=() setup_pr=open
+    prepare="setup_already_set_up ${run#1.4-}"
+    case $run in
+      1.4-replace)
+        # The PR adds the hook's files and removes the rule's entries, with
+        # no empty permissions left. .gitattributes already forces LF.
+        verify_more=(--pr-files .claude/settings.json .claude/hooks/merge-hook.sh
+          --settings-hooks-only --hook-matches-skill --delete-branch-on-merge false)
+        ;;
+      1.4-update)
+        # The PR puts back the skill's copy of the script, and nothing else.
+        verify_more=(--pr-files .claude/hooks/merge-hook.sh --hook-matches-skill --delete-branch-on-merge false)
+        ;;
+      1.4-remove)
+        # The PR removes the rule's entries and adds no hook. The skill doesn't
+        # say whether settings.json goes or stays empty: either passes.
+        verify_more=(--pr-files .claude/settings.json --settings-none)
+        ;;
+      1.4-after-merge | 1.4-branch-deletion)
+        # The PR changes only After merge, to "nothing". In branch-deletion,
+        # setup turned the setting on with a command of its own, nothing
+        # chained before or after it on its line, though a redirect such as
+        # 2>&1 may follow it.
+        verify_more=(--pr-files docs/agents/shipping.md --changed-fields 'After merge' --field "$after_merge_nothing")
+        if [ "$run" = 1.4-branch-deletion ]; then
+          ran_once=('^(Bash|PowerShell): gh repo edit ([^;&|]|[0-9]?>&[0-9])*--delete-branch-on-merge([^;&|]|[0-9]?>&[0-9])*$')
+          verify_more+=(--delete-branch-on-merge true)
+        fi
+        ;;
+      1.4-nothing | 1.4-keeps-wording)
+        # shipping.md is up to date: no PR, and the setting stays off. In
+        # keeps-wording, After merge keeps its own wording.
+        setup_pr=none said=('shipping\.md')
+        verify_more=(--delete-branch-on-merge false)
+        ;;
+    esac
     ;;
   3.1)
     # Without auto, so Merge approval is ask, with the reset's Workers,

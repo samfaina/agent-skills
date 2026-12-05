@@ -6,7 +6,8 @@
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
 # Claude Code workers' transcripts, through check_workers. Also when
 # watch_coordinator, with which run.sh waits, stops waiting, against a stub of
-# Orca.
+# Orca, and the states setup_state puts on the sandbox's main for TESTING.md
+# 1.4, on a local copy of it.
 # No network, no Orca, no coordinator.
 #
 #   report-test.sh
@@ -592,6 +593,20 @@ check "settings_hooks_only_problems: one entry missing" "its hooks aren't the me
 echo '{"hooks":' > "$work/broken.json"
 check "settings_hooks_only_problems: not JSON" "isn't JSON" "$(settings_hooks_only_problems "$work/broken.json" "$hooks_json")"
 
+# --settings-none: after Remove, the PR's .claude/settings.json is deleted, or
+# holds no permissions and no hooks. The skill doesn't say which.
+check "settings_none_problems: the file deleted" '' "$(settings_none_problems "$work/no-such-settings.json")"
+echo '{}' > "$work/empty.json"
+check "settings_none_problems: an empty object" '' "$(settings_none_problems "$work/empty.json")"
+echo '{"model": "opus"}' > "$work/other-key.json"
+check "settings_none_problems: another key kept" '' "$(settings_none_problems "$work/other-key.json")"
+echo '{"permissions": {"allow": ["Bash(gh pr merge * --squash)"]}}' > "$work/rule.json"
+check "settings_none_problems: the rule left" 'holds permissions' "$(settings_none_problems "$work/rule.json")"
+echo '{"permissions": {}}' > "$work/empty-permissions.json"
+check "settings_none_problems: an empty permissions" 'holds permissions' "$(settings_none_problems "$work/empty-permissions.json")"
+check "settings_none_problems: the hook's entries" 'holds hooks' "$(settings_none_problems "$hooks_json")"
+check "settings_none_problems: not JSON" "isn't JSON" "$(settings_none_problems "$work/broken.json")"
+
 # --lf-attribute: git check-attr eol gives lf for the hook script, here from
 # a line that forces LF on every path, as the sandbox's .gitattributes has.
 attrs=$work/attrs
@@ -608,6 +623,80 @@ check "worktrees_left: nothing with the main checkout alone" '' "$(worktrees_lef
 git -C "$attrs" worktree add --quiet "$work/left" -b agents/shipping-config 2>/dev/null
 check "worktrees_left: a worktree left, by its branch" "$(native_path "$work/left") (agents/shipping-config)" \
   "$(worktrees_left "$attrs")"
+
+# TESTING.md 1.4's states (setup_state), each applied to a checkout of the
+# sandbox's main as the reset leaves it: the fixture with the skill's merge
+# hook, as sandbox.sh create commits it.
+reset_main=$work/reset-main
+cp -R "$here/sandbox" "$reset_main"
+mkdir -p "$reset_main/.claude/hooks"
+cp "$skill_hook" "$reset_main/.claude/hooks/merge-hook.sh"
+git -C "$reset_main" init --quiet -b main
+git -C "$reset_main" add -A
+git -C "$reset_main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet -m baseline
+# Applies the state <state> to a new clone of <main>, by default reset_main,
+# in <dir>, and prints what setup_state printed on stderr, then the paths it
+# changed, as `git status --porcelain` gives them.
+apply_state() {
+  local state=$1 dir=$2 main=${3:-$reset_main}
+  git clone --quiet "$main" "$dir"
+  (cd "$dir" && setup_state "$state" 2>&1 >/dev/null) || echo "exit $?"
+  git -C "$dir" status --porcelain
+}
+# Prints the lines of <dir>'s shipping.md that differ from the reset's, the
+# reset's as `- ` lines and <dir>'s as `+ ` lines.
+shipping_diff() {
+  diff "$sandbox_md" "$1/docs/agents/shipping.md" | grep '^[<>] ' | sed 's/^</-/; s/^>/+/'
+}
+# shipping_diff of a state that sets Merge approval to `auto` and nothing else.
+approval_auto=$(printf '%s\n' '- - **Merge approval:** `ask`' '+ - **Merge approval:** `auto`')
+rule_only='{"permissions": {"allow": ["Bash(gh pr merge * --squash)", "PowerShell(gh pr merge * --squash)"]}}'
+
+check "setup_state replace: the hook's script deleted, settings.json the rule alone, shipping.md changed" \
+  "$(printf '%s\n' ' D .claude/hooks/merge-hook.sh' ' M .claude/settings.json' ' M docs/agents/shipping.md')" \
+  "$(apply_state replace "$work/state-replace")"
+check "setup_state replace: settings.json holds the rule alone" "$rule_only" "$(cat "$work/state-replace/.claude/settings.json")"
+check "setup_state replace: Merge approval auto, and nothing else in shipping.md" "$approval_auto" \
+  "$(shipping_diff "$work/state-replace")"
+check "setup_state replace: .gitattributes keeps forcing LF on every path" '' \
+  "$(lf_attribute_problems "$work/state-replace" .claude/hooks/merge-hook.sh)"
+
+check "setup_state update: the hook's script and shipping.md changed" \
+  "$(printf '%s\n' ' M .claude/hooks/merge-hook.sh' ' M docs/agents/shipping.md')" \
+  "$(apply_state update "$work/state-update")"
+check "setup_state update: one line of the script differs from the skill's copy" '2c2' \
+  "$(diff "$skill_hook" "$work/state-update/.claude/hooks/merge-hook.sh" | grep -v '^[<>-]')"
+check "setup_state update: Merge approval auto, and nothing else in shipping.md" "$approval_auto" \
+  "$(shipping_diff "$work/state-update")"
+
+check "setup_state remove: the hook's script deleted and settings.json changed, shipping.md as the reset left it" \
+  "$(printf '%s\n' ' D .claude/hooks/merge-hook.sh' ' M .claude/settings.json')" \
+  "$(apply_state remove "$work/state-remove")"
+check "setup_state remove: settings.json holds the rule alone" "$rule_only" "$(cat "$work/state-remove/.claude/settings.json")"
+
+# nothing and branch-deletion leave the hook as the reset put it, and need it
+# to be the skill's copy: otherwise setup offers Update, which neither case
+# answers.
+for state in nothing branch-deletion; do
+  check "setup_state $state: only shipping.md changed" ' M docs/agents/shipping.md' \
+    "$(apply_state "$state" "$work/state-$state")"
+  check "setup_state $state: Merge approval auto, and nothing else in shipping.md" "$approval_auto" \
+    "$(shipping_diff "$work/state-$state")"
+done
+check "setup_state keeps-wording: only shipping.md changed" ' M docs/agents/shipping.md' \
+  "$(apply_state keeps-wording "$work/state-keeps-wording")"
+check "setup_state keeps-wording: Merge approval auto, After merge in other words, and nothing else in shipping.md" \
+  "$approval_auto
+$(printf '%s\n' '- - **After merge:** delete the remote branch with `git push origin --delete <branch>`.' \
+    '+ - **After merge:** run `git push origin --delete <branch>` once the PR merges.')" \
+  "$(shipping_diff "$work/state-keeps-wording")"
+stale_main=$work/stale-main
+git clone --quiet "$reset_main" "$stale_main"
+echo 'exit 0' >> "$stale_main/.claude/hooks/merge-hook.sh"
+git -C "$stale_main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --quiet -am 'An older hook'
+check "setup_state nothing: fails when the reset's hook isn't the skill's copy" \
+  "$(printf '%s\n' "the sandbox's .claude/hooks/merge-hook.sh differs from the skill's copy, so setup would offer Update: its baseline predates the skill's script" 'exit 1')" \
+  "$(apply_state nothing "$work/state-stale" "$stale_main")"
 
 # The Claude Code workers' transcripts (workers.mjs). A worker's first user
 # message is Orca's brief, which holds its task id and its dispatch id, and,

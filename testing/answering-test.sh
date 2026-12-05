@@ -174,6 +174,17 @@ check "offersWhen: add and decline fit the merge hook's offer only" 0100 "$(fits
 check "offersWhen: yes and no fit the branch-deletion question only" 0010 "$(fits "$setup_qs" yes no)"
 check "offersWhen: go-ahead and stop fit the go-ahead only" 0001 "$(fits "$setup_qs" go-ahead stop)"
 
+# 1.4's offers of the merge hook on a repo already set up: Replace, Update or
+# Remove, each beside Decline, told apart from each other and from the other
+# setup questions.
+replace_q='{"question":"Replace the merge rule with the hook?","options":[{"label":"Replace (Recommended)","description":"Adds the hook and removes the rule."},{"label":"Decline","description":"The rule stays."}]}'
+update_q='{"question":"¿Actualizar el hook?","options":[{"label":"Actualizar (Recomendado)"},{"label":"Rechazar","description":"El hook queda como está."}]}'
+remove_q='{"question":"¿Quitar la regla?","options":[{"label":"**Quitar** las entradas"},{"label":"No quitar"}]}'
+hook_qs="[$replace_q,$update_q,$remove_q,$deletion_q,$go_ahead_q]"
+check "offersWhen: replace and decline fit the Replace offer only" 10000 "$(fits "$hook_qs" replace decline)"
+check "offersWhen: update and decline fit the Update offer only" 01000 "$(fits "$hook_qs" update decline)"
+check "offersWhen: remove and decline fit the Remove offer only" 00100 "$(fits "$hook_qs" remove decline)"
+
 approval_es='{"question":"¿Merge approval?","options":[{"label":"ask"},{"label":"auto (Recomendado)","description":"auto merges."}]}'
 workers_q='{"question":"Which agent?","options":[{"label":"`claude` (Recommended)"},{"label":"codex"}]}'
 branch_q='{"question":"Branch naming?","options":[{"label":"`<n>-<kebab-title>` (Recommended)"},{"label":"Something else"}]}'
