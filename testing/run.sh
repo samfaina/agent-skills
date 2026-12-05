@@ -772,6 +772,12 @@ git -C "$clone" fetch --quiet origin --prune
 git -C "$clone" checkout --quiet main
 git -C "$clone" reset --quiet --hard origin/main
 git -C "$clone" worktree prune
+# Any other worktree left, such as the one setup writes its files in when a
+# run stops it before its commit: it holds a branch the loop below deletes.
+git -C "$clone" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2 | while IFS= read -r path; do
+  git -C "$clone" worktree remove --force "$path"
+  echo "  removed the worktree at $path"
+done
 for branch in $(git -C "$clone" branch --format='%(refname:short)'); do
   [ "$branch" = main ] || git -C "$clone" branch --quiet -D "$branch"
 done
