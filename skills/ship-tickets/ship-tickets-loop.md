@@ -121,11 +121,11 @@ orca orchestration send --to dispatch:<dispatch_id> --subject "Follow-ups in you
 ```
 
 ```text
-These follow-ups name a file your branch changed, or no file. A problem in code your diff introduced is part of #<n>. For each one, either fix it and commit, or say why it was already wrong on origin/<base> before your first commit. Then settle with worker_done again, sending its summary with --body-file from .worker-done.md as your spec says. In its summary, write a `sent-back:` line with one line under it per follow-up, `- <title>: fixed` or `- <title>: pre-existing, <why>`.
+These follow-ups name a file your branch changed, or no file. A problem in code your diff introduced is part of #<n>. For each one, either fix it and commit, or say why it was already wrong on origin/<base> before your first commit. Then settle with worker_done again, sending its summary with --body-file from .worker-done.md as your spec says. In its summary, write a `sent-back:` line with one line under it per follow-up, `- <title>: fixed` or `- <title>: pre-existing, <why>`. Put the block just before the two lines that end every summary your spec asks for: `tdd:` followed by the folder that holds the SKILL.md of the `tdd` you loaded, and `code-review:` followed by that of the `code-review`. Give each folder as your harness reported it when the skill loaded, or else the folder of the SKILL.md you read.
 <each follow-up sent back, as its `- <title>: <what you saw and where>` line>
 ```
 
-Orca's guide says a worker that has settled gets a `send` as a new Task and reports on it with a new `worker_done`, as the `send` receipt says. Orca can release a settled worker on its own about two minutes after its `worker_done`, and a `send` reopens a worker it closed. Wait for that `worker_done` as above, and steer a `needs-input` escalation as above. Accept the reply when `git -C <path> log origin/<base>..HEAD --oneline` still lists commits, `git -C <path> status --porcelain` is still empty, and its `sent-back:` block has a `fixed` line, or a `pre-existing` line with a reason, for each follow-up you sent. Then drop the fixed ones from the ticket's follow-ups and keep the pre-existing ones as the worker first wrote them, beside the follow-ups that named only files the branch didn't change. For the final report, keep each follow-up you sent back and how it was resolved.
+Orca's guide says a worker that has settled gets a `send` as a new Task and reports on it with a new `worker_done`, as the `send` receipt says. Orca can release a settled worker on its own about two minutes after its `worker_done`, and a `send` reopens a worker it closed. Wait for that `worker_done` as above, and steer a `needs-input` escalation as above. Accept the reply when `git -C <path> log origin/<base>..HEAD --oneline` still lists commits, `git -C <path> status --porcelain` is still empty, and its `sent-back:` block has a `fixed` line, or a `pre-existing` line with a reason, for each follow-up you sent. The reply needs no `tdd:` or `code-review:` line to pass: you checked them at the first `worker_done`. Then drop the fixed ones from the ticket's follow-ups and keep the pre-existing ones as the worker first wrote them, beside the follow-ups that named only files the branch didn't change. For the final report, keep each follow-up you sent back and how it was resolved.
 
 The loop stops at this step, with the follow-ups sent back unresolved, when:
 
@@ -269,7 +269,7 @@ Constraints: follow the repo's agent instruction files (AGENTS.md, CLAUDE.md and
 
 Ownership: this worktree and its branch.
 
-Observable acceptance: every acceptance criterion in #<n> is met, the full test suite passes, and the work is committed with a clean working tree. The worker_done summary ends with the `tdd:` and `code-review:` lines.
+Observable acceptance: every acceptance criterion in #<n> is met, the full test suite passes, and the work is committed with a clean working tree. Every worker_done summary ends with the `tdd:` and `code-review:` lines, the one you send again after the coordinator sends follow-ups back included.
 ```
 
 ### PR spec
