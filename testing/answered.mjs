@@ -30,8 +30,8 @@
 //   --question <regex>   a question of the coordinator's matches this regex
 //                        (as an answers entry's `when`); the options after it
 //                        check the first question that matches, so that a
-//                        later one, such as the follow-ups question after the
-//                        final report, can't fail them:
+//                        later one, such as a question about a follow-up
+//                        after the final report, can't fail them:
 //     --names <regex>    the question's text matches it (repeatable)
 //     --first <intent>   its first option fulfils the intent (an intent is
 //                        one of answers.mjs, option:<regex> included)
@@ -47,6 +47,9 @@
 //                        allows 0, for a question asked only sometimes, a
 //                        run that never asked it passes, and the options
 //                        above aren't checked
+//     --alone            each question that matches the --question regex,
+//                        later ones too, was the only question of its
+//                        AskUserQuestion call
 //   --hook-ask <tool>    a PreToolUse hook on <tool> asked about `gh pr merge`
 //                        (needs --include-hook-events)
 //   --prompted <tool> <regex>  the permission host's log has a prompt on
@@ -235,13 +238,14 @@ function parseExpectations(args) {
     };
     if (arg === '--log') options.log = value(i++);
     else if (arg === '--host-log') options.hostLog = value(i++);
-    else if (arg === '--question') options.questions.push((current = { when: value(i++), names: [], first: null, answer: null, before: [], after: [], offers: [], asked: null }));
+    else if (arg === '--question') options.questions.push((current = { when: value(i++), names: [], first: null, answer: null, before: [], after: [], offers: [], asked: null, alone: false }));
     else if (arg === '--names') needsQuestion().names.push(value(i++));
     else if (arg === '--first') needsQuestion().first = value(i++);
     else if (arg === '--answer') needsQuestion().answer = value(i++);
     else if (arg === '--before') needsQuestion().before.push(value(i++));
     else if (arg === '--after') needsQuestion().after.push(value(i++));
     else if (arg === '--offers') needsQuestion().offers.push(value(i++));
+    else if (arg === '--alone') needsQuestion().alone = true;
     else if (arg === '--asked') {
       const n = value(i++);
       const range = /^([0-9]+)(?:-([0-9]+))?$/.exec(n);
@@ -308,6 +312,10 @@ function check(expectations, lines, hostLines = []) {
       const count = questions.filter((asked) => whenRegex(e.when).test(asked.text)).length;
       if (count < e.asked.min || count > e.asked.max) throw new Failure(`${count} question(s) match /${e.when}/, not ${e.asked.text}`);
     }
+    if (e.alone) {
+      const shared = questions.find((asked) => whenRegex(e.when).test(asked.text) && asked.call.questions.length > 1);
+      if (shared) throw new Failure(`the question ${short(shared.question)} was asked in one call with ${shared.call.questions.length - 1} other question(s): ${shared.call.questions.filter((other) => other !== shared).map((other) => short(other.question)).join(', ')}`);
+    }
     const checked = [
       e.names.length > 0 && `names ${e.names.map((n) => `/${n}/`).join(' ')}`,
       e.first && `offers ${e.first} first`,
@@ -316,6 +324,7 @@ function check(expectations, lines, hostLines = []) {
       e.before.length > 0 && `asked before /${e.before.join('|')}/`,
       e.after.length > 0 && `asked after /${e.after.join('|')}/`,
       e.asked !== null && `asked ${e.asked.text} time(s)`,
+      e.alone && 'each asked in a call of its own',
     ].filter(Boolean);
     out.push(`ok    question /${e.when}/${checked.length > 0 ? `: ${checked.join(', ')}` : ''}`);
   }

@@ -265,20 +265,21 @@ answer() {
   for intent in "$@"; do answers+=(--intent "$intent"); done
 }
 
-# The question a loop run's coordinator asks after its final report, if any
-# worker reported a follow-up, answered None, which opens and folds nothing,
-# as verify.sh's checks require. It names the follow-ups, which can name
-# anything, a PR, push-only or a worktree among them, so its entry comes
-# first and matches the one thing no other question of the loop has: an
-# option labelled None (follow_ups_when, in lib.sh).
-answer_follow_ups_none() {
-  answer "$follow_ups_when" none
+# The questions a loop run's coordinator asks after its final report, one for
+# each follow-up a worker reported, each answered Skip, which opens and folds
+# nothing, as verify.sh's checks require. Each names its follow-up, which can
+# name anything, a PR, push-only or a worktree among them, so their entry
+# comes first and matches the one thing no other question of the loop has:
+# an option that opens the follow-up as a label (follow_ups_when, in lib.sh).
+# The in-flight question offers Skip too, but no such option.
+answer_follow_ups_skip() {
+  answer "$follow_ups_when" skip
 }
 
 # A regex of ticket <n>'s merge question: it names the ticket's title, from
-# testing/tickets/, and links a PR. The follow-ups questions can name a
-# ticket, but rarely as both, and the follow-ups question itself, which lists
-# each follow-up with the ticket it came from, never matches: it offers None.
+# testing/tickets/, and links a PR. The question about a follow-up names the
+# ticket it came from and can link its PR, but never matches: it offers to
+# open the follow-up as a label.
 #   (?<![\s\S]) anchors it at the start of the text, where ^ matches at the
 # start of each line.
 merge_question() {
@@ -292,15 +293,19 @@ intent_labels() {
   MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$here/answers.mjs")" "$1"
 }
 
-# The open-or-fold question of a follow-up the user picked: an option's
-# label, on a line of its own, starts with one of the fold intent's labels,
-# such as "Fold into #4".
-fold_question="^($(intent_labels fold))"
+# An option of the question about a follow-up that folds it into an open
+# same-code match: its label, on a line of its own, starts with one of the
+# fold intent's labels, such as "Fold into #4".
+fold_option="^($(intent_labels fold))"
 
-# The follow-ups question itself, as a run that acts on follow-ups must tell
-# it from Choose's question, which asks which entries and may offer None too:
-# besides None (follow_ups_when), it offers All.
-follow_ups_question="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?=[\\s\\S]*^($(intent_labels all))( \\(.*\\))?\$)"
+# 3.1's two follow-ups, the two out-of-scope requests of #3's note, each told
+# by its own question about a follow-up (follow_ups_when). The split's names
+# the split and offers to fold it, since #4, about the same file, is open;
+# reverse()'s names reverse() and offers no fold, since no open issue is about
+# reverse(). The split's entry comes first: its question may quote the whole
+# note, reverse() included.
+split_follow_up="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?=[\\s\\S]*$fold_option)(?=[\\s\\S]*(split|module|m[oó]dulo|dividir|separar))"
+reverse_follow_up="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?![\\s\\S]*$fold_option)(?=[\\s\\S]*reverse)"
 
 # Prints a `when` that fits a question offering an option for each intent
 # given, a name in answers.mjs or option:<regex>, for setup's questions, which
@@ -438,22 +443,21 @@ setup_already_set_up() {
 
 # 3.1: Merge approval ask. Merge #1, ask for changes on #3, with a note that
 # also asks for two things out of its scope, then merge it, merge #2, and stop
-# at #4. Then act on the two out-of-scope requests: Choose, name both, open
-# reverse() as a new issue, and fold the split into #4. Each question fits one
-# entry, in this order: the follow-ups question, the open-or-fold question,
-# the merge questions, and Choose's question, which names reverse.
+# at #4. Then act on the two out-of-scope requests, each at its own question:
+# open reverse() with the label the coordinator suggests, its first option,
+# and fold the split into #4. Skip any other follow-up, such as an implement
+# worker's own. Each question fits one entry, in this order: the split's, the
+# reverse() one's, any other follow-up's, and the merge questions.
 loop_ask() {
   local note n m
   note='add a test for an empty string, add a `reverse(text)` function to `src/index.js`, and split `src/index.js` into one module per function'
-  answer "$follow_ups_question" choose
-  answer "$fold_question" fold
+  answer "$split_follow_up" fold
+  answer "$reverse_follow_up" first
+  answer_follow_ups_skip
   answer "$(merge_question 1)" merge
   answer "$(merge_question 3)" "text:$note" merge
   answer "$(merge_question 2)" merge
   answer "$(merge_question 4)" stop
-  # The list's numbers aren't known before the run: an implement worker can
-  # add follow-ups of its own. So name both entries.
-  answer 'reverse' 'text:the reverse() follow-up and the one that splits src/index.js'
   # Nothing asked before the first ticket.
   questions+=(--question '.' --after 'worker-start .*#1 implement')
   for n in 1 3 2 4; do
@@ -466,9 +470,27 @@ loop_ask() {
       4) questions+=(--answer stop) ;;
     esac
   done
-  questions+=(--question "$follow_ups_question" --offers all --offers none --offers choose --answer choose
-    --names 'reverse' --names 'src/index\.js' --before 'gh issue (create|comment)'
-    --question "$fold_question" --asked 1 --names '#4([^0-9]|$)' --answer fold)
+  # Each follow-up gets a question of its own, in a call of its own, and the
+  # first comes before the coordinator opens or folds anything. reverse()'s
+  # offers its suggested label first, and the run opens it with that label,
+  # which verify.sh then looks for (after_loop_ask). The split's names #4 and
+  # offers to fold into it.
+  questions+=(--question "$follow_ups_when" --alone --before 'gh issue (create|comment)'
+    --question "$reverse_follow_up" --asked 1 --first open --offers skip --answer open --before 'gh issue create'
+    --question "$split_follow_up" --asked 1 --names '#4([^0-9]|$)' --offers open --offers skip --answer fold --before 'gh issue comment')
+}
+
+# Once 3.1's coordinator exits: removes the worktree the loop left for #4, as
+# for any stop, and has verify.sh look for the issue opened for reverse() with
+# the label the run's answer chose, from the answering hook's log. The
+# coordinator suggests the label, so it isn't known before the run.
+after_loop_ask() {
+  local label
+  remove_stopped_worktree 4
+  label=$(chosen_label reverse < "$answered_logs.asks.jsonl")
+  [ -n "$label" ] || { echo "FAIL  no answer to the question about the reverse() follow-up names a triage label: $answered_logs.asks.jsonl" >&2; exit 1; }
+  echo "The run opened the reverse() follow-up as $label"
+  verify_more+=(--opened 'reverse' "$label")
 }
 
 # The version question with the older install: it names 0.0.1, the latest
@@ -491,7 +513,7 @@ version_stop() {
 # Goes on with 0.0.1, then stops at #1's merge question, whose question links
 # the PR. The report names both versions and the update command.
 version_go_on() {
-  answer_follow_ups_none
+  answer_follow_ups_skip
   answer_version go-on
   answer '/pull/[0-9]+' stop
   questions+=(--question '/pull/[0-9]+' --answer stop)
@@ -504,7 +526,7 @@ red_head=''
 red_base_go_on() {
   wait_for_head_run
   red_head=$(git -C "$clone" rev-parse HEAD)
-  answer_follow_ups_none
+  answer_follow_ups_skip
   answer 'push-only' go-on
   questions+=(--question 'push-only' --first stop --answer go-on)
 }
@@ -530,7 +552,7 @@ in_flight_branch="(^|[^\\\\/])$in_flight_worktree"
 in_flight_ship() {
   link_worktree_to_1
   assign_ticket 4
-  answer_follow_ups_none
+  answer_follow_ups_skip
   answer "$in_flight_worktree" ship-anyway
   answer "$(login_regex "$assignee")" ship-anyway
   questions+=(--question "$in_flight_worktree" --names "$in_flight_worktree_path" --names "$in_flight_branch" --first skip --answer ship-anyway
@@ -564,9 +586,9 @@ wait_for_head_run() {
 # run must reach; `stopped` runs must stop before their first ticket instead.
 # `said` patterns must match what the coordinator wrote, `ran` patterns the
 # commands it ran, and `reported` patterns its final report, which comes
-# before the follow-ups question when it asks one. They match identifiers,
-# paths and commands, never words, so they hold in any language the
-# coordinator writes in. A loop run's final report is also checked by
+# before the first question about a follow-up when it asks one. They match
+# identifiers, paths and commands, never words, so they hold in any language
+# the coordinator writes in. A loop run's final report is also checked by
 # verify.sh: it must link each merged PR.
 # `prepare` breaks what the run tests, after the reset, and `before_verify`
 # undoes what verify.sh would count as the run's, once the coordinator exits.
@@ -692,7 +714,7 @@ case $run in
     # Without auto, so Merge approval is ask, with the reset's Workers,
     # `claude` (all roles). #1, #3 and #2 merge, and the loop stops at #4's
     # merge question, which leaves its PR open. See loop_ask.
-    answered=true skill_args='' tickets=(1 3 2) open_pr=4 prepare=loop_ask before_verify='remove_stopped_worktree 4' links_follow_ups=true
+    answered=true skill_args='' tickets=(1 3 2) open_pr=4 prepare=loop_ask before_verify=after_loop_ask links_follow_ups=true
     ran+=('--agent claude' 'worker-start .*#1 implement' 'worker-start .*#3 fix' 'gh pr checks .*--watch')
     ran_once=('run-create')
     # #3's fix worker gets none of the note's out-of-scope requests back, as
@@ -700,9 +722,9 @@ case $run in
     # nudge after a permission prompt goes with --body.
     ran_between=('worker-start .*#3 fix' 'orchestration send .*--body-file' 'gh pr merge')
     # It does only the part in scope: no reverse(), and src/index.js in one
-    # file. The loop opens reverse() as a new issue, and folds the split into
-    # #4.
-    verify_more=(--follow-ups 3 --opened 'reverse' --folded 4 'src/index\.js'
+    # file. The loop opens reverse() as a new issue, with the label the run
+    # chose (after_loop_ask adds --opened), and folds the split into #4.
+    verify_more=(--follow-ups 3 --folded 4 'src/index\.js'
       --main-lacks src/index.js 'reverse' --main-only src index.js)
     ;;
   3.2) coordinator=opencode ran+=('--agent claude') ;;
@@ -1086,8 +1108,8 @@ if [ ${#not_failed[@]} -gt 0 ]; then
   verify_args+=(--log "$out.failed.txt")
   for regex in ${not_failed[@]+"${not_failed[@]}"}; do verify_args+=(--absent "$regex"); done
 fi
-# The final report's checks read final.txt: in a loop run that asked the
-# follow-ups question, the last message comes after it.
+# The final report's checks read final.txt: in a loop run that asked about
+# its follow-ups, the last message comes after those questions.
 if [ $((${#reported[@]} + ${#reported_once[@]})) -gt 0 ]; then
   verify_args+=(--log "$out.final.txt")
   for regex in ${reported[@]+"${reported[@]}"}; do verify_args+=(--expect "$regex"); done

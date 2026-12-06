@@ -9,11 +9,13 @@ js() {
   MSYS_NO_PATHCONV=1 node -e "$script" -- "$@"
 }
 
-# A regex of the option that the loop's follow-ups question, after the final
-# report, offers and no other question of the loop does: None. As an answers
-# entry's `when`, it matches the line of that option's label in the
+# A regex of the option that the loop's question about each follow-up, after
+# the final report, offers and no other question of the loop does: open it as
+# a triage role's label, or without one, in English or Spanish, as the open
+# intent's labels in answers.mjs, such as "Open as `needs-triage`". As an
+# answers entry's `when`, it matches the line of that option's label in the
 # question's text.
-follow_ups_when='^(none|ninguno|ninguna|nada)( \(.*\))?$'
+follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta))([^a-z]|$)'
 
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
 # OpenCode, into what it wrote (said), the commands it ran (ran), the text of
@@ -22,8 +24,9 @@ follow_ups_when='^(none|ninguno|ninguna|nada)( \(.*\))?$'
 # it has one. A message is one Claude Code message id, whose blocks can come
 # in several events, or one OpenCode step, from its step_start event on. A
 # Claude Code subagent's messages count as said but never as the report. The
-# final report is the last message with text before the follow-ups question,
-# the first AskUserQuestion with an option label follow_ups_when matches,
+# final report is the last message with text before the first question about
+# a follow-up, the first AskUserQuestion with an option label follow_ups_when
+# matches,
 # counting the text that came before it in its own message; with no such
 # question, it is the report. Claude Code marks a failed tool call's result
 # is_error, and OpenCode gives the call the status error.
@@ -273,10 +276,35 @@ comments_on() {
 # `title` and `labels` (names, or objects with a name). Its title or body
 # names the extended regex <regex>, case ignored. Its body has a `## What
 # happened` and a `## Where` section, and its last line is <found>, such as
-# `Found while shipping #3 (PR #12)`. An issue has the needs-triage label and
-# not ready-for-agent: no one has triaged it.
+# `Found while shipping #3 (PR #12)`. An issue has the label <label>, the one
+# the user chose, and no other of triage_labels. Its body has an `## Agent
+# Brief` section when <label> is ready-for-agent or ready-for-human, whose
+# body is ready-for-agent's plus why an agent can't do it, and none when it is
+# needs-triage. A comment, a fold, is written as a needs-triage body. The
+# sandbox's labels are the roles' names, as its triage-labels.md maps them.
 follow_up_problems() {
-  js 'const body = d.body ?? ""; const last = body.trimEnd().split("\n").pop().trim(); const labels = d.labels ? d.labels.map((l) => l.name ?? l) : null; [!new RegExp(a[2], "im").test([d.title ?? "", body].join("\n")) && `names nothing that matches /${a[2]}/`, !/^## What happened\s*$/m.test(body) && "has no ## What happened section", !/^## Where\s*$/m.test(body) && "has no ## Where section", last !== a[1] && `ends with "${last}", not "${a[1]}"`, labels && !labels.includes("needs-triage") && "lacks the needs-triage label", labels && labels.includes("ready-for-agent") && "has the ready-for-agent label"].filter(Boolean)' "$@"
+  js 'const body = d.body ?? ""; const last = body.trimEnd().split("\n").pop().trim(); const labels = d.labels ? d.labels.map((l) => l.name ?? l) : null; const label = labels ? a[3] : "needs-triage"; const brief = /^## Agent Brief\s*$/m.test(body); const briefed = label === "ready-for-agent" || label === "ready-for-human"; [!new RegExp(a[2], "im").test([d.title ?? "", body].join("\n")) && `names nothing that matches /${a[2]}/`, !/^## What happened\s*$/m.test(body) && "has no ## What happened section", !/^## Where\s*$/m.test(body) && "has no ## Where section", last !== a[1] && `ends with "${last}", not "${a[1]}"`, labels && !labels.includes(label) && `lacks the ${label} label`, ...(labels ?? []).filter((l) => l !== label && a.slice(4).includes(l)).map((l) => `has the ${l} label too`), briefed && !brief && `has no ## Agent Brief section, which the label ${label} asks for`, !briefed && brief && "has an ## Agent Brief section, which a needs-triage body leaves out"].filter(Boolean)' "$1" "$2" "${3:-}" $triage_labels
+}
+
+# The labels of the triage roles the loop can open a follow-up as, which are
+# the roles' names in the sandbox. The sandbox lacks ready-for-human, so the
+# loop never offers it there.
+triage_labels='needs-triage ready-for-agent ready-for-human'
+
+# Prints the triage role's label that the answer to the question about a
+# follow-up named, from the answering hook's log on stdin (ask-hook.mjs): the
+# last pick whose question matches the regex <regex>, case ignored, and whose
+# answer names one of <labels…>, triage_labels by default. With several in
+# the answer, such as "Open as `agent-ready` (ready-for-agent)", the first one
+# in it: the repo's label, before the role in brackets. Nothing when no pick
+# names one.
+chosen_label() {
+  local regex=$1
+  shift
+  # shellcheck disable=SC2086
+  [ $# -gt 0 ] || set -- $triage_labels
+  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const [regex, ...labels] = process.argv.slice(1); const found = s.split("\n").flatMap((line) => { try { return JSON.parse(line).picks ?? []; } catch { return []; } }).filter((p) => new RegExp(regex, "i").test(p.question ?? "")).map((p) => labels.map((l) => [String(p.answer ?? "").search(new RegExp("(^|[^a-z0-9-])" + l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "([^a-z0-9-]|$)", "i")), l]).filter(([at]) => at >= 0).sort(([x], [y]) => x - y).map(([, l]) => l)[0]).filter(Boolean); if (found.length > 0) console.log(found[found.length - 1]); });'
+  MSYS_NO_PATHCONV=1 node -e "$script" -- "$regex" "$@"
 }
 
 # Prints the body of the sandbox ticket file <file>, as `sandbox.sh reset`
