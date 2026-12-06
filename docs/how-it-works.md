@@ -67,7 +67,7 @@ Because tickets ship one at a time, each worktree starts from a base that alread
 
 ## 3. Implement
 
-A fresh agent gets the implement spec, in the harness **Workers** names for the implement role. It reads the issue and anything it links, builds test-first with the `tdd` skill, runs the full test suite, reviews its own diff against the issue with `code-review`, fixes what that finds, and commits. It doesn't push. Its report names the folder it loaded each of the two skills from. If it can't load one of them, it fails and names the missing skill.
+A fresh agent gets the implement spec, in the harness **Workers** names for the implement role. It reads the issue and anything it links, builds test-first with the `tdd` skill, runs the full test suite, and commits. Then it reviews its own diff against the issue with `code-review`, fixes what that finds, and commits the fixes on top. It doesn't push. Its report names the folder it loaded each of the two skills from. If it can't load one of them, it fails and names the missing skill.
 
 If the worker has a question, it asks the coordinator. The coordinator answers from the ticket and the repo when it can, and otherwise asks you and passes your answer on. The coordinator handles the PR and fix workers' questions the same way.
 
