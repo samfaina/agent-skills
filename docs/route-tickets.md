@@ -34,7 +34,7 @@ Run it again whenever the state changes: after a merge, after triage, or after o
 | `docs/agents/issue-tracker.md` | Where the tickets live and how to read them. Without it, GitHub through `gh`. |
 | `docs/agents/triage-labels.md` | The label for each triage role. Without it, the role names: `needs-triage`, `ready-for-agent` and so on. |
 | The project's rules for tickets | How a kind of ticket its docs prescribe is handled, such as a release checklist, so it isn't read as untriaged. |
-| `CONTEXT.md`, `docs/adr/`, PRDs | The project's vocabulary and decisions, which can put some work first. |
+| `docs/agents/domain.md` and the docs it names, PRDs | The project's vocabulary and decisions, which can put some work first. Without `domain.md`, `GLOSSARY.md` (or `GLOSSARY-MAP.md` and the files it points to) and `docs/adr/`. When neither `GLOSSARY.md` nor `GLOSSARY-MAP.md` exists, as in a repo set up with mattpocock/skills before 1.3.1, the glossary is `CONTEXT.md` (or `CONTEXT-MAP.md` and the files it points to). |
 | The base branch's recent commits | What just merged, so a bug in that code reads as one, and a ticket the code already covers reads as likely done. |
 | Every open ticket | Its labels, body, comments, blockers, parent, open PR or branch, and the code it touches. |
 
