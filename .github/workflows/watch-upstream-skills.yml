@@ -1,18 +1,17 @@
 # Watches files of Matt Pocock's skills that skills/ship-tickets/ship-tickets-loop.md
 # copies, for changes the loop doesn't have.
 #
-# The loop copies them because it can't load them. Installers copy only the
-# ship-tickets folder, and the coordinator doesn't know where Matt's skills live, so a
-# change upstream never reaches the loop. Each week this workflow compares each
-# upstream file with the copy saved in .github/upstream/. The copies live outside
-# skills/ because installers copy each skill's folder to users.
+# The loop can't read these files, so a change upstream never reaches it. Each week
+# this workflow compares each upstream file with the copy saved in .github/upstream/.
+# The copies live outside skills/ because installers copy each skill's folder to users.
 #
 # - .github/upstream/implement-SKILL.md is skills/engineering/implement/SKILL.md. It
 #   feeds the loop's implement spec, which copies the skill's steps: a worker can't
 #   call the skill, because it sets disable-model-invocation.
 # - .github/upstream/AGENT-BRIEF.md is skills/engineering/triage/AGENT-BRIEF.md. It
 #   feeds the Agent Brief that the Open step of the loop's Follow-ups section writes
-#   for a ready-for-agent follow-up.
+#   for a ready-for-agent or ready-for-human follow-up. The coordinator doesn't know
+#   where Matt's skills live, and installers copy only the ship-tickets folder.
 #
 # Each file is compared in its own matrix job, so drift in one never hides drift in
 # the other. When a file differs, its job opens an issue with the diff and the steps
@@ -41,13 +40,13 @@ jobs:
           - upstream_path: skills/engineering/implement/SKILL.md
             saved_copy: .github/upstream/implement-SKILL.md
             title: Matt's implement skill changed
-            copy_note: "The implement spec in `skills/ship-tickets/ship-tickets-loop.md` copies the steps of that skill, so it may be out of date."
-            update_step: "If the change applies to the loop, update the implement spec in `skills/ship-tickets/ship-tickets-loop.md`."
+            loop_part: implement spec
+            copied: the steps of that skill
           - upstream_path: skills/engineering/triage/AGENT-BRIEF.md
             saved_copy: .github/upstream/AGENT-BRIEF.md
             title: Matt's Agent Brief format changed
-            copy_note: "The **Open** step of the loop's Follow-ups section, in `skills/ship-tickets/ship-tickets-loop.md`, copies the Agent Brief format of that file, so it may be out of date."
-            update_step: "If the change applies to the loop, update the Agent Brief in the **Open** step of the loop's Follow-ups section, in `skills/ship-tickets/ship-tickets-loop.md`."
+            loop_part: Agent Brief in the **Open** step of the loop's Follow-ups section
+            copied: the format of that file
     name: compare (${{ matrix.saved_copy }})
     steps:
       - uses: actions/checkout@v4
@@ -59,9 +58,10 @@ jobs:
           UPSTREAM_REPO: mattpocock/skills
           UPSTREAM_PATH: ${{ matrix.upstream_path }}
           SAVED_COPY: ${{ matrix.saved_copy }}
+          SPEC_FILE: skills/ship-tickets/ship-tickets-loop.md
           TITLE: ${{ matrix.title }}
-          COPY_NOTE: ${{ matrix.copy_note }}
-          UPDATE_STEP: ${{ matrix.update_step }}
+          LOOP_PART: ${{ matrix.loop_part }}
+          COPIED: ${{ matrix.copied }}
         run: |
           upstream=$(mktemp)
           gh api "repos/$UPSTREAM_REPO/contents/$UPSTREAM_PATH" \
@@ -90,11 +90,11 @@ jobs:
           {
             printf '`%s` in [%s](https://github.com/%s) no longer matches the copy saved in `%s`. ' \
               "$UPSTREAM_PATH" "$UPSTREAM_REPO" "$UPSTREAM_REPO" "$SAVED_COPY"
-            printf '%s\n\n' "$COPY_NOTE"
+            printf 'The %s in `%s` copies %s, so it may be out of date.\n\n' "$LOOP_PART" "$SPEC_FILE" "$COPIED"
             printf 'Upstream commits for the file: %s\n\n' "$history"
             printf '`````diff\n%s\n`````\n\n' "$changes"
             printf '## To settle it\n\n'
-            printf '1. %s\n' "$UPDATE_STEP"
+            printf '1. If the change applies to the loop, update the %s in `%s`.\n' "$LOOP_PART" "$SPEC_FILE"
             printf '2. Replace the saved copy with the upstream file:\n\n'
             printf '   ```bash\n'
             printf '   gh api repos/%s/contents/%s -H "Accept: application/vnd.github.raw" > %s\n' \
