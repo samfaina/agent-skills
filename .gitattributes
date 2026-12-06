@@ -1,0 +1,3 @@
+# The saved copies of upstream files must match them byte for byte, so check them out
+# with LF on every platform.
+.github/upstream/** text eol=lf
