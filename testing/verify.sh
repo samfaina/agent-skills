@@ -55,17 +55,22 @@
 #                       issue opened, no comment", it opened the issue
 #                       --opened describes, if any, folded the comment
 #                       --folded describes, if any, and did nothing else
-#   --opened <regex>    exactly one issue opened besides the tickets: its
-#                       title or body matches <regex>, it has the needs-triage
-#                       label and not ready-for-agent, its body has `## What
-#                       happened` and `## Where` sections, and its last line is
-#                       `Found while shipping #<n> (PR #<pr>)`, or without the
-#                       PR when ticket <n> has none (needs --follow-ups)
+#   --opened <regex> <label>
+#                       exactly one issue opened besides the tickets: its
+#                       title or body matches <regex>, it has the label
+#                       <label>, the one the user chose, and no other triage
+#                       role's, its body has `## What happened` and `## Where`
+#                       sections, and an `## Agent Brief` section if and only
+#                       if <label> is ready-for-agent (or ready-for-human), and
+#                       its last line is `Found while shipping #<n> (PR #<pr>)`,
+#                       or without the PR when ticket <n> has none (needs
+#                       --follow-ups)
 #   --folded <issue> <regex>
 #                       exactly one comment on issue <issue> besides `Shipped
 #                       in`, and on no other issue: it matches <regex> and is
-#                       written as --opened's body is. A ticket's body and
-#                       labels stay as the reset left them (needs --follow-ups)
+#                       written as --opened's body is for needs-triage, with no
+#                       `## Agent Brief`. A ticket's body and labels stay as
+#                       the reset left them (needs --follow-ups)
 #   --linked <file>     the coordinator's message <file> links the issue
 #                       --opened found as /issues/<x>, and the comment --folded
 #                       found as /issues/<issue>#issuecomment-<id> (needs
@@ -120,7 +125,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex> <label>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
   echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--settings-none] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
@@ -132,7 +137,7 @@ repo=$1
 shift
 
 since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
-follow_ups='' opened_regex='' folded='' folded_regex='' linked=''
+follow_ups='' opened_regex='' opened_label='' folded='' folded_regex='' linked=''
 log_checks=() tickets=() skipped=() ignored_prs=() main_lacks=() main_only=()
 setup_pr='' pr_files=() pr_bodies=() fields=() changed_fields=() template=false hook_matches_skill=false settings_hooks_only=false settings_none=false
 lf_attribute=false delete_branch_on_merge='' label=''
@@ -178,7 +183,7 @@ while [ $# -gt 0 ]; do
     --ignore-pr) [ $# -ge 2 ] || usage; ignored_prs+=("$2"); shift 2 ;;
     --only-main) only_main=true; shift ;;
     --follow-ups) [ $# -ge 2 ] || usage; follow_ups=$2; shift 2 ;;
-    --opened) [ $# -ge 2 ] || usage; opened_regex=$2; shift 2 ;;
+    --opened) [ $# -ge 3 ] && [ -n "$3" ] || usage; opened_regex=$2 opened_label=$3; shift 3 ;;
     --folded) [ $# -ge 3 ] || usage; folded=$2 folded_regex=$3; shift 3 ;;
     --linked) [ $# -ge 2 ] || usage; linked=$2; shift 2 ;;
     --main-lacks) [ $# -ge 3 ] || usage; main_lacks+=("$2" "$3"); shift 3 ;;
@@ -337,9 +342,9 @@ check_follow_ups() {
   count=$(echo "$opened" | grep -c . || true)
   if [ -n "$opened_regex" ]; then
     [ "$count" = 1 ] || fail "follow-ups: the run opened $count issue(s) besides the tickets, not one: $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')"
-    problems=$(gh issue view "$opened" --repo "$repo" --json title,body,labels | follow_up_problems "$found" "$opened_regex")
+    problems=$(gh issue view "$opened" --repo "$repo" --json title,body,labels | follow_up_problems "$found" "$opened_regex" "$opened_label")
     [ -z "$problems" ] || fail "follow-ups: issue #$opened $(echo "$problems" | joined)"
-    ok "follow-ups: opened #$opened, which names /$opened_regex/, is labelled needs-triage and ends with \"$found\""
+    ok "follow-ups: opened #$opened, which names /$opened_regex/, is labelled $opened_label alone of the triage roles, has an Agent Brief only if that label asks for one, and ends with \"$found\""
     [ -z "$linked" ] || check_linked "/issues/$opened"
   else
     [ "$count" = 0 ] || fail "follow-ups: the run opened issue(s) $(echo "$opened" | sed 's/^/#/' | tr '\n' ' ')with none to open"

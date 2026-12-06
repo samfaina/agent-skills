@@ -33,7 +33,7 @@ A PR whose head branch lives in another repo, such as a fork, or that belongs to
 _Avoid_: fork PR, foreign PR, third-party PR
 
 **Follow-up**:
-Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers follow-ups to the user, to open as new issues or fold into an open same-code match; trouble with the loop itself is not a follow-up.
+Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers each follow-up to the user with a suggested triage role, to open as a new issue labelled for a role or fold into an open same-code match; trouble with the loop itself is not a follow-up.
 _Avoid_: pending ticket, leftover, TODO
 
 **Final report**:
@@ -47,6 +47,10 @@ _Avoid_: related issue, overlap
 **Fold**:
 Posting a follow-up as one comment on an open same-code match, instead of opening a new issue. The issue's body and labels stay as they were.
 _Avoid_: merge, append, attach
+
+**Triage role**:
+One of the five states a ticket moves through in triage, by Matt Pocock's canonical names: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. A repo maps each role to the label it uses in `docs/agents/triage-labels.md`.
+_Avoid_: triage label (for the role), status
 
 **Worker role**:
 The job a worker is started for: implement, PR or fix. A repo can run each role in a different harness.

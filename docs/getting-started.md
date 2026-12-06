@@ -50,7 +50,7 @@ Open a session in an Orca terminal, inside the repo, and run:
 
 It works in three steps.
 
-1. **Preflight.** It checks that `gh` is logged in, that `orca` is on your `PATH` and serves its orchestration guide, that the session runs in an Orca terminal, that the repo has a `ready-for-agent` label, and that your copy of the skills is the latest release. It offers to create the label. Anything else that fails is reported with the fix, and setup carries on.
+1. **Preflight.** It checks that `gh` is logged in, that `orca` is on your `PATH` and serves its orchestration guide, that the session runs in an Orca terminal, that the repo has the label of the `ready-for-agent` triage role (`ready-for-agent`, unless `docs/agents/triage-labels.md` maps it to another), and that your copy of the skills is the latest release. It offers to create the label. Anything else that fails is reported with the fix, and setup carries on.
 2. **Gather.** It fills in every field of [`shipping.md`](shipping-md) from what the repo already says: allowed merge methods, the auto-delete-branch setting, CI workflows and recent check runs, past branch names, the PR template or recent PR bodies. It asks you about the fields it can't settle, with its best guess as the first option. Two of them no repo setting covers: **Merge approval** (it proposes `ask`) and **Workers**, the harness each worker runs in (it proposes `claude`). If GitHub doesn't delete merged branches, and either **After merge** isn't set yet, as on a first setup, or it deletes the branch and **Merge approval** is `auto`, it asks whether to turn on "Automatically delete head branches", proposing **Yes**: the loop then has no branch to delete after each merge, a step Claude Code's auto mode may refuse. It changes the setting only if you pick **Yes**, and writes the deletion step into **After merge** if you pick **No** or the change fails. Once it knows which harness runs the implement worker, it checks that the worker will load the `tdd` and `code-review` from mattpocock/skills and not another skill with the same name. [Harnesses](harnesses#workers) explains the check. If you pick `auto` for Merge approval, it offers the [merge hook](shipping-md#the-merge-hook-for-claude-codes-auto-mode), which lets a coordinator in Claude Code's auto mode merge the repo's own PRs without asking, and asks you about a PR from a fork.
 3. **Open the PR.** It writes `docs/agents/shipping.md`, plus the merge hook's files in `.claude/` and `.gitattributes`, in a separate worktree, so your checkout isn't touched, and shows them to you. It asks for your go-ahead: pick **Go ahead** and it opens a PR, or **Stop** and it removes the worktree and opens none.
 
@@ -66,7 +66,7 @@ Each ticket is one GitHub issue that a worker can finish without asking around:
 - **Links to specs or parent issues** when the ticket depends on them. The worker reads what the issue links.
 - **Dependencies** as GitHub blocking links, or `Blocked by: #12, #15` lines in the body. A ticket ships only once all its blockers are closed.
 
-Label the ones that are ready `ready-for-agent`, or pass issue numbers to the skill.
+Label the ones that are ready `ready-for-agent`, or the label `docs/agents/triage-labels.md` maps that role to, or pass issue numbers to the skill. After each run, the loop asks you about each follow-up its workers found, suggesting whether it needs triage or is ready for an agent, and opens it with the label you pick.
 
 ## Ship
 

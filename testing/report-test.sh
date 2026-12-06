@@ -79,19 +79,24 @@ check "OpenCode: ran is the commands" \
   'gh pr checks 7 --watch' \
   "$(transcript ran < "$work/opencode.log")"
 
-# The final report comes before the follow-ups question, the coordinator's
-# AskUserQuestion with an option labelled None, and the last message after
-# it. final is the last message with text before that question; a merge
-# question before it, with no None option, doesn't count.
+# The final report comes before the first follow-ups question, the
+# coordinator's AskUserQuestion about a follow-up, with an option that opens
+# it as a label, and the last message after them. final is the last message
+# with text before that question; a merge question before it, with no such
+# option, doesn't count, and neither does the question about a later
+# follow-up.
 cat > "$work/follow-ups.log" <<'EOF'
 {"type":"system","subtype":"init"}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Merge https://github.com/o/r/pull/7?","options":[{"label":"Merge"},{"label":"Stop"}]}]}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Merge"}]}}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"text","text":"ship-tickets 0.9.0. #1 merged: https://github.com/o/r/pull/7"}]}}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"text","text":"Follow-ups:\n1. reverse()"}]}}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"Act on these follow-ups?","options":[{"label":"All"},{"label":"Ninguno (Recomendado)"},{"label":"Choose"}]}]}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Choose"}]}}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"text","text":"Opened https://github.com/o/r/issues/9"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"Añadir reverse() (de #3). Sugerido: ready-for-agent.","options":[{"label":"Abrir como `ready-for-agent` (Recomendado)"},{"label":"Abrir como `needs-triage`"},{"label":"Saltar"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Abrir como `ready-for-agent` (Recomendado)"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"text","text":"Next follow-up."}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"tool_use","id":"q3","name":"AskUserQuestion","input":{"questions":[{"question":"Split src/index.js (from #3).","options":[{"label":"Open as `needs-triage`"},{"label":"Fold into #4"},{"label":"Skip"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q3","content":"Fold into #4"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m5","content":[{"type":"text","text":"Opened https://github.com/o/r/issues/9"}]}}
 EOF
 check "final: the last message with text before the follow-ups question, with the text of its own message" \
   "$(printf '%s\n%s' 'Follow-ups:' '1. reverse()')" "$(transcript final < "$work/follow-ups.log")"
@@ -386,21 +391,50 @@ check "comments_on: across pages, PR comments aside" '["## What happened","Found
 # follow_up_problems: what is wrong with a follow-up the run opened or folded,
 # from its JSON on stdin, one problem per line. Each body has a `## What
 # happened` and a `## Where` section and ends with the Found while shipping
-# line. An issue, which has labels, has needs-triage and not ready-for-agent.
+# line. An issue, which has labels, has the label chosen in the answer and no
+# other triage role's, and an `## Agent Brief` section if and only if that
+# label is ready-for-agent's or ready-for-human's, whose body is the same plus
+# why an agent can't do it. A comment, a fold, has none.
 good_body='## What happened\n\nThe worker was asked for `reverse(text)`.\n\n## Where\n\n`src/index.js`\n\nFound while shipping #3 (PR #12)\n'
-problems() { follow_up_problems 'Found while shipping #3 (PR #12)' "$1"; }
-check "follow_up_problems: none for a good issue" '' \
-  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "$good_body" | problems 'reverse')"
+brief_body='## What happened\n\nThe worker was asked for `reverse(text)`.\n\n## Where\n\n`src/index.js`\n\n## Agent Brief\n\n**Category:** enhancement\n\nFound while shipping #3 (PR #12)\n'
+problems() { follow_up_problems 'Found while shipping #3 (PR #12)' "$@"; }
+check "follow_up_problems: none for a good needs-triage issue" '' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "$good_body" | problems 'reverse' needs-triage)"
+check "follow_up_problems: none for a good ready-for-agent issue, with its Agent Brief" '' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":[{"name":"ready-for-agent"},{"name":"enhancement"}]}' "$brief_body" | problems 'reverse' ready-for-agent)"
 check "follow_up_problems: the regex may match the title alone" '' \
-  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "${good_body//reverse(text)/a function}" | problems 'reverse')"
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "${good_body//reverse(text)/a function}" | problems 'reverse' needs-triage)"
 check "follow_up_problems: none for a good comment, which has no labels" '' \
   "$(printf '{"body":"%s"}' "$good_body" | problems 'src/index\.js')"
 check "follow_up_problems: each problem of a bad issue" \
   "$(printf '%s\n' 'names nothing that matches /split/' 'has no ## Where section' \
-    'ends with "Found while shipping #3", not "Found while shipping #3 (PR #12)"' 'lacks the needs-triage label' 'has the ready-for-agent label')" \
-  "$(printf '{"title":"Add reverse()","body":"%s","labels":["ready-for-agent"]}' '## What happened\n\nx\n\nFound while shipping #3\n' | problems 'split')"
+    'ends with "Found while shipping #3", not "Found while shipping #3 (PR #12)"' 'lacks the needs-triage label' 'has the ready-for-agent label too')" \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["ready-for-agent"]}' '## What happened\n\nx\n\nFound while shipping #3\n' | problems 'split' needs-triage)"
+check "follow_up_problems: a ready-for-agent issue with no Agent Brief" 'has no ## Agent Brief section, which the label ready-for-agent asks for' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["ready-for-agent"]}' "$good_body" | problems 'reverse' ready-for-agent)"
+check "follow_up_problems: a needs-triage issue with an Agent Brief" 'has an ## Agent Brief section, which a needs-triage body leaves out' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["needs-triage"]}' "$brief_body" | problems 'reverse' needs-triage)"
+check "follow_up_problems: a ready-for-human issue has its Agent Brief too" '' \
+  "$(printf '{"title":"Add reverse()","body":"%s","labels":["ready-for-human"]}' "$brief_body" | problems 'reverse' ready-for-human)"
 check "follow_up_problems: a comment with no What happened section" 'has no ## What happened section' \
   "$(printf '{"body":"%s"}' "${good_body//What happened/Summary}" | problems 'src/index\.js')"
+check "follow_up_problems: a comment with an Agent Brief" 'has an ## Agent Brief section, which a needs-triage body leaves out' \
+  "$(printf '{"body":"%s"}' "$brief_body" | problems 'src/index\.js')"
+
+# chosen_label: the triage role's label that the answer to the question about
+# a follow-up named, from the answering hook's log on stdin: the last pick
+# whose question matches <regex> and whose answer names one of the roles'
+# labels. Nothing when no pick does.
+cat > "$work/asks.jsonl" <<'EOF'
+{"at":"2026-12-06T10:00:00Z","decision":"answer","picks":[{"question":"Merge https://github.com/o/r/pull/7 (Add reverse helper)?","entry":2,"intent":"merge","answer":"Merge"}]}
+{"at":"2026-12-06T11:00:00Z","decision":"answer","picks":[{"question":"Split src/index.js into modules; the note also asked for reverse() (from #3).","entry":0,"intent":"fold","answer":"Fold into #4"}]}
+{"at":"2026-12-06T11:01:00Z","decision":"answer","picks":[{"question":"Add reverse(text) to src/index.js (from #3). Suggested: ready-for-agent.","entry":1,"intent":"first","answer":"Open as `ready-for-agent` (Recommended)"}]}
+{"at":"2026-12-06T11:02:00Z","decision":"answer","picks":[{"question":"Typo in README.md (from #1).","entry":5,"intent":"skip","answer":"Skip"}]}
+EOF
+check "chosen_label: the label the answer named" ready-for-agent "$(chosen_label reverse < "$work/asks.jsonl")"
+check "chosen_label: a label shown with its role in brackets is the repo's" agent-ready \
+  "$(sed 's/`ready-for-agent` (Recommended)/`agent-ready` (ready-for-agent)/' "$work/asks.jsonl" | chosen_label reverse agent-ready needs-triage)"
+check "chosen_label: nothing when no answer names a label" '' "$(chosen_label README < "$work/asks.jsonl")"
 
 # ticket_title_regex: a ticket's title as plain text, for 3.1's merge
 # questions, whose titles hold parentheses.

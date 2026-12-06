@@ -12,7 +12,7 @@ Agent skills that ship GitHub tickets for you, from Claude Code, OpenCode or ano
 | `/ship-tickets [ask\|auto] [#n…]` | Ships the tickets one at a time: implement, open the PR, wait for CI, merge. With **Merge approval** `ask` it waits for your approval before each merge; with `auto` it merges as soon as the PR's checks are green. Either way it stops if a merge turns the base branch red. |
 | `/route-tickets [direction]` | Lays out the route through the repo's open tickets, triaged or not: the order to take them in given the project's state right now, and what each step asks for. A ticket moves ahead of the order it was opened in only for a reason it names, such as a bug in code the next ticket builds on. Read-only, and independent of the other skills. |
 
-With no issue numbers, `/ship-tickets` takes every open issue labelled `ready-for-agent`. Without `ask` or `auto`, it uses the **Merge approval** field in `shipping.md`, which defaults to `ask`.
+With no issue numbers, `/ship-tickets` takes every open issue labelled `ready-for-agent`, or with the label `docs/agents/triage-labels.md` maps that role to. After the final report, it asks about each follow-up its workers found, one question each, suggesting a triage role and opening it with the label you pick. Without `ask` or `auto`, it uses the **Merge approval** field in `shipping.md`, which defaults to `ask`.
 
 ## Requirements
 
@@ -47,7 +47,7 @@ Use one or the other in a given harness: installing both gives every skill twice
 
 1. In the repo you want to ship from, run `/setup-ship-tickets`. It reports anything missing and opens a PR with `docs/agents/shipping.md`.
 2. Merge that PR. The loop reads the file from the default branch.
-3. Label the issues you want shipped `ready-for-agent`, or pass their numbers.
+3. Label the issues you want shipped `ready-for-agent` (or your repo's label for that role, from `docs/agents/triage-labels.md`), or pass their numbers.
 4. Run `/ship-tickets`. With **Merge approval** `ask` you approve each merge yourself. Once you trust the loop, set it to `auto` in `shipping.md`, or run `/ship-tickets auto`.
 
 When a ticket can't be finished, the loop stops and leaves its worktree and PR as they are, so you can see what happened. The [troubleshooting page](https://samfaina.github.io/agent-skills/troubleshooting) covers each stop.

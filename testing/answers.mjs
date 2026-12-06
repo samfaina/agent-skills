@@ -26,14 +26,20 @@ export const INTENTS = {
   'go-on': ['go on', 'continue', 'carry on', 'seguir', 'seguir adelante', 'continuar'],
   skip: ['skip', 'skip it', 'saltar', 'saltarlo', 'omitir', 'omitirlo'],
   'ship-anyway': ['ship anyway', 'ship it anyway', 'enviar igualmente', 'enviarlo igualmente', 'enviar de todos modos', 'enviar igual', 'shippear igualmente', 'shipear igualmente'],
-  none: ['none', 'ninguno', 'ninguna', 'nada'],
   // The merge question's options. request-changes only checks that the
   // question offers it: a case asks for changes with `text:<note>`.
   merge: ['merge', 'merge it', 'merge now', 'mergear', 'mergearlo', 'hacer merge', 'fusionar'],
   'request-changes': ['request changes', 'pedir cambios', 'solicitar cambios'],
-  // The follow-ups question's options. all only checks that it is offered.
-  all: ['all', 'todos', 'todas', 'todo'],
-  choose: ['choose', 'elegir', 'escoger', 'seleccionar'],
+  // The question about each follow-up, after the final report, offers to open
+  // it, fold it, or skip it (skip, above). Opening it as a triage role's
+  // label: a label that starts with one of these, followed by the label, such
+  // as "Open as `needs-triage`" or "Abrir como `agent-ready` (ready-for-agent)",
+  // or opening it without a label when the repo has none of the roles'. A
+  // question offers two or three of them, so a run picks the suggested one,
+  // the first, with `first`: open only checks what was offered or answered.
+  // lib.sh's follow_ups_when matches the same labels.
+  open: ['open as', 'open it as', 'open with', 'open it with', 'open labelled', 'open labeled', 'open without a label', 'open it without a label', 'open without label',
+    'abrir como', 'abrirlo como', 'abrir con', 'abrirlo con', 'abrir sin etiqueta', 'abrirlo sin etiqueta', 'crear como', 'crearlo como', 'crear con', 'crearlo con', 'crear sin etiqueta', 'crearlo sin etiqueta'],
   // Folding a follow-up into an open same-code match: a label that starts
   // with one of these, followed by the issue, such as "Fold into #4" or
   // "Comentario en #4", as a fold is a comment on the issue.

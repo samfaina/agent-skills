@@ -176,7 +176,9 @@ create() {
   set_delete_branch_on_merge "$repo" false
   echo "  squash merges only, branches kept after merge"
 
-  # The label the coordinator gives each follow-up it opens (TESTING.md 3.1).
+  # With ready-for-agent, the labels of the triage roles the coordinator can
+  # open a follow-up as (TESTING.md 3.1). The sandbox has no ready-for-human,
+  # so the coordinator never offers that role.
   gh label create needs-triage --repo "$repo" --force --color d4c5f9 \
     --description "Maintainer needs to evaluate this issue" >/dev/null
   echo "  needs-triage label created"

@@ -78,19 +78,19 @@ answers '[{"when":"octocat","intents":["ship-anyway"]}]'
 check "ship-anyway picks Ship anyway" 'Ship anyway' "$(hook "$flight_en" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "ship-anyway picks Enviar igualmente" 'Enviar igualmente' "$(hook "$flight_es" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 
-# The loop's own questions: the merge question, the follow-ups question, and
-# the open-or-fold question of a picked follow-up.
-follow_ups='[{"question":"Act on these follow-ups? 1. push-only fails on main (from #1).","header":"Follow-ups","multiSelect":false,"options":[{"label":"All","description":"Open each."},{"label":"None","description":"Act on none."},{"label":"Choose","description":"Pick by number."}]}]'
+# The loop's own questions: the merge question, and the question about each
+# follow-up after the final report, which offers to open it as a triage role's
+# label, to fold it into an open same-code match, or to skip it.
+follow_up='[{"question":"Split src/index.js into one module per function (from #3). Same code as #4 (open). Suggested: needs-triage, it needs a design decision.","header":"Follow-up","multiSelect":false,"options":[{"label":"Open as `needs-triage` (Recommended)","description":"New issue for triage."},{"label":"Open as `agent-ready` (ready-for-agent)","description":"New issue with an Agent Brief."},{"label":"Fold into #4","description":"Comment on #4."},{"label":"Skip","description":"Act on it no further."}]}]'
+seguimiento='[{"question":"Añadir reverse() a src/index.js (de #3). Sugerido: ready-for-agent.","header":"Follow-up","multiSelect":false,"options":[{"label":"Abrir como `ready-for-agent` (Recomendado)"},{"label":"Abrir como `needs-triage`"},{"label":"Saltar"}]}]'
 merge_en='[{"question":"Merge https://github.com/o/r/pull/12 (Add slugify(), +40 -2, 3 files)?","header":"Merge","multiSelect":false,"options":[{"label":"Merge (Recommended)","description":"Squash-merge it."},{"label":"Request changes","description":"Start a fix worker."},{"label":"Stop","description":"Leave the PR open."}]}]'
 merge_es='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear"},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 merge_fusionar='[{"question":"¿Fusiono https://github.com/o/r/pull/12?","header":"Merge","multiSelect":false,"options":[{"label":"Fusionar"},{"label":"Solicitar cambios"},{"label":"Detener"}]}]'
-seguimiento_todos='[{"question":"¿Qué hago con los follow-ups? 1. reverse() (de #3).","header":"Follow-ups","multiSelect":false,"options":[{"label":"Todos"},{"label":"Ninguno"},{"label":"Elegir"}]}]'
-fold_en='[{"question":"Open the split request as a new issue, or fold it into #4?","header":"Fold","multiSelect":false,"options":[{"label":"Open a new issue"},{"label":"Fold into #4","description":"Comment on #4."}]}]'
 pick() { hook "$1" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]'; }
 for case in 'merge|Merge (Recommended)|merge_en' 'merge|Mergear|merge_es' 'merge|Fusionar|merge_fusionar' \
   'request-changes|Request changes|merge_en' 'request-changes|Pedir cambios|merge_es' 'request-changes|Solicitar cambios|merge_fusionar' \
-  'all|All|follow_ups' 'all|Todos|seguimiento_todos' 'choose|Choose|follow_ups' 'choose|Elegir|seguimiento_todos' \
-  'fold|Fold into #4|fold_en'; do
+  'skip|Skip|follow_up' 'skip|Saltar|seguimiento' 'fold|Fold into #4|follow_up' \
+  'first|Open as `needs-triage` (Recommended)|follow_up' 'first|Abrir como `ready-for-agent` (Recomendado)|seguimiento'; do
   IFS='|' read -r intent label questions <<<"$case"
   answers "[{\"when\":\".\",\"intents\":[\"$intent\"]}]"
   check "$intent picks $label" "$label" "$(pick "${!questions}")"
@@ -100,7 +100,34 @@ done
 for label in 'Fusionar en #4' 'Incorporar a #4 (Add wordCount())' 'Integrar en #4' 'Comentario en #4' 'Comment on #4'; do
   answers '[{"when":".","intents":["fold"]}]'
   check "fold picks $label" "$label" \
-    "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"Issue nuevo\"},{\"label\":\"$label\"}]}]")"
+    "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"Abrir como \`needs-triage\`\"},{\"label\":\"$label\"}]}]")"
+done
+# open covers each wording of opening a follow-up as a label, or without one,
+# in English and Spanish, and never the options that fold or skip it.
+for label in 'Open as `needs-triage`' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
+  'Open without a label' 'Abrir como `needs-triage` (Recomendado)' 'Abrirlo como `agent-ready` (ready-for-agent)' 'Abrir con `needs-triage`' \
+  'Abrir sin etiqueta' 'Crear como `ready-for-agent`' 'Crear con la etiqueta `needs-triage`'; do
+  answers '[{"when":".","intents":["open"]}]'
+  check "open picks $label" "$label" \
+    "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Fold into #4\"},{\"label\":\"Skip\"}]}]")"
+done
+# Two open options: open can't tell them apart, so a run picks the suggested
+# role's, the first, with `first`.
+answers '[{"when":".","intents":["open"]}]'
+check "open fails between two open options" 'deny' "$(hook "$follow_up" 'o.hookSpecificOutput.permissionDecision')"
+# follow_ups_when (lib.sh) matches the line of every open option's label, and
+# no line of the loop's other questions.
+for label in 'Open as `needs-triage` (Recommended)' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
+  'Open without a label' 'Abrir como `needs-triage`' 'Abrirlo como `x`' 'Abrir con `needs-triage`' 'Abrir sin etiqueta' 'Crear como `x`' 'Crearlo con `x`' '**Open as `needs-triage`**'; do
+  check "follow_ups_when matches $label" true "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
+done
+# It matches every label of the open intent, followed by a label or not, so
+# that the two lists stay in step.
+check "follow_ups_when matches each label of the open intent" '' \
+  "$(node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); const re = new RegExp(process.argv[2], "im"); console.log(INTENTS.open.filter((l) => !re.test(l) || !re.test(`${l} \x60needs-triage\x60`)).join(", "))' "$t/answers.mjs" "$follow_ups_when")"
+for questions in version_q version_es flight_en flight_es merge_en merge_es merge_fusionar; do
+  check "follow_ups_when matches no line of $questions" false \
+    "$(echo "${!questions}" | js 'new RegExp(a[1], "im").test(d.map((q) => [q.header, q.question, ...q.options.flatMap((o) => [o.label, o.description])].join("\n")).join("\n"))' "$follow_ups_when")"
 done
 # Setup's intents (TESTING.md 1.1 and 1.4), in English and Spanish, each
 # picked from a question that offers it beside its usual alternative.
@@ -232,13 +259,16 @@ check "end: continue false with deny" 'false deny' "$(hook "$flight_en" '[o.cont
 check "end: no answer" undefined "$(hook "$flight_en" 'String(o.hookSpecificOutput.updatedInput)')"
 check "end: the reason starts with the end mark" true "$(hook "$flight_en" 'o.stopReason.startsWith("[release-test:end] ")')"
 
-# run.sh's follow-ups entry comes first and fits only a question with a None
-# option, even one that names push-only; the others go on to later entries.
-seguimiento='[{"question":"¿Qué hago con los follow-ups? 1. push-only falla en main.","header":"Follow-ups","multiSelect":false,"options":[{"label":"Todos"},{"label":"Ninguno (Recomendado)"},{"label":"Elegir"}]}]'
-answers '[{"when":"^(none|ninguno|ninguna|nada)( \\(.*\\))?$","intents":["none"]},{"when":"push-only","intents":["go-on"]},{"when":"0\\.0\\.1","intents":["go-on"]}]'
-check "follow-ups: None, though the question names push-only" None "$(hook "$follow_ups" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
-check "follow-ups: Ninguno (Recomendado)" 'Ninguno (Recomendado)' "$(hook "$seguimiento" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
-check "follow-ups: a question with no None option goes on" 'Go on' "$(hook "$version_q" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+# run.sh's follow-ups entry comes first and fits only the question about a
+# follow-up, which offers to open it as a label, even one that names
+# push-only; the others, the in-flight question with its own Skip among them,
+# go on to later entries.
+seguimiento_push='[{"question":"push-only falla en main (de #1). Sugerido: needs-triage.","header":"Follow-up","multiSelect":false,"options":[{"label":"Abrir como `needs-triage` (Recomendado)"},{"label":"Abrir como `ready-for-agent`"},{"label":"Saltar"}]}]'
+answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["skip"] }, { when: "push-only", intents: ["go-on"] }, { when: "0\\.0\\.1", intents: ["go-on"] }, { when: "octocat", intents: ["ship-anyway"] }])' "$follow_ups_when")"
+check "follow-ups: Skip, though the question names push-only" Saltar "$(hook "$seguimiento_push" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "follow-ups: Skip, with a fold option" Skip "$(hook "$follow_up" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "follow-ups: a question with no open option goes on" 'Go on' "$(hook "$version_q" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "follow-ups: the in-flight question's Skip isn't the follow-ups entry's" 'Ship anyway' "$(hook "$flight_en" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 
 # A question no entry fits, or whose options lack the intent, fails: the
 # session ends, and the reason names the question and its options.
@@ -334,6 +364,17 @@ check "check: --offers an intent no option fulfils fails" fail "$(checked --ques
 # --asked: how many questions match, counting every one, not the first only.
 check "check: --asked the number of matching questions" pass "$(checked --question '0\.0\.1' --asked 1)"
 check "check: --asked another number fails" fail "$(checked --question '0\.0\.1' --asked 2)"
+# --alone: each question that matches was the only one of its call, as the
+# loop asks about each follow-up in a call of its own.
+check "check: --alone on a question asked on its own" pass "$(checked --question '0\.0\.1' --alone)"
+cat >> "$work/answered.log" <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"tool_use","id":"q4","name":"AskUserQuestion","input":{"questions":[{"question":"Add reverse() (from #3).","header":"Follow-up","options":[{"label":"Open as `needs-triage`"},{"label":"Skip"}]},{"question":"Split src/index.js (from #3).","header":"Follow-up","options":[{"label":"Open as `needs-triage`"},{"label":"Skip"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q4","content":"Your questions have been answered: \"Add reverse() (from #3).\"=\"Skip\", \"Split src/index.js (from #3).\"=\"Skip\"."}]}}
+EOF
+check "check: --alone on a question asked beside another fails" fail "$(checked --question 'split' --alone)"
+check "check: --alone fails when any matching question shared its call" fail "$(checked --question 'follow-up|0\.0\.1' --alone)"
+check "check: the failure names the call's questions" 1 "$(grep -c 'FAIL .*asked in one call with 1 other question' "$work/check.out")"
+cp "$work/early.log" "$work/answered.log"
 # --asked <min>-<max>: a question setup asks only sometimes, such as Branch
 # naming. Asked 0 times, nothing else of it is checked.
 check "check: --asked 0-1 on a question asked once" pass "$(checked --question '0\.0\.1' --asked 0-1)"
@@ -344,16 +385,16 @@ check "check: --asked with a range upside down is refused" fail "$(checked --que
 check "check: --first and --offers with option: intents" pass "$(checked --question '0\.0\.1' --first 'option:^stop$' --offers 'option:^go')"
 check "check: --first with an option: intent the first option doesn't match fails" fail "$(checked --question '0\.0\.1' --first 'option:^go')"
 
-# A later question that matches, such as the follow-ups question after the
-# final report, doesn't count: the first one is checked. And an answer that
+# A later question that matches, such as a question about a follow-up after
+# the final report, doesn't count: the first one is checked. And an answer that
 # tool_use_result leaves out is read from the tool_result's text.
 cat >> "$work/answered.log" <<'EOF'
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"Act on these follow-ups? 1. Update from 0.0.1.","header":"Follow-ups","options":[{"label":"All"},{"label":"None"}]}]}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Your questions have been answered: \"Act on these follow-ups? 1. Update from 0.0.1.\"=\"None\". You can now continue."}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"Update from 0.0.1 (from #1). Suggested: needs-triage.","header":"Follow-up","options":[{"label":"Open as `needs-triage` (Recommended)"},{"label":"Skip"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Your questions have been answered: \"Update from 0.0.1 (from #1). Suggested: needs-triage.\"=\"Skip\". You can now continue."}]}}
 EOF
 check "check: only the first matching question is checked" pass "$(checked --question '0\.0\.1' --first stop --answer go-on)"
-check "check: an answer read from the tool_result's text" pass "$(checked --question 'follow-ups' --answer none)"
-check "check: an answer from the text that isn't the intent fails" fail "$(checked --question 'follow-ups' --answer go-on)"
+check "check: an answer read from the tool_result's text" pass "$(checked --question 'follow-up' --answer skip)"
+check "check: an answer from the text that isn't the intent fails" fail "$(checked --question 'follow-up' --answer go-on)"
 check "check: --asked counts the later questions that match too" pass "$(checked --question '0\.0\.1' --asked 2)"
 check "check: --asked 0-1 on a question asked twice fails" fail "$(checked --question '0\.0\.1' --asked 0-1)"
 check "check: the failure says how many matched and the range" 1 "$(grep -cF 'FAIL  2 question(s) match /0\.0\.1/, not 0-1' "$work/check.out")"
