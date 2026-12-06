@@ -114,7 +114,7 @@ nav_order: 1
     <div><h3>Your session</h3><p>Picks the order, starts the workers, checks their work, waits for CI and merges.</p></div>
   </div>
   <div class="workers">
-    <div class="worker worker--implement"><span class="k">worker 01</span><h3>Implement</h3><p>Builds the ticket test-first, reviews its own diff, commits.</p><div class="accept"><small>accepted when</small>The branch has commits and a clean working tree.</div></div>
+    <div class="worker worker--implement"><span class="k">worker 01</span><h3>Implement</h3><p>Builds the ticket test-first, commits, reviews its own diff, commits the fixes.</p><div class="accept"><small>accepted when</small>The branch has commits and a clean working tree.</div></div>
     <div class="worker worker--pr"><span class="k">worker 02</span><h3>PR</h3><p>Pushes the branch and opens the PR in your repo's format.</p><div class="accept"><small>accepted when</small>The PR exists on the ticket's branch and its body says <code>Closes #&lt;n&gt;</code>.</div></div>
     <div class="worker worker--fix"><span class="k">worker 03</span><h3>Fix</h3><p>Fixes a red CI run, or the changes you asked for in review.</p><div class="accept"><small>accepted when</small>The fix is pushed.</div></div>
   </div>
