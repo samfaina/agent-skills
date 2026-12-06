@@ -264,8 +264,20 @@ After the final report, whether the loop finished or stopped, offer the follow-u
    If no one can answer ("When no one can answer" above), end your last message, the one with the final report, with each follow-up as its question would show it, its suggested label and reason included, and open and fold none, not even for a question answered before.
 3. **Open.** For each follow-up the user chose to open, write its body with your file-writing tool, outside the repo, by the role the user chose:
    - `needs-triage`, or "Open without a label": two sections, `## What happened`, what the worker saw, and `## Where`, the files or lines it named. The body describes the problem as the worker saw it: the fix and its scope are for triage to set, since the agent that ships the issue later reads any limit written here as a fence.
-   - `ready-for-agent`: the same two sections, then an `## Agent Brief` section written as Matt Pocock's `triage` skill describes in its `AGENT-BRIEF.md`: category, summary, current behavior, desired behavior, key interfaces, acceptance criteria and out of scope. The user's answer is the triage, so this brief sets the fix and its scope.
+   - `ready-for-agent`: the same two sections, then an `## Agent Brief` section, the contract the agent that ships the issue works from. The user's answer is the triage, so this brief sets the fix and its scope. Write it as below, adapted from the `AGENT-BRIEF.md` of Matt Pocock's `triage` skill.
    - `ready-for-human`: the same as `ready-for-agent`, and the brief also says why an agent can't do it.
+
+   An Agent Brief has these fields, each a bold label followed by its text:
+
+   - **Category:** `bug` or `enhancement`.
+   - **Summary:** what needs to happen, in one line.
+   - **Current behavior:** what happens now: the broken behavior for a bug, the status quo for an enhancement.
+   - **Desired behavior:** what should happen once the work is done, edge cases and error conditions included.
+   - **Key interfaces:** the types, function signatures and config shapes that change, and how.
+   - **Acceptance criteria:** a `- [ ]` list of concrete criteria, each one testable on its own.
+   - **Out of scope:** what the issue must not change, such as adjacent features that seem related.
+
+   The issue may wait for weeks while the code changes, so the brief names interfaces and behavior, never file paths or line numbers: those go stale, and `## Where` already gives them as the worker saw them. It says what the code should do, not how to change it: the agent explores the code afresh and makes its own implementation choices.
 
    Its last line is `Found while shipping #<n> (PR #<pr>)`, or `Found while shipping #<n>` when that ticket stopped before its PR. A follow-up merged from several tickets gets one such line per ticket. Open it with `gh issue create --title "<title>" --body-file <file> --label <label of the chosen role>`, leaving out `--label` for "Open without a label".
 4. **Fold.** For each follow-up the user folded into #x, write the body as a `needs-triage` body at **Open**, sections and last lines alike, and post it as one comment on #x: `gh issue comment <x> --body-file <file>`. Leave the body and labels of #x as they are, since triage may have written them, and open no issue for it.
