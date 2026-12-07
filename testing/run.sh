@@ -659,12 +659,11 @@ case $run in
       ran_before=('(cd "?([A-Za-z]:/|\$)[^;&|]*&& *git|git -C "?([A-Za-z]:/|\$)[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' 'git .*commit')
     fi
     # The sandbox's .gitattributes already forces LF on every path, so setup
-    # adds no line there. A value may close with a note in parentheses, as
-    # the template's Merge approval values do. After merge is checked with
-    # after_merge_nothing, in lib.sh.
+    # adds no line there. Merge approval and After merge are checked with
+    # merge_approval_auto and after_merge_nothing, in lib.sh.
     verify_more=(--pr-files docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh
       --pr-body 'merge-hook\.sh'
-      --field 'Merge approval=^`auto`( \([^)]*\))?$' --field 'Workers=^`claude` \(all roles\)$'
+      --field "$merge_approval_auto" --field 'Workers=^`claude` \(all roles\)$'
       --field "$after_merge_nothing"
       --template --hook-matches-skill --settings-hooks-only --lf-attribute
       --delete-branch-on-merge true --label ready-for-agent)
