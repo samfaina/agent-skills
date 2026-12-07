@@ -53,7 +53,7 @@ These are the files [mattpocock/skills](https://github.com/mattpocock/skills) se
 2. **Blockers first.** A ticket moves after each of its open blockers, and after the work it is deferred behind.
 3. **Promote**, only for a reason with evidence:
    - **Breaking now**: a bug in merged code that loses data, blocks users, or breaks the build or the tests. It goes to the front.
-   - **Same code, sooner**: a bug or follow-up in code that a ticket ahead of it will change. It goes right before that ticket.
+   - **Same code, sooner**: a bug or follow-up in a file or module that a ticket ahead of it will change, even if that ticket only adds new code there, or in a function, type or API that a ticket ahead of it calls or builds on, from any file. Shared files such as lockfiles or i18n strings don't count. It goes right before the first such ticket, so the fix lands before that file changes again.
    - **Direction**: the project's docs, a PRD, or your words for the run put it first.
 4. **Defer**, only for a reason with written evidence. A deferred ticket waits for that work as if it were a blocker:
    - **Comes after**: the ticket's own title, body or comments name the work it follows, such as "after the redesign" or "once #12 is done". When that work comes later on the route, it moves right after it; otherwise it keeps its place. Either way, the suggestions propose the `Blocked by:` links it inferred.
