@@ -415,10 +415,6 @@ setup_fresh() {
   )
 }
 
-# After merge as setup writes it once GitHub deletes the branch: "nothing",
-# perhaps closing with a note, as a verify.sh --field.
-after_merge_nothing='After merge=^[^a-z]*nothing[^a-z]*( \([^)]*\))?$'
-
 # 1.4: setup on a repo already set up, in the state <state> of TESTING.md 1.4,
 # which this commits on main (setup_state, in lib.sh), except after-merge,
 # which keeps the reset's main and turns Automatically delete head branches on

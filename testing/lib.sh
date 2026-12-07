@@ -579,6 +579,11 @@ plugin_version_regex() {
 # with main in backticks or the label in bold.
 setup_base_ci_regex='Base CI[^:]*\bmain\b[`*]*:'
 
+# After merge as setup writes it once GitHub deletes the branch: "nothing",
+# perhaps closing with a note in parentheses and a full stop, as a verify.sh
+# --field.
+after_merge_nothing='After merge=^[^a-z]*nothing[^a-z]*( \([^)]*\))?[^a-z]*$'
+
 # Prints an extended regex that matches the setup message's version line:
 # ship-tickets, then a version the version_regex <regex> matches, as in
 # `ship-tickets 0.9.0`, but not a path that holds the version.
