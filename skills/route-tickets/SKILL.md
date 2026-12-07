@@ -101,7 +101,9 @@ Write the report in the user's language, in one of two modes:
 - **Default**: only what to do next, every line of it something the user can act on now and that holds until the triages are done or wave 1 merges.
 - **`--full`**: the whole analysis, for when the user wants to see the rest of the route and tidy the tracker.
 
-Keep both lean. Each note and each Why is one short sentence that names its evidence, and nothing follows it: no second sentence to explain the reason, list the files behind it, or say what a clash does to another ticket. A Why says why its step sits where it does on the route, never why the wave ends after it: the cut needs no words. So `natural order.`, not `natural order. #208 and #209 both change datePicker.ts, so #209 goes in the next wave.` When a note or a Why has two things to say, fit them in one sentence, or drop the one that only explains the other. Give each section a `##` heading, and put a `---` divider, a blank line before it, between sections and between the steps of a wave. Leave out a section with nothing in it. List tickets with `-` bullets: a ticket's number already identifies it, so a numbered list only adds noise.
+Keep both lean. Each note and each Why is one short sentence that names its evidence, with no second sentence after it, nor one joined to it by a semicolon. A Why gives only its own step's reason: nothing about other steps, and never why the wave ends after it, since the cut needs no words. So `Same code, sooner: #44 changes save.ts.`, not `Same code, sooner: #44 changes save.ts. #45 changes it too, so it starts the next wave.` When there is more to say, fit it in the same sentence or leave it out, but keep the evidence.
+
+Give each section a `##` heading, and put a `---` divider, a blank line before it, between sections and between the steps of a wave. Leave out a section with nothing in it. List tickets with `-` bullets: a ticket's number already identifies it, so a numbered list only adds noise.
 
 In both modes, in this order:
 
@@ -111,7 +113,7 @@ In both modes, in this order:
    - **Needs info**: one bullet per ticket, with whom it waits on.
 2. **Wave 1: launch now in parallel**: one block per step, in route order, headed by the ticket and its title, `**#308** Keep a reopened pull dialog apart`, with these fields as a list, one per line:
    - **State**: the triage state, plus "in flight", "blocked by #<n>" or "deferred behind #<n>" when they apply, then the action from rule 4 of step 3.
-   - **Why**: one sentence: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
+   - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
 
    With no wave yet, because the route's first step needs triage, one line in its place naming that triage.
 
