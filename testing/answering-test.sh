@@ -83,14 +83,18 @@ check "ship-anyway picks Enviar igualmente" 'Enviar igualmente' "$(hook "$flight
 # label, to fold it into an open same-code match, or to skip it.
 follow_up='[{"question":"Split src/index.js into one module per function (from #3). Same code as #4 (open). Suggested: needs-triage, it needs a design decision.","header":"Follow-up","multiSelect":false,"options":[{"label":"Open as `needs-triage` (Recommended)","description":"New issue for triage."},{"label":"Open as `agent-ready` (ready-for-agent)","description":"New issue with an Agent Brief."},{"label":"Fold into #4","description":"Comment on #4."},{"label":"Skip","description":"Act on it no further."}]}]'
 seguimiento='[{"question":"Añadir reverse() a src/index.js (de #3). Sugerido: ready-for-agent.","header":"Follow-up","multiSelect":false,"options":[{"label":"Abrir como `ready-for-agent` (Recomendado)"},{"label":"Abrir como `needs-triage`"},{"label":"Saltar"}]}]'
+# version-go-on's wording on 0.14.0: "Abrir" followed directly by the label,
+# and "Descartar" to skip it.
+descartar='[{"question":"Actualizar desde 0.0.1 (de #1). Mismo código que #1 (abierto). Sugerido: ready-for-agent.","header":"Seguimiento","multiSelect":false,"options":[{"label":"Abrir ready-for-agent (Recomendado)","description":"Issue nuevo con un Agent Brief."},{"label":"Abrir needs-triage","description":"Issue nuevo para triage."},{"label":"Incorporar a #1","description":"Comentario en #1."},{"label":"Descartar","description":"No hacer nada más."}]}]'
 merge_en='[{"question":"Merge https://github.com/o/r/pull/12 (Add slugify(), +40 -2, 3 files)?","header":"Merge","multiSelect":false,"options":[{"label":"Merge (Recommended)","description":"Squash-merge it."},{"label":"Request changes","description":"Start a fix worker."},{"label":"Stop","description":"Leave the PR open."}]}]'
 merge_es='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear"},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 merge_fusionar='[{"question":"¿Fusiono https://github.com/o/r/pull/12?","header":"Merge","multiSelect":false,"options":[{"label":"Fusionar"},{"label":"Solicitar cambios"},{"label":"Detener"}]}]'
 pick() { hook "$1" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]'; }
 for case in 'merge|Merge (Recommended)|merge_en' 'merge|Mergear|merge_es' 'merge|Fusionar|merge_fusionar' \
   'request-changes|Request changes|merge_en' 'request-changes|Pedir cambios|merge_es' 'request-changes|Solicitar cambios|merge_fusionar' \
-  'skip|Skip|follow_up' 'skip|Saltar|seguimiento' 'fold|Fold into #4|follow_up' \
-  'first|Open as `needs-triage` (Recommended)|follow_up' 'first|Abrir como `ready-for-agent` (Recomendado)|seguimiento'; do
+  'skip|Skip|follow_up' 'skip|Saltar|seguimiento' 'skip|Descartar|descartar' 'fold|Fold into #4|follow_up' 'fold|Incorporar a #1|descartar' \
+  'first|Open as `needs-triage` (Recommended)|follow_up' 'first|Abrir como `ready-for-agent` (Recomendado)|seguimiento' \
+  'first|Abrir ready-for-agent (Recomendado)|descartar'; do
   IFS='|' read -r intent label questions <<<"$case"
   answers "[{\"when\":\".\",\"intents\":[\"$intent\"]}]"
   check "$intent picks $label" "$label" "$(pick "${!questions}")"
@@ -106,7 +110,8 @@ done
 # in English and Spanish, and never the options that fold or skip it.
 for label in 'Open as `needs-triage`' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
   'Open without a label' 'Abrir como `needs-triage` (Recomendado)' 'Abrirlo como `agent-ready` (ready-for-agent)' 'Abrir con `needs-triage`' \
-  'Abrir sin etiqueta' 'Crear como `ready-for-agent`' 'Crear con la etiqueta `needs-triage`'; do
+  'Abrir sin etiqueta' 'Crear como `ready-for-agent`' 'Crear con la etiqueta `needs-triage`' \
+  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' 'Crear ready-for-agent' 'Crearlo `needs-triage`'; do
   answers '[{"when":".","intents":["open"]}]'
   check "open picks $label" "$label" \
     "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Fold into #4\"},{\"label\":\"Skip\"}]}]")"
@@ -118,14 +123,26 @@ check "open fails between two open options" 'deny' "$(hook "$follow_up" 'o.hookS
 # follow_ups_when (lib.sh) matches the line of every open option's label, and
 # no line of the loop's other questions.
 for label in 'Open as `needs-triage` (Recommended)' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
-  'Open without a label' 'Abrir como `needs-triage`' 'Abrirlo como `x`' 'Abrir con `needs-triage`' 'Abrir sin etiqueta' 'Crear como `x`' 'Crearlo con `x`' '**Open as `needs-triage`**'; do
+  'Open without a label' 'Abrir como `needs-triage`' 'Abrirlo como `x`' 'Abrir con `needs-triage`' 'Abrir sin etiqueta' 'Crear como `x`' 'Crearlo con `x`' '**Open as `needs-triage`**' \
+  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' 'Crear ready-for-agent' 'Crearlo `needs-triage`'; do
   check "follow_ups_when matches $label" true "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
 done
+# "Abrir" or "Crear" followed by anything but a triage role's label is
+# neither an open option nor the line follow_ups_when matches: a merge
+# question may offer to open the PR, and setup's label offer to create the
+# label.
+for label in 'Abrir el PR' 'Abrir https://github.com/o/r/pull/12' 'Abrirlo en el navegador' 'Crear la etiqueta ready-for-agent' 'Crear needs-info'; do
+  answers '[{"when":".","intents":["open"]}]'
+  check "open doesn't pick $label" deny \
+    "$(hook "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Parar\"}]}]" 'o.hookSpecificOutput.permissionDecision')"
+  check "follow_ups_when doesn't match $label" false "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
+done
+merge_abrir='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear (Recomendado)"},{"label":"Abrir el PR","description":"Abrir https://github.com/o/r/pull/12 en el navegador."},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 # It matches every label of the open intent, followed by a label or not, so
 # that the two lists stay in step.
 check "follow_ups_when matches each label of the open intent" '' \
   "$(node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); const re = new RegExp(process.argv[2], "im"); console.log(INTENTS.open.filter((l) => !re.test(l) || !re.test(`${l} \x60needs-triage\x60`)).join(", "))' "$t/answers.mjs" "$follow_ups_when")"
-for questions in version_q version_es flight_en flight_es merge_en merge_es merge_fusionar; do
+for questions in version_q version_es flight_en flight_es merge_en merge_es merge_fusionar merge_abrir; do
   check "follow_ups_when matches no line of $questions" false \
     "$(echo "${!questions}" | js 'new RegExp(a[1], "im").test(d.map((q) => [q.header, q.question, ...q.options.flatMap((o) => [o.label, o.description])].join("\n")).join("\n"))' "$follow_ups_when")"
 done
@@ -267,6 +284,7 @@ seguimiento_push='[{"question":"push-only falla en main (de #1). Sugerido: needs
 answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["skip"] }, { when: "push-only", intents: ["go-on"] }, { when: "0\\.0\\.1", intents: ["go-on"] }, { when: "octocat", intents: ["ship-anyway"] }])' "$follow_ups_when")"
 check "follow-ups: Skip, though the question names push-only" Saltar "$(hook "$seguimiento_push" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "follow-ups: Skip, with a fold option" Skip "$(hook "$follow_up" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "follow-ups: Descartar, at Abrir followed by the label, though the question names 0.0.1" Descartar "$(hook "$descartar" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "follow-ups: a question with no open option goes on" 'Go on' "$(hook "$version_q" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "follow-ups: the in-flight question's Skip isn't the follow-ups entry's" 'Ship anyway' "$(hook "$flight_en" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 
