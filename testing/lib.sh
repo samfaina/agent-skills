@@ -712,11 +712,19 @@ delete_other_issues() {
   done
 }
 
-# Prints the version in .claude-plugin/plugin.json on main of agent-skills:
-# the latest release, which a plugin update installs.
+# Prints the latest release of agent-skills: the version of the tag that
+# .claude-plugin/marketplace.json on main serves the plugin from, which a new
+# install or a plugin update gets. A version bumped on main isn't a release
+# until the marketplace moves to its tag.
 latest_release() {
   gh api -H 'Accept: application/vnd.github.raw+json' \
-    repos/samfaina/agent-skills/contents/.claude-plugin/plugin.json --jq .version
+    repos/samfaina/agent-skills/contents/.claude-plugin/marketplace.json | marketplace_release
+}
+
+# Prints the version of the tag that the marketplace.json on stdin serves its
+# plugin from, `v0.14.0` as 0.14.0, or nothing when it serves a folder.
+marketplace_release() {
+  js 'const ref = d.plugins[0].source.ref; ref ? ref.replace(/^v/, "") : ""'
 }
 
 # Prints the id of each failed Base CI run, one per line, from the JSON of
@@ -740,16 +748,28 @@ native_path() {
 # agent-skills keeps its skills, from a marketplace in a local folder.
 old_plugin_id=agent-skills-old@ship-tickets-test
 
+# Writes the skills of the checkout <checkout> to <folder>, which is both the
+# plugin and the marketplace of the plugin id <plugin>@<marketplace>. The
+# marketplace serves the plugin from that folder, not from the release tag
+# the checkout's marketplace names. The plugin keeps the checkout's version
+# unless <version> is given. Written again, the folder's skills become the
+# checkout's as they are now.
+plugin_folder() {
+  local checkout=$1 folder=$2 plugin=${3%@*} marketplace=${3#*@} version=${4:-}
+  mkdir -p "$folder/.claude-plugin"
+  rm -rf "$folder/skills"
+  cp -R "$checkout/skills" "$folder/"
+  js 'd.name = a[1]; if (a[2]) d.version = a[2]; JSON.stringify(d, null, 2)' "$plugin" "$version" \
+    < "$checkout/.claude-plugin/plugin.json" > "$folder/.claude-plugin/plugin.json"
+  js 'd.name = a[1]; d.plugins[0].name = a[2]; d.plugins[0].source = "./"; JSON.stringify(d, null, 2)' \
+    "$marketplace" "$plugin" \
+    < "$checkout/.claude-plugin/marketplace.json" > "$folder/.claude-plugin/marketplace.json"
+}
+
 # Writes the older release to the new folder <folder>, which is both the
 # plugin and its marketplace, from the checkout <checkout>.
 old_plugin_folder() {
-  local checkout=$1 folder=$2
-  mkdir -p "$folder/.claude-plugin"
-  cp -R "$checkout/skills" "$folder/"
-  js 'd.name = "agent-skills-old"; d.version = "0.0.1"; JSON.stringify(d, null, 2)' \
-    < "$checkout/.claude-plugin/plugin.json" > "$folder/.claude-plugin/plugin.json"
-  js 'd.name = a[1]; d.plugins[0].name = "agent-skills-old"; JSON.stringify(d, null, 2)' "${old_plugin_id#*@}" \
-    < "$checkout/.claude-plugin/marketplace.json" > "$folder/.claude-plugin/marketplace.json"
+  plugin_folder "$1" "$2" "$old_plugin_id" 0.0.1
 }
 
 # Installs the older release from <folder> at local scope in the clone
