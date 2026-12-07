@@ -20,8 +20,12 @@ follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abri
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
 # OpenCode, into what it wrote (said), the commands it ran (ran), the text of
 # its last message with text (report), the text of its final report (final),
-# or the tool calls that failed (failed), each as its tool and its command, if
-# it has one. A message is one Claude Code message id, whose blocks can come
+# what it wrote before its first worker-start (setup), or the tool calls that
+# failed (failed), each as its tool and its command, if it has one. setup is
+# the coordinator's text up to its first `orchestration worker-start` with a
+# --worktree, the text before that command in its own message included, or
+# everything it wrote when it ran none, never a Claude Code subagent's text.
+# A message is one Claude Code message id, whose blocks can come
 # in several events, or one OpenCode step, from its step_start event on. A
 # Claude Code subagent's messages count as said but never as the report. The
 # final report is the last message with text before the first question about
@@ -31,7 +35,7 @@ follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abri
 # question, it is the report. Claude Code marks a failed tool call's result
 # is_error, and OpenCode gives the call the status error.
 transcript() {
-  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const said = [], ran = [], failed = [], calls = {}, none = new RegExp(process.argv[2], "i"); let id = null, report = [], final = null; const addToReport = (m, t) => { if (m !== id) { id = m; report = []; } report.push(t); }; for (const line of s.split("\n")) { let e; try { e = JSON.parse(line); } catch { continue; } if (e.type === "assistant") for (const c of e.message.content) { if (c.type === "text") { said.push(c.text); if (!e.parent_tool_use_id) addToReport(e.message.id, c.text); } if (c.type === "tool_use") { if (final === null && !e.parent_tool_use_id && c.name === "AskUserQuestion" && (c.input.questions ?? []).some((q) => (q.options ?? []).some((o) => none.test(o.label ?? "")))) final = [...report]; calls[c.id] = c.name + (c.input.command ? ": " + c.input.command : ""); if (c.input.command) ran.push(c.name + ": " + c.input.command); } } if (e.type === "user" && Array.isArray(e.message.content)) for (const c of e.message.content) { if (c.type === "tool_result" && c.is_error) failed.push(calls[c.tool_use_id] ?? "unknown tool"); } if (e.type === "step_start") id = null; if (e.type === "text") { said.push(e.part.text); addToReport(e.part.messageID, e.part.text); } if (e.type === "tool_use" && e.part?.state?.input?.command) ran.push(e.part.state.input.command); if (e.type === "tool_use" && e.part?.state?.status === "error") failed.push((e.part.tool ?? "unknown tool") + (e.part.state.input?.command ? ": " + e.part.state.input.command : "")); } console.log({ said, ran, report, failed, final: final ?? report }[process.argv[1]].join("\n")); });'
+  local script='let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { const said = [], ran = [], failed = [], setup = [], calls = {}, none = new RegExp(process.argv[2], "i"); let id = null, report = [], final = null, started = false; const starts = (cmd) => /orchestration worker-start .*--worktree/.test(cmd ?? ""); const addToReport = (m, t) => { if (m !== id) { id = m; report = []; } report.push(t); }; for (const line of s.split("\n")) { let e; try { e = JSON.parse(line); } catch { continue; } if (e.type === "assistant") for (const c of e.message.content) { if (c.type === "text") { said.push(c.text); if (!e.parent_tool_use_id) { addToReport(e.message.id, c.text); if (!started) setup.push(c.text); } } if (c.type === "tool_use") { if (final === null && !e.parent_tool_use_id && c.name === "AskUserQuestion" && (c.input.questions ?? []).some((q) => (q.options ?? []).some((o) => none.test(o.label ?? "")))) final = [...report]; calls[c.id] = c.name + (c.input.command ? ": " + c.input.command : ""); if (c.input.command) ran.push(c.name + ": " + c.input.command); if (!e.parent_tool_use_id && starts(c.input.command)) started = true; } } if (e.type === "user" && Array.isArray(e.message.content)) for (const c of e.message.content) { if (c.type === "tool_result" && c.is_error) failed.push(calls[c.tool_use_id] ?? "unknown tool"); } if (e.type === "step_start") id = null; if (e.type === "text") { said.push(e.part.text); addToReport(e.part.messageID, e.part.text); if (!started) setup.push(e.part.text); } if (e.type === "tool_use" && e.part?.state?.input?.command) { ran.push(e.part.state.input.command); if (starts(e.part.state.input.command)) started = true; } if (e.type === "tool_use" && e.part?.state?.status === "error") failed.push((e.part.tool ?? "unknown tool") + (e.part.state.input?.command ? ": " + e.part.state.input.command : "")); } console.log({ said, ran, report, failed, setup, final: final ?? report }[process.argv[1]].join("\n")); });'
   MSYS_NO_PATHCONV=1 node -e "$script" -- "$1" "$follow_ups_when"
 }
 
@@ -567,6 +571,19 @@ plugin_version_regex() {
   local versions
   versions=$(js '[...new Set(d.filter((p) => p.id.startsWith("agent-skills@") && p.enabled).map((p) => p.version))]')
   [ -z "$versions" ] || version_regex $versions
+}
+
+# The setup message's Base CI line, as ship-tickets-loop.md's setup step 10
+# gives it: Base CI, then main, then a colon before the result, so a line
+# that only says the check is running doesn't match. Written in any language,
+# with main in backticks or the label in bold.
+setup_base_ci_regex='Base CI[^:]*\bmain\b[`*]*:'
+
+# Prints an extended regex that matches the setup message's version line:
+# ship-tickets, then a version the version_regex <regex> matches, as in
+# `ship-tickets 0.9.0`, but not a path that holds the version.
+setup_version_regex() {
+  printf 'ship-tickets[^0-9/\\\\]{0,4}%s\n' "$1"
 }
 
 # Turns GitHub's Automatically delete head branches on or off in
