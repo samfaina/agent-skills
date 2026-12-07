@@ -2,7 +2,7 @@
 
 Run this checklist before each release. It ships real tickets in a throwaway sandbox repo with Claude Code as the coordinator and as the workers, and with OpenCode where a case says so.
 
-Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result, answering the coordinator's questions itself where a case needs it ([Answered runs](#answered-runs)). Only one case runs by hand, and it is optional: a fresh setup in OpenCode (1.2), since `run.sh` answers questions in Claude Code only. A few checks of the answered runs and of `already-deleted` depend on the coordinator's wording, so you read them in the run's logs afterwards: each is marked _Read in the logs_.
+Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result, answering the coordinator's questions itself where a case needs it ([Answered runs](#answered-runs)). Two cases run by hand: a fresh setup in OpenCode (1.2), which is optional, since `run.sh` answers questions in Claude Code only, and `route-tickets` (4.1), whose report you check against a list of properties in a second sandbox. A few checks of the answered runs and of `already-deleted` depend on the coordinator's wording, so you read them in the run's logs afterwards: each is marked _Read in the logs_.
 
 For each release, open an issue titled `Release test: <version>`, paste this checklist into it, and tick it off there. Every failure gets its own issue, linked from that one.
 
@@ -25,7 +25,7 @@ Run the scripts in bash (Git Bash on Windows), from this repo, with `gh` logged 
 bash testing/sandbox.sh create <sandbox>
 ```
 
-**Reset** before every run by hand. `run.sh` resets on its own. It closes open PRs, unsets `BASE_CI_RED`, force-pushes `main` back to `baseline`, deletes every other branch, turns off **Automatically delete head branches**, and reopens the four tickets as they were, comments and assignees removed. It also deletes every other issue, such as the follow-ups earlier runs opened, so 3.1's same-code search doesn't find them.
+**Reset** before every run by hand. `run.sh` resets on its own. It closes open PRs, unsets `BASE_CI_RED`, force-pushes `main` back to `baseline`, deletes every other branch, turns off **Automatically delete head branches**, and reopens the four tickets as they were, comments, assignees and milestones removed. It also deletes every other issue, such as the follow-ups earlier runs opened, so 3.1's same-code search doesn't find them. `testing/lib.sh` holds the steps this reset shares with the route sandbox's (section 4), so a fix to one lands in both.
 
 ```bash
 bash testing/sandbox.sh reset <sandbox> [--workers '<value>'] [--no-shipping-md] [--base-ci-red]
@@ -328,9 +328,39 @@ _Read in the logs_ of `3.1`:
 - [ ] The split request's question names no function, so the coordinator keeps the issues whose bodies name `src/index.js`: it shows #1, #3 and #4, each once and with its state, as "same code as", or as a possible duplicate if the coordinator judged it one. It says this code has a chain of issues and suggests one issue about its contract, and suggests `needs-triage`, since a chain rules out `ready-for-agent`. It offers to fold only the split request, into #4, since **Stop** left #4 open, and offers no fold for `reverse`, which has no same-code match.
 - [ ] The issue opened for `reverse`: opened as `needs-triage`, it has no section that sets the fix or its scope; opened as `ready-for-agent`, its `## Agent Brief` gives the category, summary, current and desired behavior, key interfaces, acceptance criteria and what's out of scope. The message with the links says, for #3, `reverse` opened as #x with its label and the split request folded into #4.
 
+## 4. route-tickets
+
+`route-tickets` reads a project's open tickets and changes nothing, so its case runs in a repo of its own, the **route sandbox**: the ship-tickets sandbox's four tickets cover none of its rules, and tickets that do would change the loop's cases.
+
+`testing/route-sandbox/` is a small Node library, `kitbag`, with string, number and date helpers in a module each and a command line. `testing/route-tickets/` holds its eleven tickets, one file each, and `expected.md`, the properties the report must have and what each ticket tests. Together they cover each rule: an old release with no written scope, a ticket whose title says it comes after others with no `Blocked by:`, a bug in code a later ticket changes, an explicit `Blocked by:`, tickets that touch the same file and tickets that don't, two `needs-triage` tickets about the same decision, and a parent spec whose work lives in its sub-issues. The properties name tickets and their places, never wording, since the waves' reasons and the notes vary between runs.
+
+`testing/route-sandbox.sh` turns them into a private GitHub repo, such as `<you>/route-tickets-sandbox`, written `<route-sandbox>` below. **Create** it once per release test: the repo must not exist yet. The script pushes the fixture as `main`, tags it `baseline`, creates the `ready-for-agent`, `ready-for-human` and `needs-triage` labels, and opens tickets #1 to #11 with their labels, #4 and #5 as sub-issues of #2. Then clone it.
+
+```bash
+bash testing/route-sandbox.sh create <route-sandbox>
+```
+
+**Reset** before each run once something changed it, such as a run by hand that edited a ticket. It closes open PRs, force-pushes `main` back to `baseline`, deletes every other branch, and puts each ticket back as its file has it: title, body and label, open, with no comments, assignees or milestone, and with no sub-issue or dependency but the ones its file gives. It deletes every other issue.
+
+```bash
+bash testing/route-sandbox.sh reset <route-sandbox>
+```
+
+A ticket file's first line is `# <title>`, its second `Label: <label>`, empty for none, and its body starts on the fourth. A `Part of #<n>` line in the body also makes the ticket a sub-issue of #n. To change a ticket, edit its file and `expected.md` together.
+
+### 4.1 The route
+
+In Claude Code, with `agent-skills` at the version under test, run each command in a new session in the route sandbox's clone, after a reset and `git pull`:
+
+- [ ] `/route-tickets`: every property under **Without `--full`** in [`testing/route-tickets/expected.md`](testing/route-tickets/expected.md) holds.
+- [ ] `/route-tickets --full`: every property under **With `--full`** there holds.
+- [ ] Neither run changed the sandbox: no issue, label, comment or branch changed, and the clone's `git status` is clean.
+
+Write down each property that fails, with the report, in the case's result. A property that fails on wording alone, while the route and the waves are right, is a fault in `expected.md`: fix it there.
+
 ## When you're done
 
 - [ ] Every failure has its own issue, linked from the release test issue.
 - [ ] `docs/harnesses.md` lists the versions from the table above and the date.
 - [ ] If every case passed, the optional ones aside, tag the commit next to the agent-skills version in the table above, and push the tag: `git tag v<version> <commit> && git push origin v<version>`. A version whose test failed gets no tag.
-- [ ] Delete the sandbox with `gh repo delete <sandbox> --yes`. It needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.
+- [ ] Delete the sandbox and the route sandbox with `gh repo delete <sandbox> --yes` and `gh repo delete <route-sandbox> --yes`. Deleting a repo needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.

@@ -576,6 +576,142 @@ set_delete_branch_on_merge() {
   gh api --method PATCH "repos/$1" -F delete_branch_on_merge="$2" >/dev/null
 }
 
+# The steps the two sandboxes' scripts share, sandbox.sh for ship-tickets and
+# route-sandbox.sh for route-tickets, so that a fix to one lands in both. A
+# sandbox's tickets are a folder of files, <n>.md for issue #n.
+
+# Creates the private repo <owner/repo> from a copy of the fixture folder
+# <fixture> at <folder>: one commit, <message>, pushed as main and tagged
+# baseline, which reset_main puts main back on. With <command>, runs it in the
+# copy before the commit, to add what the fixture doesn't hold.
+create_repo() {
+  local repo=$1 fixture=$2 folder=$3 message=$4 command=${5-}
+  echo "Creating $repo"
+  cp -r "$fixture" "$folder"
+  (
+    cd "$folder"
+    [ -z "$command" ] || "$command"
+    git init --quiet -b main
+    git add -A
+    git commit --quiet -m "$message"
+    git tag baseline
+    gh repo create "$repo" --private --source . --push >/dev/null
+    git push --quiet origin baseline
+  )
+}
+
+# Closes each open PR of <owner/repo>.
+close_open_prs() {
+  local repo=$1 pr
+  echo "Closing open PRs"
+  for pr in $(gh pr list --repo "$repo" --state open --json number --jq '.[].number'); do
+    gh pr close "$pr" --repo "$repo" --comment "Closed by sandbox reset." >/dev/null 2>&1
+    echo "  closed #$pr"
+  done
+}
+
+# Force-pushes main of <owner/repo> back to the baseline tag, from a new clone
+# at <clone>, and deletes every other branch. With <command>, runs it in the
+# clone, on baseline, before the push, to add the commits a test run needs.
+reset_main() {
+  local repo=$1 clone=$2 command=${3-}
+  echo "Resetting main to the baseline tag"
+  rm -rf "$clone"
+  git clone --quiet "https://github.com/$repo.git" "$clone"
+  (
+    cd "$clone"
+    git checkout --quiet -B main baseline
+    [ -z "$command" ] || "$command"
+    git push --quiet --force origin main
+
+    echo "Deleting branches other than main"
+    local branch
+    for branch in $(gh api "repos/$repo/branches" --paginate --jq '.[].name'); do
+      if [ "$branch" != main ]; then
+        git push --quiet origin --delete "$branch"
+        echo "  deleted $branch"
+      fi
+    done
+  )
+}
+
+# Creates the triage labels <labels…> in <owner/repo>, or sets their color
+# and description again, as the default triage labels have them.
+create_triage_labels() {
+  local repo=$1 label color description
+  shift
+  for label in "$@"; do
+    case $label in
+      ready-for-agent) color=0e8a16 description="Fully specified, ready for an AFK agent" ;;
+      ready-for-human) color=1d76db description="Requires human implementation" ;;
+      needs-triage) color=d4c5f9 description="Maintainer needs to evaluate this issue" ;;
+      *) echo "create_triage_labels: no color for $label" >&2; return 1 ;;
+    esac
+    gh label create "$label" --repo "$repo" --force --color "$color" --description "$description" >/dev/null
+  done
+}
+
+# Prints the path of each ticket file in the folder <tickets>, in issue order.
+ticket_files() {
+  ls "$1"/[0-9]*.md | sort -V
+}
+
+# Puts the issue of the ticket file <file> in <owner/repo> back as the file
+# gives it: the title <title> and the body in the file <body>, open, with no
+# comments, assignees or milestone, and <label> as its only label, or none
+# when <label> is empty. Creates the issue when it doesn't exist. When GitHub
+# gives the new one another number than the file's, says so on stderr and
+# returns 1.
+reset_ticket() {
+  local repo=$1 file=$2 title=$3 body=$4 label=$5 n url id login stale_label
+  n=$(basename "$file" .md)
+  if gh issue view "$n" --repo "$repo" --json number >/dev/null 2>&1; then
+    gh issue edit "$n" --repo "$repo" --title "$title" --body-file "$body" --remove-milestone >/dev/null
+    if [ "$(gh issue view "$n" --repo "$repo" --json state --jq .state)" = CLOSED ]; then
+      gh issue reopen "$n" --repo "$repo" >/dev/null 2>&1
+    fi
+    for id in $(gh api "repos/$repo/issues/$n/comments" --paginate --jq '.[].id'); do
+      gh api --method DELETE "repos/$repo/issues/comments/$id" >/dev/null
+    done
+  else
+    url=$(gh issue create --repo "$repo" --title "$title" --body-file "$body")
+    if [ "${url##*/}" != "$n" ]; then
+      # The file as its folder and name, such as tickets/4.md.
+      echo "Created $url, but ${file#"${file%/*/*}"/} expects issue #$n." >&2
+      return 1
+    fi
+  fi
+
+  # A run's in-flight tickets have an assignee.
+  for login in $(gh issue view "$n" --repo "$repo" --json assignees --jq '.assignees[].login'); do
+    gh issue edit "$n" --repo "$repo" --remove-assignee "$login" >/dev/null
+  done
+  for stale_label in $(gh issue view "$n" --repo "$repo" --json labels --jq '.labels[].name'); do
+    [ "$stale_label" = "$label" ] || gh issue edit "$n" --repo "$repo" --remove-label "$stale_label" >/dev/null
+  done
+  [ -z "$label" ] || gh issue edit "$n" --repo "$repo" --add-label "$label" >/dev/null
+}
+
+# Deletes every issue of <owner/repo>, open or closed, that has no ticket file
+# in the folder <tickets>. The follow-ups a run opens would otherwise turn up
+# in the next run: in ship-tickets' same-code search (TESTING.md 3.1), closed
+# ones too, for 14 days, and as tickets to route-tickets. gh issue list
+# returns no PRs, so the PRs stay. Returns 1, saying so on stderr, at the
+# first issue gh can't delete.
+delete_other_issues() {
+  local repo=$1 tickets=$2 issues n
+  echo "Deleting issues other than the tickets"
+  issues=$(gh issue list --repo "$repo" --state all --limit 100000 --json number --jq '.[].number')
+  for n in $issues; do
+    [ ! -e "$tickets/$n.md" ] || continue
+    if ! gh issue delete "$n" --repo "$repo" --yes >/dev/null; then
+      echo "Couldn't delete issue #$n. gh needs admin access to $repo." >&2
+      return 1
+    fi
+    echo "  deleted #$n"
+  done
+}
+
 # Prints the version in .claude-plugin/plugin.json on main of agent-skills:
 # the latest release, which a plugin update installs.
 latest_release() {

@@ -1,0 +1,16 @@
+{
+  "name": "kitbag",
+  "version": "0.1.0",
+  "description": "A tiny library of string, number and date helpers, used to test route-tickets.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "kitbag": "src/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
