@@ -16,9 +16,9 @@ Each file `<n>.md` here is issue #n. Its first line is `# <title>`, its second `
 | 6 | Print the average command's result as JSON with --json | `ready-for-agent` | `Blocked by: #8`, so it moves after #8. `src/cli.js`. |
 | 7 | Add wordWrap() | `ready-for-agent` | `src/strings.js`, and `src/index.js` for its export. |
 | 8 | Add an average command to the CLI | `ready-for-agent` | `src/cli.js` only. It relies on `average()`, which no ticket after #5 changes, so it shares a wave with #7. |
-| 9 | capitalize() misses the first letter after leading spaces | `ready-for-agent` | A bug in `src/strings.js`, which #7 changes, and nothing else, so it shares a wave with #3, which changes only `README.md`. **Same code, sooner** promotes it right before #7. It loses no data and breaks nothing, so it isn't **Breaking now**. |
+| 9 | capitalize() misses the first letter after leading spaces | `ready-for-agent` | A bug in `src/strings.js`, and nothing else, so it shares a wave with #3, which changes only `README.md`. #7 only adds a function to `src/strings.js` and neither changes nor calls `capitalize()`, but sharing the file is enough: **Same code, sooner** promotes #9 right before #7. It loses no data and breaks nothing, so it isn't **Breaking now**. |
 | 10 | Decide what formatDate() does with an invalid date | `needs-triage` | The same decision as #11: what the date helpers do with an invalid date. Its answer feeds #11's. |
-| 11 | parseDate() returns an Invalid Date for text it can't read | `needs-triage` | See #10. `src/dates.js`, which no other ticket changes, so neither moves. |
+| 11 | parseDate() returns an Invalid Date for text it can't read | `needs-triage` | See #10. `src/dates.js`, like #10, but its fix waits for #10's answer, so **Same code, sooner** doesn't promote it ahead of #10, and neither moves. |
 
 The route these rules give is #4, #5, #3, #9, #7, #8, #6, then the triages #10 and #11, then the release #1, with #2 left out. Its waves are #4; #5; #3 and #9; #7 and #8; #6. Each pair in a wave of two says in its tickets which files it changes, and the files don't meet. The properties still allow some freedom around that: a model may, say, judge that #7 and #8 clash and split them.
 
