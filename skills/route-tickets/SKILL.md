@@ -95,39 +95,65 @@ Done when every `needs-triage` ticket is in a group or stands alone, and each gr
 
 ## 6. Report
 
-Write the report in the user's language, as lists rather than a table: a ticket's reason can run long. In this order:
+Write the report in the user's language, as blocks rather than a table or a run-on list, so the eye can jump from one ticket to the next: a ticket's reason can run long. Give each section a `##` heading, and end every block with a `---` divider, a blank line before it. Leave out a block or section with nothing in it. In this order:
 
-1. **Now, without touching code**: the triage groups in order, then the single triages, then the tickets to check and close, then the `needs-info` tickets, each with whom it waits on.
-2. **One section per wave**: the first 3 waves, or every wave with `--full`. Each is a numbered list that keeps the route's global step numbers. Each item gives the ticket and its title; then, on the next line, its state and action; then its reason on its own line. A wave with a provisional step says in its heading that it is provisional, and until what.
-   - **State**: the triage state, plus "in flight", "blocked by #<n>", "deferred behind #<n>" or "provisional" when they apply.
-   - **Action**: from rule 4 of step 3.
+1. **Now, without touching code**, one block each, in this order:
+   - Each triage group: its tickets in order on one line, `#310 → #278 → #311`, then its **Why** on its own: what they share, why the first goes first, and the tickets that already settled part of it.
+   - The single triages, one ticket per line.
+   - The tickets to check and close, one per line, each with what already covers it.
+   - The `needs-info` tickets, one per line, each with whom it waits on.
+2. **One section per wave**: the first 3 waves, or every wave with `--full`. The heading names the wave and when to launch it; a wave with a provisional step says it is provisional, and until what. Then one block per step, in route order, headed by the route's global step number and the ticket, `**Step 2 · #308**`, with these fields as a list, one per line:
+   - **Title**: the ticket's title, as the tracker has it.
+   - **State**: the triage state, plus "in flight", "blocked by #<n>", "deferred behind #<n>" or "provisional" when they apply, then the action from rule 4 of step 3.
    - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
 3. **After**: one line with how many tickets remain past the waves shown and where any release sits, and, when tickets remain, that `--full` shows them.
-4. **Left out**: each ticket left off the route and why.
-5. **Suggestions**: tracker changes the analysis turned up, for the user to make: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
+4. **Left out**: each ticket left off the route and why, one per line.
+5. **Suggestions**: tracker changes the analysis turned up, for the user to make, one per line: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
 
 Wave 1 is what comes next. Left out and Suggestions cover every open ticket, including those in waves the report doesn't show.
 
 The shape:
 
 ```
-### Now, without touching code
-- Triage together, in this order: #310 → #311
-  Both decide what the user sees when a tab closes; #301 already decided the dialog.
-- Triage on its own: #292, #286
+## Now, without touching code
 
-### Wave 1: launch now in parallel
-1. #208 Keep the date picker in the user's time zone
-   ready-for-agent · An agent implements it
-   Why: natural order.
-2. #210 Open the remaining forms as modal dialogs
-   ready-for-agent · An agent implements it
-   Why: natural order.
+**Triage together, in this order:** #310 → #311
 
-### Wave 2: once wave 1 has merged
-3. #211 ...
+**Why:** both decide what the user sees when a tab closes. #310 goes first because #311's message depends on the closing state it decides. #301 already decided the dialog.
 
-### After
+---
+
+**Triage on its own**
+- #286
+- #292
+
+---
+
+## Wave 1: launch now in parallel
+
+**Step 1 · #208**
+- **Title:** Keep the date picker in the user's time zone
+- **State:** ready-for-agent · An agent implements it
+- **Why:** natural order.
+
+---
+
+**Step 2 · #210**
+- **Title:** Open the remaining forms as modal dialogs
+- **State:** ready-for-agent · An agent implements it
+- **Why:** natural order.
+
+---
+
+## Wave 2: once wave 1 has merged
+
+**Step 3 · #211**
+- ...
+
+---
+
+## After
+
 12 more tickets in 4 waves; the release #161 goes last. `--full` shows them.
 ```
 

@@ -90,58 +90,102 @@ Triage changes no code, so every triage can happen now. But one ticket's triage 
 
 ## The report
 
-No table: a ticket's reason can run long. In order:
+No table and no run-on list: the report comes in blocks, each section under its own heading and each block closed by a divider, so you can jump from one ticket to the next. Empty blocks are left out. In order:
 
-- **Now, without touching code**: the triage groups in order, the single triages, the tickets to check and close, and the `needs-info` tickets with whom they wait on.
-- **One section per wave**, the first 3, or all with `--full`: a numbered list with the route's step numbers. Each item has the ticket and its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. Wave 1 is what comes next.
+- **Now, without touching code**: each triage group, its tickets in order on one line and why on its own; the single triages; the tickets to check and close; and the `needs-info` tickets with whom they wait on.
+- **One section per wave**, the first 3, or all with `--full`. Each step is a block headed by its step number on the route and the ticket, with its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. Wave 1 is what comes next.
 - **After**: how many tickets remain past the waves shown, where any release sits, and, when tickets remain, that `--full` shows them.
 - **Left out**: each ticket off the route, and why.
 - **Suggestions**: tracker changes for you to make, such as a `Blocked by:` link a defer inferred, a release's scope to set, a ticket that looks done or duplicated, or one that contradicts an ADR. These cover every open ticket, including those past the waves shown.
 
+The agent writes it in Markdown, which your harness renders:
+
 ```
-### Now, without touching code
-- Triage together, in this order: #58 → #61
-  Both decide what happens to unsaved edits when you go offline; #39 already decided the warning.
-- Check and close: #47
-  Commit a1b2c3d already logs failed logins.
+## Now, without touching code
 
-### Wave 1: launch now in parallel
-1. #43 Config parser
-   ready-for-agent · An agent implements it
-   Why: natural order.
-2. #57 Crash saving while offline
-   ready-for-agent · An agent implements it
-   Why: Same code, sooner: #44 changes save.ts.
+**Triage together, in this order:** #58 → #61
 
-### Wave 2: once wave 1 has merged (provisional until #47 is checked)
-3. #44 Sync
-   ready-for-agent, blocked by #43 · An agent implements it
-   Why: it waits for #43.
-4. #47 Log failed logins
-   ready-for-agent, provisional · Check it and close it
-   Why: natural order.
-5. #52 Redesign the settings page
-   ready-for-human · You implement it
-   Why: natural order.
+**Why:** both decide what happens to unsaved edits when you go offline. #58 goes first because #61's warning depends on what it keeps. #39 already decided the warning's wording.
 
-### Wave 3: once wave 2 has merged (provisional until #58 and #61 are triaged)
-6. #45 Settings screenshots after the redesign
-   ready-for-agent, deferred behind #52 · An agent implements it
-   Why: Comes after: its title says "after the redesign", which #52 does.
-7. #58 Keep unsaved edits when the connection drops
-   needs-triage, provisional · Triage it, then implement it
-   Why: natural order.
-8. #61 Warn before discarding offline edits
-   needs-triage, provisional · Triage it, then implement it
-   Why: natural order.
+---
 
-### After
+**Check and close**
+- #47: commit a1b2c3d already logs failed logins.
+
+---
+
+## Wave 1: launch now in parallel
+
+**Step 1 · #43**
+- **Title:** Config parser
+- **State:** ready-for-agent · An agent implements it
+- **Why:** natural order.
+
+---
+
+**Step 2 · #57**
+- **Title:** Crash saving while offline
+- **State:** ready-for-agent · An agent implements it
+- **Why:** Same code, sooner: #44 changes save.ts.
+
+---
+
+## Wave 2: once wave 1 has merged (provisional until #47 is checked)
+
+**Step 3 · #44**
+- **Title:** Sync
+- **State:** ready-for-agent, blocked by #43 · An agent implements it
+- **Why:** it waits for #43.
+
+---
+
+**Step 4 · #47**
+- **Title:** Log failed logins
+- **State:** ready-for-agent, provisional · Check it and close it
+- **Why:** natural order.
+
+---
+
+**Step 5 · #52**
+- **Title:** Redesign the settings page
+- **State:** ready-for-human · You implement it
+- **Why:** natural order.
+
+---
+
+## Wave 3: once wave 2 has merged (provisional until #58 and #61 are triaged)
+
+**Step 6 · #45**
+- **Title:** Settings screenshots after the redesign
+- **State:** ready-for-agent, deferred behind #52 · An agent implements it
+- **Why:** Comes after: its title says "after the redesign", which #52 does.
+
+---
+
+**Step 7 · #58**
+- **Title:** Keep unsaved edits when the connection drops
+- **State:** needs-triage, provisional · Triage it, then implement it
+- **Why:** natural order.
+
+---
+
+**Step 8 · #61**
+- **Title:** Warn before discarding offline edits
+- **State:** needs-triage, provisional · Triage it, then implement it
+- **Why:** natural order.
+
+---
+
+## After
+
 1 more ticket in 1 wave: the release #40, last, since it has no written scope. `--full` shows it.
 
-### Left out
+## Left out
+
 - #41 Sync PRD: its work lives in its children.
 
-### Suggestions
+## Suggestions
+
 - Add `Blocked by: #52` to #45.
 - Set the scope of the release #40 with a milestone or `Blocked by:` links.
 ```
