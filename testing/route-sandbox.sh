@@ -7,6 +7,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/lib.sh"
 tickets=$here/route-tickets
 
 usage() {
@@ -22,11 +23,6 @@ repo=$2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# The ticket files, in issue order: <n>.md is issue #n.
-ticket_files() {
-  ls "$tickets"/[0-9]*.md | sort -V
-}
-
 # A ticket file's first line is "# <title>", its second "Label: <label>",
 # empty for none, and its body starts on the fourth.
 ticket_title() { head -n 1 "$1" | tr -d '\r' | sed 's/^# //'; }
@@ -37,68 +33,20 @@ ticket_body() { tail -n +4 "$1" | tr -d '\r'; }
 ticket_parent() { ticket_body "$1" | sed -n 's/^Part of #\([0-9][0-9]*\)$/\1/p' | head -n 1; }
 
 reset() {
-  echo "Closing open PRs"
-  for pr in $(gh pr list --repo "$repo" --state open --json number --jq '.[].number'); do
-    gh pr close "$pr" --repo "$repo" --comment "Closed by sandbox reset." >/dev/null 2>&1
-    echo "  closed #$pr"
-  done
-
-  echo "Resetting main to the baseline tag"
-  git clone --quiet "https://github.com/$repo.git" "$work/reset"
-  (
-    cd "$work/reset"
-    git checkout --quiet -B main baseline
-    git push --quiet --force origin main
-    echo "Deleting branches other than main"
-    for branch in $(gh api "repos/$repo/branches" --paginate --jq '.[].name'); do
-      if [ "$branch" != main ]; then
-        git push --quiet origin --delete "$branch"
-        echo "  deleted $branch"
-      fi
-    done
-  )
+  close_open_prs "$repo"
+  reset_main "$repo" "$work/reset"
 
   echo "Creating the triage labels"
-  gh label create ready-for-agent --repo "$repo" --force --color 0e8a16 \
-    --description "Fully specified, ready for an AFK agent" >/dev/null
-  gh label create ready-for-human --repo "$repo" --force --color 1d76db \
-    --description "Requires human implementation" >/dev/null
-  gh label create needs-triage --repo "$repo" --force --color d4c5f9 \
-    --description "Maintainer needs to evaluate this issue" >/dev/null
+  create_triage_labels "$repo" ready-for-agent ready-for-human needs-triage
 
   echo "Resetting tickets"
-  local file n title label body=$work/body.md url login stale_label
-  for file in $(ticket_files); do
-    n=$(basename "$file" .md)
+  local file title label body=$work/body.md
+  for file in $(ticket_files "$tickets"); do
     title=$(ticket_title "$file")
     label=$(ticket_label "$file")
     ticket_body "$file" > "$body"
-
-    if gh issue view "$n" --repo "$repo" --json number >/dev/null 2>&1; then
-      gh issue edit "$n" --repo "$repo" --title "$title" --body-file "$body" --remove-milestone >/dev/null
-      if [ "$(gh issue view "$n" --repo "$repo" --json state --jq .state)" = CLOSED ]; then
-        gh issue reopen "$n" --repo "$repo" >/dev/null 2>&1
-      fi
-      for id in $(gh api "repos/$repo/issues/$n/comments" --paginate --jq '.[].id'); do
-        gh api --method DELETE "repos/$repo/issues/comments/$id" >/dev/null
-      done
-    else
-      url=$(gh issue create --repo "$repo" --title "$title" --body-file "$body")
-      if [ "${url##*/}" != "$n" ]; then
-        echo "Created $url, but route-tickets/$n.md expects issue #$n." >&2
-        exit 1
-      fi
-    fi
-
-    # An assignee puts a ticket in flight.
-    for login in $(gh issue view "$n" --repo "$repo" --json assignees --jq '.assignees[].login'); do
-      gh issue edit "$n" --repo "$repo" --remove-assignee "$login" >/dev/null
-    done
-    for stale_label in $(gh issue view "$n" --repo "$repo" --json labels --jq '.labels[].name'); do
-      [ "$stale_label" = "$label" ] || gh issue edit "$n" --repo "$repo" --remove-label "$stale_label" >/dev/null
-    done
-    [ -z "$label" ] || gh issue edit "$n" --repo "$repo" --add-label "$label" >/dev/null
-    echo "  #$n $title${label:+ ($label)}"
+    reset_ticket "$repo" "$file" "$title" "$body" "$label"
+    echo "  #$(basename "$file" .md) $title${label:+ ($label)}"
   done
 
   # route-tickets reads the tracker's own links too, so the tickets get only
@@ -106,8 +54,8 @@ reset() {
   # sub-issue of #n, as a spec broken into tickets has them, and no ticket has
   # a dependency outside its body's "Blocked by:" line.
   echo "Resetting sub-issues and dependencies"
-  local parent child child_id blocker_id
-  for file in $(ticket_files); do
+  local n parent child child_id blocker_id
+  for file in $(ticket_files "$tickets"); do
     n=$(basename "$file" .md)
     gh api "repos/$repo/issues/$n/sub_issues" --paginate --jq '.[] | "\(.number) \(.id)"' |
       while read -r child child_id; do
@@ -120,7 +68,7 @@ reset() {
       echo "  removed a dependency of #$n"
     done
   done
-  for file in $(ticket_files); do
+  for file in $(ticket_files "$tickets"); do
     n=$(basename "$file" .md)
     parent=$(ticket_parent "$file")
     [ -n "$parent" ] || continue
@@ -131,17 +79,7 @@ reset() {
     echo "  #$n is a sub-issue of #$parent"
   done
 
-  echo "Deleting issues other than the tickets"
-  local issues
-  issues=$(gh issue list --repo "$repo" --state all --limit 100000 --json number --jq '.[].number')
-  for n in $issues; do
-    [ ! -e "$tickets/$n.md" ] || continue
-    if ! gh issue delete "$n" --repo "$repo" --yes >/dev/null; then
-      echo "Couldn't delete issue #$n. gh needs admin access to $repo." >&2
-      exit 1
-    fi
-    echo "  deleted #$n"
-  done
+  delete_other_issues "$repo" "$tickets"
 
   cat <<'MSG'
 
@@ -150,17 +88,7 @@ MSG
 }
 
 create() {
-  echo "Creating $repo"
-  cp -r "$here/route-sandbox" "$work/create"
-  (
-    cd "$work/create"
-    git init --quiet -b main
-    git add -A
-    git commit --quiet -m "Set up the route-tickets sandbox"
-    git tag baseline
-    gh repo create "$repo" --private --source . --push >/dev/null
-    git push --quiet origin baseline
-  )
+  create_repo "$repo" "$here/route-sandbox" "$work/create" "Set up the route-tickets sandbox"
   reset
 }
 
