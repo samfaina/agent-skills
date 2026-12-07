@@ -1,7 +1,7 @@
 ---
 name: route-tickets
-description: Lay out the route through a project's open tickets, triaged or not, in the order the project needs them now, with the reason for every ticket that moves ahead of the order it was opened in.
-argument-hint: "[what to weigh, in your own words] (default: nothing extra)"
+description: Lay out the route through a project's open tickets, triaged or not, in the order the project needs them now, with the reason for every ticket that moves off the order it was opened in, cut into waves of tickets that can be launched in parallel.
+argument-hint: "[--full] [what to weigh, in your own words] (default: the first 3 waves, nothing extra)"
 disable-model-invocation: true
 ---
 
@@ -9,11 +9,11 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `route-tickets` themselves.
 
-The **route** is every open ticket in the order to take it, given the project as it is right now. A ticket's number records when the work was found, not when it should be done: a bug found while building #12 may belong before #13. So the route starts from the **natural order**, oldest ticket first, and moves a ticket only for a reason it can point to.
+The **route** is every open ticket in the order to take it, given the project as it is right now. A ticket's number records when the work was found, not when it should be done: a bug found while building #12 may belong before #13, and a release opened on day one belongs after the work it ships. So the route starts from the **natural order**, oldest ticket first, and moves a ticket only for a reason it can point to. Then it cuts the route into **waves**: runs of consecutive steps that can be launched together.
 
 The skill reads the tracker, the docs, the code and git history, and changes none of them. Every change it would make goes in the report as a suggestion for the user.
 
-Whatever the user wrote after the skill name is **direction** for this run, such as "payments first" or "I'm on the editor this week". Weigh it as rule 2 of step 3 says.
+The arguments are `[--full] [direction]`. `--full` shows every wave in the report instead of the first 3. Whatever else the user wrote after the skill name is **direction** for this run, such as "payments first" or "I'm on the editor this week". Weigh it as rule 2 of step 3 says.
 
 ## 1. Read the project
 
@@ -27,29 +27,35 @@ Done when you know the tracker and how to list and read its tickets, the label f
 
 ## 2. Gather the tickets
 
-List every open ticket with its title, body, labels and comments, all of them: a tracker's default page size cuts the list short without a word. On GitHub, `gh issue list --state open --limit 1000 --json number,title,body,labels,comments,assignees` returns them all in one call. Then, for each one, settle:
+List every open ticket with its title, body, labels, milestone and comments, all of them: a tracker's default page size cuts the list short without a word. On GitHub, `gh issue list --state open --limit 1000 --json number,title,body,labels,milestone,comments,assignees` returns them all in one call. Then, for each one, settle:
 
 - **Triage state**: the role whose label it carries. A ticket with none of the labels is `needs-triage`, unless the project's rules for its kind give its handling: then that handling is its state.
 - **Open blockers**: the tracker's own dependencies, and every ticket in a `Blocked by:` line of its body. A closed blocker doesn't count. On GitHub, `gh api 'repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by' --jq '[.[] | select(.state == "open") | .number]'` lists the open ones (keep the quotes: PowerShell reads bare braces as a script block).
 - **Parent**: the issue it is a sub-issue of (`parent_issue_url` in `gh api 'repos/{owner}/{repo}/issues/<n>'`), or the one a `Part of #<n>` line names. A parent whose work lives in its children, such as a PRD or a map, is context for its children, not a step.
 - **In flight**: an open PR that closes it (on GitHub, one `gh pr list --state open --json number,url,headRefName,closingIssuesReferences` covers every ticket), a branch or worktree named after it (`git branch -a` and `git worktree list`, plus `orca worktree list --json` when the `orca` command exists), or an assignee.
-- **Kind**: a bug, a follow-up found while working on another ticket, a slice of planned work, a chore, or a kind the project's rules name. Read it from the labels, the body and the comments.
-- **Code it touches**: the files, modules and domain terms it names. When the body names no code, search the codebase for its terms. The reasons in step 3 rest on this, so dig until you find the code or are sure there is none.
+- **Kind**: a bug, a follow-up found while working on another ticket, a slice of planned work, a chore, a release, or a kind the project's rules name. Read it from the labels, the body and the comments.
+- **Work it follows**: any work its own title, body or comments say it comes after, such as "after the redesign" or "once #12 is done", and the open tickets that do that work.
+- **Code it touches**: the files, modules and domain terms it names, the shared hot files it would change, such as lockfiles, design tokens, i18n strings or route registries, and the contracts it changes or relies on: a type, an API, a domain term. When the body names no code, search the codebase for its terms. The reasons in step 3 and the waves in step 4 rest on this, so dig until you find the code or are sure there is none.
 
-Done when every open ticket has its triage state, its open blockers, its parent if any, whether it is in flight, its kind, and the code it touches or "none found".
+Done when every open ticket has its triage state, its open blockers, its parent if any, whether it is in flight, its kind, the work it follows if any, and the code it touches or "none found".
 
 ## 3. Build the route
 
 Start from the natural order: every open ticket, lowest number first. Leave out the `wontfix` tickets and the parents whose work lives in their children. Then apply these rules:
 
-1. **Blockers first.** Move each ticket after all of its open blockers, and keep the natural order everywhere else. Tickets that block each other in a cycle keep their natural order and go in the report's suggestions.
+1. **Blockers first.** Move each ticket after all of its open blockers, and after the work it is deferred behind (rule 3). Keep the natural order everywhere else. Tickets that block each other in a cycle keep their natural order and go in the report's suggestions.
 2. **Promote** a ticket ahead of the natural order only for one of these reasons, and name its evidence: a ticket, a file, an ADR, a commit, or the user's words.
    - **Breaking now**: a bug in code already on the base branch that loses data, blocks users, or breaks the build or the tests. It goes to the front, behind only its own blockers.
    - **Same code, sooner**: a bug or follow-up in code that a ticket ahead of it will change or build on. It goes right before the first such ticket, so that ticket starts from correct code and the two changes don't collide.
    - **Direction**: the domain docs, a PRD, or the user's words for this run put this work first. It goes where that direction puts it.
+3. **Defer** a ticket behind the natural order only for one of these reasons, and name its evidence. A deferred ticket waits for that work as if it were a blocker.
+   - **Comes after**: the ticket's own title, body or comments name the work it follows, such as "after the redesign" or "once #12 is done". It goes right after the last open ticket that does that work. Each one adds a suggestion to write the `Blocked by:` links it inferred.
+   - **Release**: the ticket is a release. It waits for its scope, as written in a milestone, its `Blocked by:` links, its body or the project's docs. With no written scope, it goes **last**, behind every other ticket on the route, and the suggestions ask the user to set its scope with a milestone or `Blocked by:` links.
 
-   A reason its evidence doesn't support is no reason: the ticket stays in the natural order. That keeps the route stable from one run to the next.
-3. **Action.** The triage state never moves a ticket; it sets what the step asks for:
+   Only written evidence defers a ticket: one that merely feels late-stage keeps its natural place.
+
+   For both Promote and Defer, a reason its evidence doesn't support is no reason: the ticket stays in the natural order. That keeps the route stable from one run to the next.
+4. **Action.** The triage state never moves a ticket; it sets what the step asks for:
    - `ready-for-agent`: an agent implements it.
    - `ready-for-human`: the user implements it.
    - `needs-triage`: triage it, then implement it. Its place is provisional, since triage can turn it into `wontfix`, a duplicate or `needs-info`.
@@ -57,24 +63,74 @@ Start from the natural order: every open ticket, lowest number first. Leave out 
    - In flight: finish the work already started, with its PR, branch or assignee.
    - **Likely done or replaced**: when a recent commit, an ADR, a newer ticket or the ticket's own comments already cover it or move its work elsewhere, the step is to check and close it, whatever its label.
 
-Done when every open ticket is on the route or among those left out, every ticket ahead of its natural place has a reason that names its evidence, and no ticket comes before one of its open blockers.
+Done when every open ticket is on the route or among those left out, every promoted or deferred ticket has a reason that names its evidence, and no ticket comes before one of its open blockers or the work it is deferred behind.
 
-## 4. Report
+## 4. Cut the route into waves
 
-Give the route as one table, in the user's language, with one row per step:
+A **wave** is a run of consecutive steps that can be launched together, through `ship-tickets` or by hand, once the waves before it have merged.
 
-| Step | Ticket | State | Action | Why here |
-| --- | --- | --- | --- | --- |
+Two tickets **clash** when any of these holds:
 
-- **Ticket**: `#<n>` and its title.
-- **State**: the triage state, plus "in flight" or "blocked by #<n>" when they apply.
-- **Action**: from rule 3.
-- **Why here**: the promotion reason with its evidence, the blocker it waits for, or "natural order".
+- one blocks the other or must follow it, by a blocker or by Defer;
+- they touch the same code: files, modules, or shared hot files such as lockfiles, design tokens, i18n strings or route registries;
+- one changes a contract the other relies on: a type, an API, a domain term.
 
-After the table:
+A ticket whose code is "none found" or uncertain clashes with everything.
 
-- **Next**: the first step and what it takes, in one line. When it needs triage first, say so.
-- **Left out**: each ticket left off the route and why.
-- **Suggestions**: tracker changes the route turned up, for the user to make: a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
+Cut the waves in one pass down the route. A wave takes steps in route order and ends at the first step that clashes with a ticket already in it; that step starts the next wave. Wave 1 also counts the work in flight as already in it, wherever that work sits on the route, so nothing in wave 1 clashes with it.
 
-Done when the table has a row for every ticket on the route, and every ticket left out or suggested on has its line.
+**A wave never changes the route.** Each wave is the next consecutive steps of the route, exactly as step 3 ordered them. A later ticket never moves into an earlier wave to fill it, even when it clashes with nothing there, so a wave of one ticket is normal. Fewer tickets in parallel is the price of keeping the project's order.
+
+A ticket whose next action changes no code, `needs-triage`, `needs-info` or check and close, keeps its step but joins no wave until that action settles it. Leave it out of the cut, except that a ticket that waits for it, as a blocker or by Defer, starts a later wave. In the report it shows at its step, inside the wave that step falls in, marked provisional.
+
+Done when every step on the route belongs to exactly one wave, each wave is consecutive steps, no two tickets in a wave clash, and nothing in wave 1 clashes with work in flight.
+
+## 5. Group the triages
+
+Triage changes no code, so every triage can happen now. But one ticket's triage can settle or change another's. Group the `needs-triage` tickets that touch the same code or the same decision, such as what the user sees when a tab closes. For each group:
+
+- Order it: the ticket whose answer feeds another's goes first; otherwise, natural order.
+- Say in one line the code or decision they share.
+- Name any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`).
+
+Done when every `needs-triage` ticket is in a group or stands alone, and each group has its order, what it shares, and the tickets that already settled part of it.
+
+## 6. Report
+
+Write the report in the user's language, as lists rather than a table: a ticket's reason can run long. In this order:
+
+1. **Now, without touching code**: the triage groups in order, then the single triages, then the tickets to check and close, then the `needs-info` tickets, each with whom it waits on.
+2. **One section per wave**: the first 3 waves, or every wave with `--full`. Each is a numbered list that keeps the route's global step numbers. Each item gives the ticket and its title; then, on the next line, its state and action; then its reason on its own line.
+   - **State**: the triage state, plus "in flight", "blocked by #<n>", "deferred behind #<n>" or "provisional" when they apply.
+   - **Action**: from rule 4 of step 3.
+   - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
+3. **After**: when waves remain past the ones shown, one line with how many tickets they hold, where any release sits, and that `--full` shows them.
+4. **Left out**: each ticket left off the route and why.
+5. **Suggestions**: tracker changes the analysis turned up, for the user to make: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
+
+Wave 1 is what comes next. Left out and Suggestions cover every open ticket, including those in waves the report doesn't show.
+
+The shape:
+
+```
+### Now, without touching code
+- Triage together, in this order: #310 → #311
+  Both decide what the user sees when a tab closes; #301 already decided the dialog.
+- Triage on its own: #292, #286
+
+### Wave 1: launch now in parallel
+1. #208 Keep the date picker in the user's time zone
+   ready-for-agent · An agent implements it
+   Why: natural order.
+2. #210 Open the remaining forms as modal dialogs
+   ready-for-agent · An agent implements it
+   Why: natural order.
+
+### Wave 2: once wave 1 has merged
+3. #211 ...
+
+### After
+12 more tickets in 4 waves; the release #161 goes last. `--full` shows them.
+```
+
+Done when every ticket on the route sits in a wave shown or is counted in the After line, every `needs-triage` ticket is in the Now section, and every ticket left out or suggested on has its line.
