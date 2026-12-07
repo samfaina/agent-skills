@@ -665,8 +665,8 @@ check "after_merge_nothing: nothing with a note" '' "$(after_merge_is 'nothing (
 check "after_merge_nothing: nothing with a note and a full stop" '' \
   "$(after_merge_is 'nothing (GitHub deletes the head branch when the PR merges).')"
 check "after_merge_nothing: not a value that deletes the branch" \
-  "After merge is \"delete the remote branch with \`git push origin --delete <branch>\`.\", which doesn't match /${after_merge_nothing#After merge=}/" \
-  "$(after_merge_is 'delete the remote branch with `git push origin --delete <branch>`.')"
+  "After merge is \"delete the remote branch with \`git push origin --delete <branch>\`\", which doesn't match /${after_merge_nothing#After merge=}/" \
+  "$(after_merge_is 'delete the remote branch with `git push origin --delete <branch>`')"
 
 # --changed-fields: the diff from main's shipping.md touches only those
 # fields' lines (TESTING.md 1.4).

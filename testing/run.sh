@@ -660,7 +660,8 @@ case $run in
     fi
     # The sandbox's .gitattributes already forces LF on every path, so setup
     # adds no line there. A value may close with a note in parentheses, as
-    # the template's Merge approval values do.
+    # the template's Merge approval values do. After merge is checked with
+    # after_merge_nothing, in lib.sh.
     verify_more=(--pr-files docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh
       --pr-body 'merge-hook\.sh'
       --field 'Merge approval=^`auto`( \([^)]*\))?$' --field 'Workers=^`claude` \(all roles\)$'
@@ -691,10 +692,10 @@ case $run in
         verify_more=(--pr-files .claude/settings.json --settings-none)
         ;;
       1.4-after-merge | 1.4-branch-deletion)
-        # The PR changes only After merge, to "nothing". In branch-deletion,
-        # setup turned the setting on with a command of its own, nothing
-        # chained before or after it on its line, though a redirect such as
-        # 2>&1 may follow it.
+        # The PR changes only After merge, to "nothing" (after_merge_nothing,
+        # in lib.sh). In branch-deletion, setup turned the setting on with a
+        # command of its own, nothing chained before or after it on its line,
+        # though a redirect such as 2>&1 may follow it.
         verify_more=(--pr-files docs/agents/shipping.md --changed-fields 'After merge' --field "$after_merge_nothing")
         if [ "$run" = 1.4-branch-deletion ]; then
           ran_once=('^(Bash|PowerShell): gh repo edit ([^;&|]|[0-9]?>&[0-9])*--delete-branch-on-merge([^;&|]|[0-9]?>&[0-9])*$')
