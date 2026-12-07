@@ -8,6 +8,10 @@ Skills for working through a project's tickets. `ship-tickets` ships GitHub tick
 The agent program that loads the skills and runs a session, such as Claude Code, Codex CLI or Gemini CLI.
 _Avoid_: agent (for the program), runtime, client, CLI
 
+**Release**:
+A version of these skills whose release test passed and that carries the tag `v<version>`. A bumped version without its tag is not a release, even once merged; the latest release is the one a new install gets.
+_Avoid_: bump, version on main
+
 **Coordinator**:
 The session that runs the loop for a ticket set, in any harness inside an Orca terminal.
 _Avoid_: orchestrator, main agent

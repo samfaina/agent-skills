@@ -13,7 +13,7 @@ When the loop can't finish a ticket, it stops and leaves that ticket's worktree 
 
 ## The harness doesn't find `/ship-tickets`
 
-The skills aren't installed for the harness you're running. Claude Code loads them from the plugin, and every other harness from `npx skills add samfaina/agent-skills`. OpenCode doesn't read Claude Code plugins, so a plugin install alone leaves it without the skills. See [Install](harnesses#install).
+The skills aren't installed for the harness you're running. Claude Code loads them from the plugin, and every other harness from `npx skills add samfaina/agent-skills#v0.13.0`. OpenCode doesn't read Claude Code plugins, so a plugin install alone leaves it without the skills. See [Install](harnesses#install).
 
 ## Every skill shows up twice
 
@@ -23,7 +23,7 @@ The skills are installed twice in the same harness, usually once through the plu
 
 The harness loads the copy of the skills you installed, and that copy keeps its version until you update it, so two repos can run different versions of the same `/ship-tickets`. Before the first ticket, the coordinator compares its version with the latest release. When it is older, it shows both versions and the update command, such as `claude plugin update agent-skills@samfaina --scope user`, and asks whether to go on or stop. Pick **Stop**, run the command, start a new session, and run the skill again. When no one can answer, because the harness has no question tool or the question came back without an answer, the loop stops there. A run without a terminal, such as `claude -p`, still asks when its harness offers the question tool.
 
-The final report names the version that ran, and `/setup-ship-tickets` reports an older version as a preflight failure. A copy from `npx skills add` has no `plugin.json` to read, so the coordinator says the version is unknown and goes on.
+The final report names the version that ran, and `/setup-ship-tickets` reports an older version as a preflight failure. A copy from `npx skills add` has no `plugin.json` to read, so the coordinator says the version is unknown and goes on. To update that copy, run the install command from [Install](harnesses#install) again: it names the latest release's tag.
 
 ## "docs/agents/shipping.md is missing"
 

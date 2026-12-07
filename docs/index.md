@@ -56,7 +56,7 @@ nav_order: 1
       <div class="install"><code>/plugin marketplace add samfaina/agent-skills</code><button class="copy-button" type="button" aria-label="Copy the marketplace add command">copy</button></div>
       <div class="install"><code>/plugin install agent-skills@samfaina</code><button class="copy-button" type="button" aria-label="Copy the plugin install command">copy</button></div>
       <p>In OpenCode and other harnesses:</p>
-      <div class="install"><code>npx skills add samfaina/agent-skills</code><button class="copy-button" type="button" aria-label="Copy the skills.sh install command">copy</button></div>
+      <div class="install"><code>npx skills add samfaina/agent-skills#v0.13.0</code><button class="copy-button" type="button" aria-label="Copy the skills.sh install command">copy</button></div>
       <p>One or the other per harness, not both. <a href="{{ '/harnesses#install' | relative_url }}">Install per harness →</a></p>
     </div>
     <div class="cell">

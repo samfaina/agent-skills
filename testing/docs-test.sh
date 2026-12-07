@@ -43,4 +43,16 @@ status=$?
 if [ $status -eq 0 ]; then
   echo "ok    one slash command per copyable block"
 fi
+
+# Every `npx skills add` of these skills installs the latest release: the tag
+# the marketplace serves the plugin from. Without the tag it installs main,
+# which holds work no release test has run yet.
+ref=$(MSYS_NO_PATHCONV=1 node -p 'require("./.claude-plugin/marketplace.json").plugins[0].source.ref')
+unpinned=$(grep -noE 'npx skills add samfaina/agent-skills[^ `<)]*' "${files[@]}" | grep -vE "agent-skills#$ref\$")
+if [ -n "$unpinned" ]; then
+  echo "$unpinned" | sed "s/^/FAIL  not pinned to $ref, the marketplace's tag: /" >&2
+  status=1
+else
+  echo "ok    every npx skills add names the marketplace's tag, $ref"
+fi
 exit $status

@@ -17,10 +17,10 @@ A copy that `npx skills add` installed has no `plugin.json` there: the version i
 ## The latest release
 
 ```text
-gh api -H 'Accept: application/vnd.github.raw+json' repos/samfaina/agent-skills/contents/.claude-plugin/plugin.json --jq .version
+gh api -H 'Accept: application/vnd.github.raw+json' repos/samfaina/agent-skills/contents/.claude-plugin/marketplace.json --jq '.plugins[0].source.ref[1:]'
 ```
 
-It reads `plugin.json` from the default branch, the version a plugin update installs, and runs the same in bash and PowerShell. A release is the commit on that branch that bumps this version; its `v<version>` tag comes only later, once the release test passes, so don't read the version from tags. If it fails, such as with no network, the latest release is unknown.
+It reads the marketplace on the default branch, which serves the plugin from the tag of the latest release, `v<version>`, and prints that version without its `v`: the version a new install or a plugin update gets. It runs the same in bash and PowerShell. A version bumped on the default branch isn't a release yet: the marketplace moves to its tag only once the release test passes and the tag is pushed, so don't read the version from `plugin.json` there, nor from the newest tag. If it fails or prints no version, such as with no network, the latest release is unknown.
 
 Compare the two versions as numbers, part by part: 0.10.0 is newer than 0.9.0.
 

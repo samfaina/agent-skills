@@ -2,7 +2,8 @@
 # Tests how run.sh and verify.sh read the coordinator's output: lib.sh's
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
-# plugin_version_regex, login_regex, failed_runs, and check_logs, which runs
+# plugin_version_regex, login_regex, failed_runs, marketplace_release,
+# plugin_folder, and check_logs, which runs
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
 # Claude Code workers' transcripts, through check_workers. Also when
 # watch_coordinator, with which run.sh waits, stops waiting, against a stub of
@@ -483,6 +484,38 @@ check "version_regex: the version, not a longer one" "yes no no" \
   "$(matches "$(version_regex 0.0.1)" 'ship-tickets 0.0.1, latest 0.9.0') $(matches "$(version_regex 0.0.1)" '10.0.1') $(matches "$(version_regex 0.0.1)" '0.0.10')"
 check "plugin_version_regex: nothing without an enabled install" '' \
   "$(echo '[{"id": "agent-skills@samfaina", "version": "0.9.0", "enabled": false}]' | plugin_version_regex)"
+
+# The latest release is the tag the marketplace serves the plugin from, its
+# `v` dropped, never the version on main.
+check "marketplace_release: the version of the tag the plugin entry names" 0.14.0 \
+  "$(echo '{"plugins": [{"name": "agent-skills", "source": {"source": "github", "repo": "samfaina/agent-skills", "ref": "v0.14.0"}}]}' | marketplace_release)"
+check "marketplace_release: nothing from a marketplace that serves a folder" '' \
+  "$(echo '{"plugins": [{"name": "agent-skills", "source": "./"}]}' | marketplace_release)"
+check "marketplace.json: serves agent-skills from this repo at a release tag" 'samfaina/agent-skills yes' \
+  "$(js 'const s = d.plugins[0].source; `${s.source === "github" ? s.repo : s.source} ${/^v\d+\.\d+\.\d+$/.test(s.ref ?? "") ? "yes" : "no"}`' \
+    < "$here/../.claude-plugin/marketplace.json")"
+
+# A local install of a checkout's skills: a folder that is both the plugin
+# and its marketplace, which serves the plugin from that folder, not GitHub.
+mkdir -p "$work/checkout/.claude-plugin" "$work/checkout/skills/ship-tickets"
+echo '# ship-tickets' > "$work/checkout/skills/ship-tickets/SKILL.md"
+echo '{"name": "agent-skills", "version": "0.14.0", "skills": ["./skills/ship-tickets"]}' \
+  > "$work/checkout/.claude-plugin/plugin.json"
+cp "$here/../.claude-plugin/marketplace.json" "$work/checkout/.claude-plugin/"
+plugin_folder "$work/checkout" "$work/release" samfaina agent-skills
+check "plugin_folder: the marketplace serves the plugin from its own folder" 'samfaina agent-skills ./' \
+  "$(js '`${d.name} ${d.plugins[0].name} ${d.plugins[0].source}`' < "$work/release/.claude-plugin/marketplace.json")"
+check "plugin_folder: the checkout's version, without one given" 'agent-skills 0.14.0' \
+  "$(js '`${d.name} ${d.version}`' < "$work/release/.claude-plugin/plugin.json")"
+check "plugin_folder: the checkout's skills" '# ship-tickets' "$(cat "$work/release/skills/ship-tickets/SKILL.md")"
+echo '# ship-tickets, fixed' > "$work/checkout/skills/ship-tickets/SKILL.md"
+rm -rf "$work/checkout/skills/old" && mkdir -p "$work/release/skills/old"
+plugin_folder "$work/checkout" "$work/release" samfaina agent-skills
+check "plugin_folder: written again, the folder holds the checkout's skills as they are now" '# ship-tickets, fixed|old gone' \
+  "$(cat "$work/release/skills/ship-tickets/SKILL.md")|$([ -e "$work/release/skills/old" ] && echo old kept || echo old gone)"
+old_plugin_folder "$work/checkout" "$work/old"
+check "old_plugin_folder: agent-skills-old 0.0.1, served from its folder" 'ship-tickets-test agent-skills-old ./ 0.0.1' \
+  "$(js '`${d.name} ${d.plugins[0].name} ${d.plugins[0].source}`' < "$work/old/.claude-plugin/marketplace.json") $(js 'd.version' < "$work/old/.claude-plugin/plugin.json")"
 
 # An in-flight ticket's report names its assignee's login. The sandbox's owner
 # is usually that login, and every PR link holds it, so only the login as a

@@ -38,7 +38,7 @@ In Claude Code, as a plugin. Send each command as its own message: pasted togeth
 In OpenCode and other harnesses, with [skills.sh](https://skills.sh/):
 
 ```
-npx skills add samfaina/agent-skills
+npx skills add samfaina/agent-skills#v0.13.0
 ```
 
 Use one or the other in a given harness: installing both gives every skill twice. [Harnesses](https://samfaina.github.io/agent-skills/harnesses#install) has the commands for each harness, Matt Pocock's skills included.
