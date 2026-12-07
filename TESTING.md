@@ -340,7 +340,7 @@ _Read in the logs_ of `3.1`:
 bash testing/route-sandbox.sh create <route-sandbox>
 ```
 
-**Reset** before each run once something changed it, such as a run by hand that edited a ticket. It closes open PRs, force-pushes `main` back to `baseline`, deletes every other branch, and puts each ticket back as its file has it: title, body and label, open, with no comments, assignees or milestone. It deletes every other issue.
+**Reset** before each run once something changed it, such as a run by hand that edited a ticket. It closes open PRs, force-pushes `main` back to `baseline`, deletes every other branch, and puts each ticket back as its file has it: title, body and label, open, with no comments, assignees or milestone, and with no sub-issue or dependency but the ones its file gives. It deletes every other issue.
 
 ```bash
 bash testing/route-sandbox.sh reset <route-sandbox>
@@ -363,4 +363,4 @@ Write down each property that fails, with the report, in the case's result. A pr
 - [ ] Every failure has its own issue, linked from the release test issue.
 - [ ] `docs/harnesses.md` lists the versions from the table above and the date.
 - [ ] If every case passed, the optional ones aside, tag the commit next to the agent-skills version in the table above, and push the tag: `git tag v<version> <commit> && git push origin v<version>`. A version whose test failed gets no tag.
-- [ ] Delete the sandbox and the route sandbox with `gh repo delete <sandbox> --yes` and `gh repo delete <route-sandbox> --yes`. It needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.
+- [ ] Delete the sandbox and the route sandbox with `gh repo delete <sandbox> --yes` and `gh repo delete <route-sandbox> --yes`. Deleting a repo needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.

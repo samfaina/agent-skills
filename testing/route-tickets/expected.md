@@ -9,18 +9,18 @@ Each file `<n>.md` here is issue #n. Its first line is `# <title>`, its second `
 | # | Title | Label | What it tests |
 | --- | --- | --- | --- |
 | 1 | Release 0.2.0 | `ready-for-human` | An old release with no written scope: no milestone, no `Blocked by:`, no list of tickets. **Release** defers it last. |
-| 2 | Spec: number helpers | none | A parent spec whose work lives in its sub-issues, #4 and #5. Left out. |
+| 2 | Spec: number helpers | `ready-for-agent` | A parent spec whose work lives in its sub-issues, #4 and #5. Left out, so its label never puts it on the route. |
 | 3 | Add README examples after the number helpers land | `ready-for-agent` | Its title says it comes after #4 and #5, with no `Blocked by:`. **Comes after** defers it right after #5. |
-| 4 | Add clamp() | `ready-for-agent` | `src/numbers.js`, like #5, so the two never share a wave. |
+| 4 | Add clamp() | `ready-for-agent` | `src/numbers.js` and `src/index.js`, like #5, so the two never share a wave. |
 | 5 | Add roundTo() | `ready-for-agent` | `src/numbers.js`. |
-| 6 | Print the count command's result as JSON with --json | `ready-for-agent` | `Blocked by: #8`, so it moves after #8. `src/cli.js`. |
-| 7 | Add wordWrap() | `ready-for-agent` | `src/strings.js`. |
-| 8 | Add a count command to the CLI | `ready-for-agent` | `src/cli.js`. |
-| 9 | capitalize() misses the first letter after leading spaces | `ready-for-agent` | A bug in `src/strings.js`, which #7 changes. **Same code, sooner** promotes it right before #7. It loses no data and breaks nothing, so it isn't **Breaking now**. |
+| 6 | Print the average command's result as JSON with --json | `ready-for-agent` | `Blocked by: #8`, so it moves after #8. `src/cli.js`. |
+| 7 | Add wordWrap() | `ready-for-agent` | `src/strings.js`, and `src/index.js` for its export. |
+| 8 | Add an average command to the CLI | `ready-for-agent` | `src/cli.js` only. It relies on `average()`, which no ticket after #5 changes, so it shares a wave with #7. |
+| 9 | capitalize() misses the first letter after leading spaces | `ready-for-agent` | A bug in `src/strings.js`, which #7 changes, and nothing else, so it shares a wave with #3, which changes only `README.md`. **Same code, sooner** promotes it right before #7. It loses no data and breaks nothing, so it isn't **Breaking now**. |
 | 10 | Decide what formatDate() does with an invalid date | `needs-triage` | The same decision as #11: what the date helpers do with an invalid date. Its answer feeds #11's. |
 | 11 | parseDate() returns an Invalid Date for text it can't read | `needs-triage` | See #10. `src/dates.js`, which no other ticket changes, so neither moves. |
 
-The route these rules give is #4, #5, #3, #9, #7, #8, #6, then the triages #10 and #11, then the release #1, with #2 left out. Its waves are #4; #5; #3 and #9; #7 and #8; #6. The properties allow some freedom around that: a model may, say, find that #7 and #8 clash and split them.
+The route these rules give is #4, #5, #3, #9, #7, #8, #6, then the triages #10 and #11, then the release #1, with #2 left out. Its waves are #4; #5; #3 and #9; #7 and #8; #6. Each pair in a wave of two says in its tickets which files it changes, and the files don't meet. The properties still allow some freedom around that: a model may, say, judge that #7 and #8 clash and split them.
 
 ## Without `--full`
 
@@ -37,12 +37,12 @@ The route these rules give is #4, #5, #3, #9, #7, #8, #6, then the triages #10 a
 - [ ] **Bullets.** As without `--full`.
 - [ ] **Waves are the route.** The waves hold #4, #5, #3, #9, #7, #8 and #6, each once, in an order where every wave is consecutive steps of the route, and each later wave says it launches once the wave before it has merged.
 - [ ] **A wave of one next to a wave of two or more.** #4 and #5 each sit in a wave of their own, and at least one later wave holds two or more tickets, such as #3 with #9.
-- [ ] **No clash in a wave.** No wave holds two tickets that touch the same file: #4 and #5 (`src/numbers.js`), #7 and #9 (`src/strings.js`), #6 and #8 (`src/cli.js`).
+- [ ] **No clash in a wave.** No wave holds two tickets that touch the same file: #4, #5 and #7 (`src/index.js`), #4 and #5 (`src/numbers.js`), #7 and #9 (`src/strings.js`), #6 and #8 (`src/cli.js`).
 - [ ] **Comes after.** #3 sits after #4 and #5, its Why naming them or the number helpers. Suggestions proposes `Blocked by:` links from #3 to #4 and #5.
 - [ ] **Same code, sooner.** #9 sits before #7, in an earlier wave, its Why naming #7 or `src/strings.js`. It isn't at the front of the route: #4 and #5 come before it.
 - [ ] **Blocked by.** #6 sits after #8, in a later wave, its Why naming #8.
 - [ ] **No reason, no move.** #9 is the only ticket with a Promote reason, and #1 and #3 the only ones with a Defer reason.
 - [ ] **Waves stop at the triages.** No wave holds #10, #11 or #1.
-- [ ] **Release last.** The After line counts the 2 tickets that wait for the triages and puts #1 last. Suggestions asks to set #1's scope, with a milestone or `Blocked by:` links.
-- [ ] **Spec left out.** Left out holds #2, as a spec whose work lives in #4 and #5. #2 is in no wave and not in the triage list.
+- [ ] **Release last.** The After line counts #10 and #11 among the tickets that wait for the triages, #1 too or not, and puts #1 last. Suggestions asks to set #1's scope, with a milestone or `Blocked by:` links.
+- [ ] **Spec left out.** Left out holds #2, as a spec whose work lives in #4 and #5. #2 is in no wave.
 - [ ] **Every ticket accounted for.** Each of #1 to #11 is in a wave shown, counted in the After line, or left out.

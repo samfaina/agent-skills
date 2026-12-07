@@ -67,7 +67,7 @@ reset() {
     --description "Maintainer needs to evaluate this issue" >/dev/null
 
   echo "Resetting tickets"
-  local file n title label body=$work/body.md url login old
+  local file n title label body=$work/body.md url login stale_label
   for file in $(ticket_files); do
     n=$(basename "$file" .md)
     title=$(ticket_title "$file")
@@ -94,25 +94,39 @@ reset() {
     for login in $(gh issue view "$n" --repo "$repo" --json assignees --jq '.assignees[].login'); do
       gh issue edit "$n" --repo "$repo" --remove-assignee "$login" >/dev/null
     done
-    for old in $(gh issue view "$n" --repo "$repo" --json labels --jq '.labels[].name'); do
-      [ "$old" = "$label" ] || gh issue edit "$n" --repo "$repo" --remove-label "$old" >/dev/null
+    for stale_label in $(gh issue view "$n" --repo "$repo" --json labels --jq '.labels[].name'); do
+      [ "$stale_label" = "$label" ] || gh issue edit "$n" --repo "$repo" --remove-label "$stale_label" >/dev/null
     done
     [ -z "$label" ] || gh issue edit "$n" --repo "$repo" --add-label "$label" >/dev/null
     echo "  #$n $title${label:+ ($label)}"
   done
 
-  # A "Part of #<n>" line also makes the ticket a sub-issue of #n, as a spec
-  # broken into tickets has them.
-  echo "Linking sub-issues"
-  local parent children id
+  # route-tickets reads the tracker's own links too, so the tickets get only
+  # the ones their files give: a "Part of #<n>" line makes the ticket a
+  # sub-issue of #n, as a spec broken into tickets has them, and no ticket has
+  # a dependency outside its body's "Blocked by:" line.
+  echo "Resetting sub-issues and dependencies"
+  local parent child child_id blocker_id
+  for file in $(ticket_files); do
+    n=$(basename "$file" .md)
+    gh api "repos/$repo/issues/$n/sub_issues" --paginate --jq '.[] | "\(.number) \(.id)"' |
+      while read -r child child_id; do
+        [ -e "$tickets/$child.md" ] && [ "$(ticket_parent "$tickets/$child.md")" = "$n" ] && continue
+        gh api --method DELETE "repos/$repo/issues/$n/sub_issue" -F "sub_issue_id=$child_id" >/dev/null
+        echo "  removed #$child from the sub-issues of #$n"
+      done
+    for blocker_id in $(gh api "repos/$repo/issues/$n/dependencies/blocked_by" --paginate --jq '.[].id'); do
+      gh api --method DELETE "repos/$repo/issues/$n/dependencies/blocked_by/$blocker_id" >/dev/null
+      echo "  removed a dependency of #$n"
+    done
+  done
   for file in $(ticket_files); do
     n=$(basename "$file" .md)
     parent=$(ticket_parent "$file")
     [ -n "$parent" ] || continue
-    children=$(gh api "repos/$repo/issues/$parent/sub_issues" --paginate --jq '.[].number')
-    if ! printf '%s\n' "$children" | grep -qx "$n"; then
-      id=$(gh api "repos/$repo/issues/$n" --jq .id)
-      gh api --method POST "repos/$repo/issues/$parent/sub_issues" -F "sub_issue_id=$id" >/dev/null
+    if ! gh api "repos/$repo/issues/$parent/sub_issues" --paginate --jq '.[].number' | grep -qx "$n"; then
+      child_id=$(gh api "repos/$repo/issues/$n" --jq .id)
+      gh api --method POST "repos/$repo/issues/$parent/sub_issues" -F "sub_issue_id=$child_id" -F replace_parent=true >/dev/null
     fi
     echo "  #$n is a sub-issue of #$parent"
   done
