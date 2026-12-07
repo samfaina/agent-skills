@@ -40,10 +40,11 @@ The coordinator:
 - turns your arguments, in your order, or every open issue with your `ready-for-agent` label, lowest number first, into the **ticket set**;
 - settles the **merge approval**: `ask` or `auto` from your arguments, otherwise the **Merge approval** field in `shipping.md`, otherwise `ask`;
 - reads from the **Workers** field which harness each worker role starts in;
-- says which version of the loop runs, and if a newer release exists, shows both versions and the update command and asks whether to go on or stop to update, even with Merge approval `auto` (see [An older version of the loop runs](troubleshooting#an-older-version-of-the-loop-runs)). If it can't read the version, it says so and goes on;
+- finds which version of the loop runs, and if a newer release exists, shows both versions and the update command and asks whether to go on or stop to update, even with Merge approval `auto` (see [An older version of the loop runs](troubleshooting#an-older-version-of-the-loop-runs)). If it can't read the version, it goes on;
 - checks that the implement worker's harness will load the `tdd` and `code-review` from mattpocock/skills, and stops if it would load another skill with the same name (see [the provenance check](harnesses#the-skill-provenance-check));
-- checks the base branch's **Base CI**, the CI runs that pushes to it start, waiting for them if they are still running. Green, or no runs, it says so in one line. Red, it shows the failed jobs and asks whether to go on or stop, even with Merge approval `auto`, since every ticket would build on a red base (see [The base branch is red before the first ticket](troubleshooting#the-base-branch-is-red-before-the-first-ticket)). With `Base CI: none`, it skips the check;
-- opens one Orca run for the whole session, which every worker belongs to.
+- checks the base branch's **Base CI**, the CI runs that pushes to it start, waiting for them if they are still running. Green, or no runs, it goes on. Red, it shows the failed jobs and asks whether to go on or stop, even with Merge approval `auto`, since every ticket would build on a red base (see [The base branch is red before the first ticket](troubleshooting#the-base-branch-is-red-before-the-first-ticket)). With `Base CI: none`, it skips the check;
+- opens one Orca run for the whole session, which every worker belongs to;
+- says what it found in one message before the first ticket, one line each: the version of the loop, that `tdd` and `code-review` come from mattpocock/skills, and the base branch's Base CI result.
 
 ## 1. Pick
 
