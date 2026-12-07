@@ -96,7 +96,7 @@ Done when every `needs-triage` ticket is on the list once, and each one whose an
 
 ## 6. Report
 
-Write the report in the user's language, in one of two modes:
+Write the report in the user's language, and nothing else: no line before it to sum up the work or the route, and nothing after its last section. It comes in one of two modes:
 
 - **Default**: only what to do next, every line of it something the user can act on now and that holds until the triages are done or wave 1 merges.
 - **`--full`**: the whole analysis, for when the user wants to see the rest of the route and tidy the tracker.
@@ -113,7 +113,7 @@ In both modes, in this order:
    - **Needs info**: one bullet per ticket, with whom it waits on.
 2. **Wave 1: launch now in parallel**: one block per step, in route order, headed by the ticket and its title, `**#308** Keep a reopened pull dialog apart`, with these fields as a list, one per line:
    - **State**: the triage state, plus "in flight", "blocked by #<n>" or "deferred behind #<n>" when they apply, then the action from rule 4 of step 3.
-   - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
+   - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order", just those words, even when the tickets numbered before it moved or were left out.
 
    With no wave yet, because the route's first step needs triage, one line in its place naming that triage.
 
