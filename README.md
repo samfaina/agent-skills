@@ -70,7 +70,7 @@ When a ticket can't be finished, the loop stops and leaves its worktree and PR a
 | `skills/setup-ship-tickets/merge-hook.sh` | The Claude Code hook setup adds to a repo with Merge approval `auto`: it approves the plain merge of the repo's own PRs, and asks about an External PR. |
 | `docs/` | The documentation site, published with GitHub Pages. |
 | `TESTING.md` | The checklist to run before each release. |
-| `testing/` | The sandbox repo the checklist ships tickets in: its files, its tickets, and `sandbox.sh`, which creates and resets it. `run.sh` runs a case of the checklist unattended, `verify.sh` checks its result, and `merge-hook-test.sh` tests the merge hook with a fake `gh`. |
+| `testing/` | The sandbox repo the checklist ships tickets in: its files, its tickets, and `sandbox.sh`, which creates and resets it. `route-sandbox/`, `route-tickets/` and `route-sandbox.sh` are the same for the second sandbox, where the checklist runs `route-tickets` against a fixed ticket set and its expected properties. `run.sh` runs a case of the checklist unattended, `verify.sh` checks its result, and `merge-hook-test.sh` tests the merge hook with a fake `gh`. |
 
 Every skill is user-invoked. Codex CLI ignores `disable-model-invocation: true` in `SKILL.md` and reads `allow_implicit_invocation: false` in `agents/openai.yaml` instead, so change the two together.
 
