@@ -82,19 +82,21 @@ A wave takes steps in route order and ends at the first step that clashes with a
 
 A wave never changes the route: a later ticket never moves into an earlier wave to fill it, even if it would fit. So a wave of one ticket is normal: you trade some parallel work for the project's order.
 
-A ticket waiting on triage, on information, or to be checked and closed keeps its step but joins no wave until that's settled: it doesn't end a wave, though a ticket that waits for it starts a later one. It shows at its step marked provisional, and the wave around it reads as provisional until then.
+Waves stop at the first ticket that still needs triage. Its triage can change the code it touches, move it, or take it off the route, so any wave past it would be a guess. The report shows the waves before it, which don't depend on any triage, and leaves the rest for the next run, once you've triaged.
 
-## Triage groups
+Before that point, a ticket waiting on information, or to be checked and closed, changes no code and launches with no wave: it doesn't end a wave, though a ticket that waits for it starts a later one. It shows at its step with its action.
 
-Triage changes no code, so every triage can happen now. But one ticket's triage can settle or change another's: two tickets that both decide what the user sees when a tab closes should be triaged together. The skill groups the triages that touch the same code or the same decision, says which goes first when one answer feeds the other, and names any ticket that already settled part of the decision.
+## Triage order
+
+You triage by hand, one ticket at a time, so the triages come as one ordered list. It follows the route, so the triages that free the earliest steps come first, with two changes: a ticket whose answer feeds another's goes right before it, and tickets that touch the same code or the same decision sit next to each other, so you make each decision once, with its context fresh. Such a ticket gets a short note: what its answer feeds or shares, and any ticket that already settled part of the decision.
 
 ## The report
 
 No table and no run-on list: the report comes in blocks, each section under its own heading and each block closed by a divider, so you can jump from one ticket to the next. Empty blocks are left out. In order:
 
-- **Now, without touching code**: each triage group, its tickets in order on one line and why on its own; the single triages; the tickets to check and close; and the `needs-info` tickets with whom they wait on.
-- **One section per wave**, the first 3, or all with `--full`. Each step is a block headed by its step number on the route and the ticket, with its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. Wave 1 is what comes next.
-- **After**: how many tickets remain past the waves shown, where any release sits, and, when tickets remain, that `--full` shows them.
+- **Now, without touching code**: the triages in order, closed by a reminder to run `route-tickets` again once they're done; the tickets to check and close; and the `needs-info` tickets with whom they wait on.
+- **One section per wave**, the first 3, or all with `--full`, up to the first ticket that needs triage. Each step is a block headed by its step number on the route and the ticket, with its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. Wave 1 is what comes next. When the route's first step needs triage, there's no wave yet, and the report says so.
+- **After**: how many tickets remain past the waves shown, how many of them wait for triage, where any release sits, and, when more waves remain, that `--full` shows them.
 - **Left out**: each ticket off the route, and why.
 - **Suggestions**: tracker changes for you to make, such as a `Blocked by:` link a defer inferred, a release's scope to set, a ticket that looks done or duplicated, or one that contradicts an ADR. These cover every open ticket, including those past the waves shown.
 
@@ -103,9 +105,12 @@ The agent writes it in Markdown, which your harness renders:
 ```
 ## Now, without touching code
 
-**Triage together, in this order:** #58 → #61
+**Triage, in this order:**
+1. #58 Keep unsaved edits when the connection drops
+   Goes before #61, whose warning depends on what it keeps. #39 already decided the warning's wording.
+2. #61 Warn before discarding offline edits
 
-**Why:** both decide what happens to unsaved edits when you go offline. #58 goes first because #61's warning depends on what it keeps. #39 already decided the warning's wording.
+Once these are triaged, run route-tickets again for the route past them.
 
 ---
 
@@ -130,7 +135,7 @@ The agent writes it in Markdown, which your harness renders:
 
 ---
 
-## Wave 2: once wave 1 has merged (provisional until #47 is checked)
+## Wave 2: once wave 1 has merged
 
 **Step 3 · #44**
 - **Title:** Sync
@@ -141,7 +146,7 @@ The agent writes it in Markdown, which your harness renders:
 
 **Step 4 · #47**
 - **Title:** Log failed logins
-- **State:** ready-for-agent, provisional · Check it and close it
+- **State:** ready-for-agent · Check it and close it
 - **Why:** natural order.
 
 ---
@@ -153,7 +158,7 @@ The agent writes it in Markdown, which your harness renders:
 
 ---
 
-## Wave 3: once wave 2 has merged (provisional until #58 and #61 are triaged)
+## Wave 3: once wave 2 has merged
 
 **Step 6 · #45**
 - **Title:** Settings screenshots after the redesign
@@ -162,23 +167,9 @@ The agent writes it in Markdown, which your harness renders:
 
 ---
 
-**Step 7 · #58**
-- **Title:** Keep unsaved edits when the connection drops
-- **State:** needs-triage, provisional · Triage it, then implement it
-- **Why:** natural order.
-
----
-
-**Step 8 · #61**
-- **Title:** Warn before discarding offline edits
-- **State:** needs-triage, provisional · Triage it, then implement it
-- **Why:** natural order.
-
----
-
 ## After
 
-1 more ticket in 1 wave: the release #40, last, since it has no written scope. `--full` shows it.
+3 more tickets wait for the triages, from #58 on. The release #40 goes last, since it has no written scope.
 
 ## Left out
 

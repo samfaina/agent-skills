@@ -77,5 +77,5 @@ Moving a ticket behind its natural order for a reason with evidence: it names wo
 _Avoid_: demote, deprioritize, postpone
 
 **Wave**:
-Consecutive steps of a route that can be launched together, once the waves before them have merged. Two tickets clash when one blocks or must follow the other, they touch the same code, or one changes something the other relies on; a ticket whose code is unknown clashes with everything. A wave takes steps in route order and ends at the first one that clashes with a ticket already in it or with work in flight, which starts the next wave. A wave never changes the route, so a wave of one ticket is normal.
+Consecutive steps of a route that can be launched together, once the waves before them have merged. Two tickets clash when one blocks or must follow the other, they touch the same code, or one changes something the other relies on; a ticket whose code is unknown clashes with everything. A wave takes steps in route order and ends at the first one that clashes with a ticket already in it or with work in flight, which starts the next wave. A wave never changes the route, so a wave of one ticket is normal. Waves stop before the first ticket that still needs triage, since its triage can change them.
 _Avoid_: batch, lane, group, parallel set

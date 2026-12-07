@@ -79,53 +79,53 @@ Cut the waves in one pass down the route. A wave takes steps in route order and 
 
 **A wave never changes the route.** Each wave is the next consecutive steps of the route, exactly as step 3 ordered them. A later ticket never moves into an earlier wave to fill it, even when it clashes with nothing there, so a wave of one ticket is normal. Fewer tickets in parallel is the price of keeping the project's order.
 
-A ticket whose next action changes no code, `needs-triage`, `needs-info` or check and close, keeps its step but joins no wave until that action settles it. Leave it out of the cut, except that a ticket that waits for it, as a blocker or by Defer, starts a later wave. The report lists it at its step, marked provisional, inside the wave around that step, and that wave reads as provisional until the action settles.
+**Waves stop at the first `needs-triage` step.** Its triage can change the code it touches, move it, or take it off the route, so any wave from that step on would be a guess. Cut waves only over the steps before it. The steps from there on wait for the triages and the next run of this skill.
 
-Done when every step that takes part in the cut belongs to exactly one wave, each wave is consecutive steps of the route with any provisional steps at their place, no two tickets in a wave clash, and nothing in wave 1 clashes with work in flight.
+Before that point, a `needs-info` or check-and-close step changes no code and launches with no wave. Leave it out of the cut, except that a ticket that waits for it, as a blocker or by Defer, starts a later wave. It shows at its step, inside the wave around it, with its action.
 
-## 5. Group the triages
+Done when every step before the first `needs-triage` step belongs to exactly one wave, each wave is consecutive steps of the route, no two tickets in a wave clash, and nothing in wave 1 clashes with work in flight.
 
-Triage changes no code, so every triage can happen now. But one ticket's triage can settle or change another's. Group the `needs-triage` tickets that touch the same code or the same decision, such as what the user sees when a tab closes. For each group:
+## 5. Order the triages
 
-- Order it: the ticket whose answer feeds another's goes first; otherwise, natural order.
-- Say in one line the code or decision they share.
-- Name any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`).
+The user triages by hand, one ticket at a time, so the triages form one ordered list. Start from route order, so the triages that free the earliest steps come first. Then:
 
-Done when every `needs-triage` ticket is in a group or stands alone, and each group has its order, what it shares, and the tickets that already settled part of it.
+- Move a ticket whose answer feeds another's right before that one, and keep tickets that touch the same code or the same decision, such as what the user sees when a tab closes, next to each other, so each decision is made once, with its context fresh.
+- Give such a ticket a short note: whose triage its answer feeds, or what decision it shares and with whom. Name any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`).
+
+Done when every `needs-triage` ticket is on the list once, and each one whose answer feeds or shares another's has its note.
 
 ## 6. Report
 
 Write the report in the user's language, as blocks rather than a table or a run-on list, so the eye can jump from one ticket to the next: a ticket's reason can run long. Give each section a `##` heading, and end every block with a `---` divider, a blank line before it. Leave out a block or section with nothing in it. In this order:
 
 1. **Now, without touching code**, one block each, in this order:
-   - Each triage group: its tickets in order on one line, `#310 → #278 → #311`, then its **Why** on its own: what they share, why the first goes first, and the tickets that already settled part of it.
-   - The single triages, one ticket per line.
-   - The tickets to check and close, one per line, each with what already covers it.
-   - The `needs-info` tickets, one per line, each with whom it waits on.
-2. **One section per wave**: the first 3 waves, or every wave with `--full`. The heading names the wave and when to launch it; a wave with a provisional step says it is provisional, and until what. Then one block per step, in route order, headed by the route's global step number and the ticket, `**Step 2 · #308**`, with these fields as a list, one per line:
+   - **Triage, in this order**: the list from step 5, numbered, one ticket per item with its title, and its note on the next line when it has one. Close the block with one line: once these are triaged, run `route-tickets` again for the route past them.
+   - **Check and close**: one ticket per line, each with what already covers it.
+   - **Needs info**: one ticket per line, each with whom it waits on.
+2. **One section per wave**: the first 3 waves, or every wave with `--full`. The heading names the wave and when to launch it. Then one block per step, in route order, headed by the route's global step number and the ticket, `**Step 2 · #308**`, with these fields as a list, one per line:
    - **Title**: the ticket's title, as the tracker has it.
-   - **State**: the triage state, plus "in flight", "blocked by #<n>", "deferred behind #<n>" or "provisional" when they apply, then the action from rule 4 of step 3.
+   - **State**: the triage state, plus "in flight", "blocked by #<n>" or "deferred behind #<n>" when they apply, then the action from rule 4 of step 3.
    - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
-3. **After**: one line with how many tickets remain past the waves shown and where any release sits, and, when tickets remain, that `--full` shows them.
+
+   When the route's first step needs triage, there is no wave yet: say so in one line in their place, naming that step.
+3. **After**: one line with how many tickets remain past the waves shown, how many of them wait for triage, and where any release sits, and, when more waves remain, that `--full` shows them.
 4. **Left out**: each ticket left off the route and why, one per line.
 5. **Suggestions**: tracker changes the analysis turned up, for the user to make, one per line: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
 
-Wave 1 is what comes next. Left out and Suggestions cover every open ticket, including those in waves the report doesn't show.
+Wave 1 is what comes next. Left out and Suggestions cover every open ticket, including those past the waves the report shows.
 
 The shape:
 
 ```
 ## Now, without touching code
 
-**Triage together, in this order:** #310 → #311
+**Triage, in this order:**
+1. #310 Decide what the user sees while a Project tab closes
+   Goes before #311, whose message depends on the closing state it decides. #301 already decided the dialog.
+2. #311 Say that a dialog's action was cancelled as its tab was closing
+3. #292 Show the branch's upstream in the status bar
 
-**Why:** both decide what the user sees when a tab closes. #310 goes first because #311's message depends on the closing state it decides. #301 already decided the dialog.
-
----
-
-**Triage on its own**
-- #286
-- #292
+Once these are triaged, run route-tickets again for the route past them.
 
 ---
 
@@ -154,7 +154,7 @@ The shape:
 
 ## After
 
-12 more tickets in 4 waves; the release #161 goes last. `--full` shows them.
+14 more tickets: 1 more wave, then 12 that wait for the triages. The release #161 goes last. `--full` shows the wave.
 ```
 
-Done when every ticket on the route sits in a wave shown or is counted in the After line, every `needs-triage` ticket is in the Now section, and every ticket left out or suggested on has its line.
+Done when every ticket on the route sits in a wave shown or is counted in the After line, every `needs-triage` ticket is in the triage list, and every ticket left out or suggested on has its line.
