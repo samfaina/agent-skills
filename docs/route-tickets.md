@@ -92,7 +92,7 @@ You triage by hand, one ticket at a time, so the triages come as one ordered lis
 
 ## The report
 
-The report comes in two modes, both lean: every note and every reason is one short sentence with its evidence, each section has its own heading, and a divider separates sections and the steps of a wave. Empty sections are left out.
+The report comes in two modes, both lean: every note and every reason is one short sentence with its evidence, a reason gives only its own step's place, never why its wave ends, each section has its own heading, and a divider separates sections and the steps of a wave. Empty sections are left out.
 
 **By default**, only what to do next, which holds until the triages are done or the first wave merges:
 

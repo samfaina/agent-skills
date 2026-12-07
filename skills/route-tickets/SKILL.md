@@ -90,18 +90,20 @@ Done when every step before the first `needs-triage` step belongs to exactly one
 The user triages by hand, one ticket at a time, so the triages form one ordered list. Start from route order, so the triages that free the earliest steps come first. Then:
 
 - Move a ticket whose answer feeds another's right before that one, and keep tickets that touch the same code or the same decision, such as what the user sees when a tab closes, next to each other, so each decision is made once, with its context fresh.
-- Give such a ticket a note of one short sentence: whose triage its answer feeds, or what decision it shares and with whom. Name any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`).
+- Give such a ticket a note of one short sentence: whose triage its answer feeds, or what decision it shares and with whom, naming in that same sentence any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`). When the search finds none, the note says nothing about it.
 
 Done when every `needs-triage` ticket is on the list once, and each one whose answer feeds or shares another's has its note.
 
 ## 6. Report
 
-Write the report in the user's language, in one of two modes:
+Write the report in the user's language, and nothing else: no line before it to sum up the work or the route, and nothing after its last section. It comes in one of two modes:
 
 - **Default**: only what to do next, every line of it something the user can act on now and that holds until the triages are done or wave 1 merges.
 - **`--full`**: the whole analysis, for when the user wants to see the rest of the route and tidy the tracker.
 
-Keep both lean. Each note and each Why is one short sentence that names its evidence. Give each section a `##` heading, and put a `---` divider, a blank line before it, between sections and between the steps of a wave. Leave out a section with nothing in it. List tickets with `-` bullets: a ticket's number already identifies it, so a numbered list only adds noise.
+Keep both lean. Each note and each Why is one short sentence that names its evidence, with no second sentence after it, nor one joined to it by a semicolon. A Why gives only its own step's reason: nothing about other steps, and never why the wave ends after it, since the cut needs no words. So `Same code, sooner: #44 changes save.ts.`, not `Same code, sooner: #44 changes save.ts. #45 changes it too, so it starts the next wave.` When there is more to say, fit it in the same sentence or leave it out, but keep the evidence.
+
+Give each section a `##` heading, and put a `---` divider, a blank line before it, between sections and between the steps of a wave. Leave out a section with nothing in it. List tickets with `-` bullets: a ticket's number already identifies it, so a numbered list only adds noise.
 
 In both modes, in this order:
 
@@ -111,7 +113,7 @@ In both modes, in this order:
    - **Needs info**: one bullet per ticket, with whom it waits on.
 2. **Wave 1: launch now in parallel**: one block per step, in route order, headed by the ticket and its title, `**#308** Keep a reopened pull dialog apart`, with these fields as a list, one per line:
    - **State**: the triage state, plus "in flight", "blocked by #<n>" or "deferred behind #<n>" when they apply, then the action from rule 4 of step 3.
-   - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
+   - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order", just those words, even when the tickets numbered before it moved or were left out.
 
    With no wave yet, because the route's first step needs triage, one line in its place naming that triage.
 
