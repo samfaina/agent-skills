@@ -4,7 +4,7 @@ The marketplace served the plugin from `"./"`, so a new Claude Code install clon
 
 So an install gets a release: a version whose release test passed and that carries the tag `v<version>`.
 
-- The marketplace's plugin entry is `{"source": "github", "repo": "samfaina/agent-skills", "ref": "v<version>"}`. Claude Code takes the version from `plugin.json` at that tag, so moving `ref` to a new release's tag is what moves `claude plugin update` forward, and nothing merged to `main` reaches an install before that.
+- The marketplace's plugin entry is `{"source": "github", "repo": "samfaina/agent-skills", "ref": "v<version>"}`. Claude Code takes the version from `plugin.json` at that tag, so moving `ref` to a new release's tag is what moves `claude plugin update` forward, and nothing merged to `main` reaches an install before that. `claude plugin update` pulls the marketplace from GitHub before it compares versions, so the update command stays one command. On Claude Code 2.1.337, an install from a local marketplace with `ref` `v0.4.4` got that tag's skills, not `main`'s; moving `ref` to `v0.13.0` and running `claude plugin update` moved it to 0.13.0; and the same command moved the `samfaina` marketplace's clone from `a1486d2` to `main`'s `0caad14`.
 - A release tag never moves and is never deleted, and it is always `v` plus the `version` in `plugin.json` at the tagged commit, the bump's merge commit.
 - `ref` moves in a PR of its own, `Release v<version>`, after the tag is pushed, never in the bump's PR.
 - The version check reads the latest release from the marketplace on the default branch, as `ref` without its `v`, in one call.
