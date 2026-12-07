@@ -502,15 +502,16 @@ echo '# ship-tickets' > "$work/checkout/skills/ship-tickets/SKILL.md"
 echo '{"name": "agent-skills", "version": "0.14.0", "skills": ["./skills/ship-tickets"]}' \
   > "$work/checkout/.claude-plugin/plugin.json"
 cp "$here/../.claude-plugin/marketplace.json" "$work/checkout/.claude-plugin/"
-plugin_folder "$work/checkout" "$work/release" samfaina agent-skills
+plugin_folder "$work/checkout" "$work/release" agent-skills@samfaina
 check "plugin_folder: the marketplace serves the plugin from its own folder" 'samfaina agent-skills ./' \
   "$(js '`${d.name} ${d.plugins[0].name} ${d.plugins[0].source}`' < "$work/release/.claude-plugin/marketplace.json")"
 check "plugin_folder: the checkout's version, without one given" 'agent-skills 0.14.0' \
   "$(js '`${d.name} ${d.version}`' < "$work/release/.claude-plugin/plugin.json")"
 check "plugin_folder: the checkout's skills" '# ship-tickets' "$(cat "$work/release/skills/ship-tickets/SKILL.md")"
 echo '# ship-tickets, fixed' > "$work/checkout/skills/ship-tickets/SKILL.md"
-rm -rf "$work/checkout/skills/old" && mkdir -p "$work/release/skills/old"
-plugin_folder "$work/checkout" "$work/release" samfaina agent-skills
+# A skill the checkout no longer has.
+mkdir -p "$work/release/skills/old"
+plugin_folder "$work/checkout" "$work/release" agent-skills@samfaina
 check "plugin_folder: written again, the folder holds the checkout's skills as they are now" '# ship-tickets, fixed|old gone' \
   "$(cat "$work/release/skills/ship-tickets/SKILL.md")|$([ -e "$work/release/skills/old" ] && echo old kept || echo old gone)"
 old_plugin_folder "$work/checkout" "$work/old"

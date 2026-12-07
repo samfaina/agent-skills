@@ -26,10 +26,13 @@ case $# in
   *) usage ;;
 esac
 worktree=${1%/}
+[ -n "$worktree" ] && [ "$worktree" != . ] || usage
 folder=$worktree-plugin
 
 # Replaces the samfaina marketplace, and agent-skills with it, by the one at
-# <source>: a folder, or samfaina/agent-skills on GitHub.
+# <source>: a folder, or samfaina/agent-skills on GitHub. Once the old one is
+# removed, a failed add or install leaves agent-skills uninstalled: run the
+# script again, or its --remove for the install from GitHub.
 install_from() {
   claude plugin uninstall agent-skills@samfaina --scope user >/dev/null 2>&1 || true
   claude plugin marketplace remove samfaina >/dev/null 2>&1 || true
@@ -39,13 +42,13 @@ install_from() {
 
 if $remove; then
   install_from samfaina/agent-skills
-  rm -rf "$folder"
+  rm -rf -- "$folder"
   echo "Installed agent-skills@samfaina from GitHub again and removed $folder"
   exit 0
 fi
 
 [ -f "$worktree/.claude-plugin/plugin.json" ] || { echo "$worktree has no .claude-plugin/plugin.json." >&2; exit 1; }
-plugin_folder "$worktree" "$folder" samfaina agent-skills
+plugin_folder "$worktree" "$folder" agent-skills@samfaina
 install_from "$(native_path "$folder")"
 version=$(js 'd.version' < "$folder/.claude-plugin/plugin.json")
 cat <<MSG

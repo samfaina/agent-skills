@@ -65,7 +65,7 @@ The Claude Code plugins. Send each command as its own message: pasted together, 
 
 OpenCode doesn't read Claude Code plugin skills, so if you use both harnesses, install through `npx skills add` for OpenCode as well. `--agent opencode` keeps that install out of Claude Code. `npx skills add` installs into the current repo; add `-g` to install for every repo.
 
-Both installers get the latest release, never `main`: work merged since that release hasn't been through a release test yet. The plugin's marketplace serves it from the release's tag, and the `npx skills add` commands above name that tag, as in `#v0.13.0`. To update, run `claude plugin update agent-skills@samfaina` in Claude Code. `npx skills update` keeps a copy at the tag it was installed from, so for `npx skills add`, run the install command again with the new release's tag, from this page.
+Both installers get the latest release, never `main`: work merged since that release hasn't been through a release test yet. The plugin's marketplace serves it from the release's tag, and the `npx skills add` commands above name that tag after the `#`. To update, run `claude plugin update agent-skills@samfaina` in Claude Code. `npx skills update` keeps a copy at the tag it was installed from, so for `npx skills add`, run the install command again with the new release's tag, from this page.
 
 ## Asking you a question
 

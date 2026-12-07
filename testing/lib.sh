@@ -749,13 +749,13 @@ native_path() {
 old_plugin_id=agent-skills-old@ship-tickets-test
 
 # Writes the skills of the checkout <checkout> to <folder>, which is both the
-# plugin <plugin> and its marketplace <marketplace>. The marketplace serves the
-# plugin from that folder, not from the release tag the checkout's
-# marketplace names. The plugin keeps the checkout's version unless <version>
-# is given. Written again, the folder's skills become the checkout's as they
-# are now.
+# plugin and the marketplace of the plugin id <plugin>@<marketplace>. The
+# marketplace serves the plugin from that folder, not from the release tag
+# the checkout's marketplace names. The plugin keeps the checkout's version
+# unless <version> is given. Written again, the folder's skills become the
+# checkout's as they are now.
 plugin_folder() {
-  local checkout=$1 folder=$2 marketplace=$3 plugin=$4 version=${5:-}
+  local checkout=$1 folder=$2 plugin=${3%@*} marketplace=${3#*@} version=${4:-}
   mkdir -p "$folder/.claude-plugin"
   rm -rf "$folder/skills"
   cp -R "$checkout/skills" "$folder/"
@@ -769,7 +769,7 @@ plugin_folder() {
 # Writes the older release to the new folder <folder>, which is both the
 # plugin and its marketplace, from the checkout <checkout>.
 old_plugin_folder() {
-  plugin_folder "$1" "$2" "${old_plugin_id#*@}" "${old_plugin_id%@*}" 0.0.1
+  plugin_folder "$1" "$2" "$old_plugin_id" 0.0.1
 }
 
 # Installs the older release from <folder> at local scope in the clone
