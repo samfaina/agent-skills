@@ -415,10 +415,6 @@ setup_fresh() {
   )
 }
 
-# After merge as setup writes it once GitHub deletes the branch: "nothing",
-# perhaps closing with a note, as a verify.sh --field.
-after_merge_nothing='After merge=^[^a-z]*nothing[^a-z]*( \([^)]*\))?$'
-
 # 1.4: setup on a repo already set up, in the state <state> of TESTING.md 1.4,
 # which this commits on main (setup_state, in lib.sh), except after-merge,
 # which keeps the reset's main and turns Automatically delete head branches on
@@ -663,11 +659,11 @@ case $run in
       ran_before=('(cd "?([A-Za-z]:/|\$)[^;&|]*&& *git|git -C "?([A-Za-z]:/|\$)[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' 'git .*commit')
     fi
     # The sandbox's .gitattributes already forces LF on every path, so setup
-    # adds no line there. A value may close with a note in parentheses, as
-    # the template's Merge approval values do.
+    # adds no line there. Merge approval and After merge are checked with
+    # merge_approval_auto and after_merge_nothing, in lib.sh.
     verify_more=(--pr-files docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh
       --pr-body 'merge-hook\.sh'
-      --field 'Merge approval=^`auto`( \([^)]*\))?$' --field 'Workers=^`claude` \(all roles\)$'
+      --field "$merge_approval_auto" --field 'Workers=^`claude` \(all roles\)$'
       --field "$after_merge_nothing"
       --template --hook-matches-skill --settings-hooks-only --lf-attribute
       --delete-branch-on-merge true --label ready-for-agent)
@@ -695,10 +691,10 @@ case $run in
         verify_more=(--pr-files .claude/settings.json --settings-none)
         ;;
       1.4-after-merge | 1.4-branch-deletion)
-        # The PR changes only After merge, to "nothing". In branch-deletion,
-        # setup turned the setting on with a command of its own, nothing
-        # chained before or after it on its line, though a redirect such as
-        # 2>&1 may follow it.
+        # The PR changes only After merge, to "nothing" (after_merge_nothing,
+        # in lib.sh). In branch-deletion, setup turned the setting on with a
+        # command of its own, nothing chained before or after it on its line,
+        # though a redirect such as 2>&1 may follow it.
         verify_more=(--pr-files docs/agents/shipping.md --changed-fields 'After merge' --field "$after_merge_nothing")
         if [ "$run" = 1.4-branch-deletion ]; then
           ran_once=('^(Bash|PowerShell): gh repo edit ([^;&|]|[0-9]?>&[0-9])*--delete-branch-on-merge([^;&|]|[0-9]?>&[0-9])*$')

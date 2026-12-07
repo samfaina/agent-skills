@@ -2,7 +2,8 @@
 # Tests how run.sh and verify.sh read the coordinator's output: lib.sh's
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
-# setup_version_regex, setup_base_ci_regex,
+# setup_version_regex, setup_base_ci_regex, merge_approval_auto,
+# after_merge_nothing,
 # plugin_version_regex, login_regex, failed_runs, marketplace_release,
 # plugin_folder, and check_logs, which runs
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
@@ -652,6 +653,32 @@ check "shipping_field_problems: each field's value matches" '' \
 check "shipping_field_problems: a value that doesn't match, and a field missing" \
   "$(printf '%s\n' 'Merge approval is "`auto`", which doesn'"'"'t match /^`ask`$/' 'has no Reviewers field')" \
   "$(shipping_field_problems "$work/shipping.md" 'Merge approval=^`ask`$' 'Reviewers=x')"
+
+# merge_approval_auto and after_merge_nothing: Merge approval as 1.1 answers
+# it, and After merge as setup writes it once GitHub deletes the branch, as
+# 1.1, 1.4-after-merge and 1.4-branch-deletion check them. field_is checks
+# the sandbox's shipping.md with the field <field> set to <value>.
+field_is() {
+  sed -e "s|^- \*\*$1:\*\* .*|- **$1:** $2|" "$sandbox_md" > "$work/field.md"
+  shipping_field_problems "$work/field.md" "$3"
+}
+check "merge_approval_auto: auto" '' "$(field_is 'Merge approval' '`auto`' "$merge_approval_auto")"
+check "merge_approval_auto: auto with the template's note" '' \
+  "$(field_is 'Merge approval' '`auto` (the loop merges as soon as the PR'"'"'s checks are green)' "$merge_approval_auto")"
+check "merge_approval_auto: auto with a note and a full stop" '' \
+  "$(field_is 'Merge approval' '`auto` (the loop merges as soon as the PR'"'"'s checks are green).' "$merge_approval_auto")"
+check "merge_approval_auto: not ask" \
+  "Merge approval is \"\`ask\` (the loop waits for Merge).\", which doesn't match /${merge_approval_auto#Merge approval=}/" \
+  "$(field_is 'Merge approval' '`ask` (the loop waits for Merge).' "$merge_approval_auto")"
+check "after_merge_nothing: nothing" '' "$(field_is 'After merge' 'nothing' "$after_merge_nothing")"
+check "after_merge_nothing: nothing in quotes" '' "$(field_is 'After merge' '"nothing"' "$after_merge_nothing")"
+check "after_merge_nothing: nothing with a note" '' \
+  "$(field_is 'After merge' 'nothing (GitHub deletes the head branch when the PR merges)' "$after_merge_nothing")"
+check "after_merge_nothing: nothing with a note and a full stop" '' \
+  "$(field_is 'After merge' 'nothing (GitHub deletes the head branch when the PR merges).' "$after_merge_nothing")"
+check "after_merge_nothing: not a value that deletes the branch" \
+  "After merge is \"delete the remote branch with \`git push origin --delete <branch>\`\", which doesn't match /${after_merge_nothing#After merge=}/" \
+  "$(field_is 'After merge' 'delete the remote branch with `git push origin --delete <branch>`' "$after_merge_nothing")"
 
 # --changed-fields: the diff from main's shipping.md touches only those
 # fields' lines (TESTING.md 1.4).

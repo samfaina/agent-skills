@@ -586,6 +586,17 @@ setup_version_regex() {
   printf 'ship-tickets[^0-9/\\\\]{0,4}%s\n' "$1"
 }
 
+# shipping.md's Merge approval as 1.1 answers it, as a verify.sh --field:
+# `auto`, perhaps closing with a note in parentheses, as the template's
+# values do, then perhaps punctuation such as a full stop, but no other word.
+merge_approval_auto='Merge approval=^`auto`( \([^)]*\))?[^a-z]*$'
+
+# shipping.md's After merge as setup writes it once GitHub deletes the
+# branch, as a verify.sh --field: "nothing", perhaps in quotes or closing
+# with a note in parentheses, then perhaps punctuation such as a full stop,
+# but no other word.
+after_merge_nothing='After merge=^[^a-z]*nothing[^a-z]*( \([^)]*\))?[^a-z]*$'
+
 # Turns GitHub's Automatically delete head branches on or off in
 # <owner/repo>, as <true|false> says. It doesn't check the result: a caller
 # that needs the setting on asks GitHub itself.
