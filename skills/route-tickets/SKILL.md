@@ -49,12 +49,10 @@ Start from the natural order: every open ticket, lowest number first. Leave out 
    - **Same code, sooner**: a bug or follow-up in code that a ticket ahead of it will change or build on. It goes right before the first such ticket, so that ticket starts from correct code and the two changes don't collide.
    - **Direction**: the domain docs, a PRD, or the user's words for this run put this work first. It goes where that direction puts it.
 3. **Defer** a ticket behind the natural order only for one of these reasons, and name its evidence. A deferred ticket waits for that work as if it were a blocker.
-   - **Comes after**: the ticket's own title, body or comments name the work it follows, such as "after the redesign" or "once #12 is done". It goes right after the last open ticket that does that work. Each one adds a suggestion to write the `Blocked by:` links it inferred.
+   - **Comes after**: the ticket's own title, body or comments name the work it follows, such as "after the redesign" or "once #12 is done". When an open ticket that does that work comes later on the route, it moves right after the last such ticket; otherwise it keeps its place. Each one adds a suggestion to write the `Blocked by:` links it inferred.
    - **Release**: the ticket is a release. It waits for its scope, as written in a milestone, its `Blocked by:` links, its body or the project's docs. With no written scope, it goes **last**, behind every other ticket on the route, and the suggestions ask the user to set its scope with a milestone or `Blocked by:` links.
 
-   Only written evidence defers a ticket: one that merely feels late-stage keeps its natural place.
-
-   For both Promote and Defer, a reason its evidence doesn't support is no reason: the ticket stays in the natural order. That keeps the route stable from one run to the next.
+   For both Promote and Defer, a reason its evidence doesn't support is no reason, and Defer takes only written evidence: a ticket that merely feels late-stage keeps its natural place. That keeps the route stable from one run to the next.
 4. **Action.** The triage state never moves a ticket; it sets what the step asks for:
    - `ready-for-agent`: an agent implements it.
    - `ready-for-human`: the user implements it.
@@ -63,7 +61,7 @@ Start from the natural order: every open ticket, lowest number first. Leave out 
    - In flight: finish the work already started, with its PR, branch or assignee.
    - **Likely done or replaced**: when a recent commit, an ADR, a newer ticket or the ticket's own comments already cover it or move its work elsewhere, the step is to check and close it, whatever its label.
 
-Done when every open ticket is on the route or among those left out, every promoted or deferred ticket has a reason that names its evidence, and no ticket comes before one of its open blockers or the work it is deferred behind.
+Done when every open ticket is on the route or among those left out, every ticket ahead of its natural place has a Promote reason that names its evidence, every ticket moved behind it waits for an open blocker or has a Defer reason that names its evidence, and no ticket comes before one of its open blockers or the work it is deferred behind.
 
 ## 4. Cut the route into waves
 
@@ -72,18 +70,18 @@ A **wave** is a run of consecutive steps that can be launched together, through 
 Two tickets **clash** when any of these holds:
 
 - one blocks the other or must follow it, by a blocker or by Defer;
-- they touch the same code: files, modules, or shared hot files such as lockfiles, design tokens, i18n strings or route registries;
+- they touch the same code, as step 2 found it, shared hot files included;
 - one changes a contract the other relies on: a type, an API, a domain term.
 
 A ticket whose code is "none found" or uncertain clashes with everything.
 
-Cut the waves in one pass down the route. A wave takes steps in route order and ends at the first step that clashes with a ticket already in it; that step starts the next wave. Wave 1 also counts the work in flight as already in it, wherever that work sits on the route, so nothing in wave 1 clashes with it.
+Cut the waves in one pass down the route. A wave takes steps in route order and ends at the first step that clashes with a ticket already in it; that step starts the next wave. Work in flight counts too: wave 1 also ends at the first step that clashes with work in flight, wherever that work sits on the route. The in-flight ticket itself keeps its own step and the wave it falls in.
 
 **A wave never changes the route.** Each wave is the next consecutive steps of the route, exactly as step 3 ordered them. A later ticket never moves into an earlier wave to fill it, even when it clashes with nothing there, so a wave of one ticket is normal. Fewer tickets in parallel is the price of keeping the project's order.
 
-A ticket whose next action changes no code, `needs-triage`, `needs-info` or check and close, keeps its step but joins no wave until that action settles it. Leave it out of the cut, except that a ticket that waits for it, as a blocker or by Defer, starts a later wave. In the report it shows at its step, inside the wave that step falls in, marked provisional.
+A ticket whose next action changes no code, `needs-triage`, `needs-info` or check and close, keeps its step but joins no wave until that action settles it. Leave it out of the cut, except that a ticket that waits for it, as a blocker or by Defer, starts a later wave. The report lists it at its step, marked provisional, inside the wave around that step, and that wave reads as provisional until the action settles.
 
-Done when every step on the route belongs to exactly one wave, each wave is consecutive steps, no two tickets in a wave clash, and nothing in wave 1 clashes with work in flight.
+Done when every step that takes part in the cut belongs to exactly one wave, each wave is consecutive steps of the route with any provisional steps at their place, no two tickets in a wave clash, and nothing in wave 1 clashes with work in flight.
 
 ## 5. Group the triages
 
@@ -100,11 +98,11 @@ Done when every `needs-triage` ticket is in a group or stands alone, and each gr
 Write the report in the user's language, as lists rather than a table: a ticket's reason can run long. In this order:
 
 1. **Now, without touching code**: the triage groups in order, then the single triages, then the tickets to check and close, then the `needs-info` tickets, each with whom it waits on.
-2. **One section per wave**: the first 3 waves, or every wave with `--full`. Each is a numbered list that keeps the route's global step numbers. Each item gives the ticket and its title; then, on the next line, its state and action; then its reason on its own line.
+2. **One section per wave**: the first 3 waves, or every wave with `--full`. Each is a numbered list that keeps the route's global step numbers. Each item gives the ticket and its title; then, on the next line, its state and action; then its reason on its own line. A wave with a provisional step says in its heading that it is provisional, and until what.
    - **State**: the triage state, plus "in flight", "blocked by #<n>", "deferred behind #<n>" or "provisional" when they apply.
    - **Action**: from rule 4 of step 3.
    - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
-3. **After**: when waves remain past the ones shown, one line with how many tickets they hold, where any release sits, and that `--full` shows them.
+3. **After**: one line with how many tickets remain past the waves shown and where any release sits, and, when tickets remain, that `--full` shows them.
 4. **Left out**: each ticket left off the route and why.
 5. **Suggestions**: tracker changes the analysis turned up, for the user to make: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
 

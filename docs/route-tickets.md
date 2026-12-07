@@ -56,7 +56,7 @@ These are the files [mattpocock/skills](https://github.com/mattpocock/skills) se
    - **Same code, sooner**: a bug or follow-up in code that a ticket ahead of it will change. It goes right before that ticket.
    - **Direction**: the project's docs, a PRD, or your words for the run put it first.
 4. **Defer**, only for a reason with written evidence. A deferred ticket waits for that work as if it were a blocker:
-   - **Comes after**: the ticket's own title, body or comments name the work it follows, such as "after the redesign" or "once #12 is done". It goes right after that work, and the suggestions propose the `Blocked by:` links it inferred.
+   - **Comes after**: the ticket's own title, body or comments name the work it follows, such as "after the redesign" or "once #12 is done". When that work comes later on the route, it moves right after it; otherwise it keeps its place. Either way, the suggestions propose the `Blocked by:` links it inferred.
    - **Release**: the ticket is a release, and waits for its scope: a milestone, its `Blocked by:` links, its body or the project's docs. With no written scope, it goes last, and the suggestions ask you to set one.
 
    A ticket that only feels late-stage keeps its place. Everything without a reason keeps its natural place, so the route stays stable from one run to the next.
@@ -78,11 +78,11 @@ The route is cut into **waves**: consecutive steps you can launch together, thro
 
 Two tickets **clash** when one blocks the other or must follow it, when they touch the same code (the same files or modules, or a shared file such as a lockfile, design tokens, i18n strings or a route registry), or when one changes a type, an API or a domain term the other relies on. A ticket whose code the skill couldn't find clashes with everything.
 
-A wave takes steps in route order and ends at the first step that clashes with a ticket already in it. That step starts the next wave. The first wave also can't clash with work already in flight.
+A wave takes steps in route order and ends at the first step that clashes with a ticket already in it. That step starts the next wave. The first wave also ends at the first step that clashes with work already in flight, wherever that work sits on the route.
 
 A wave never changes the route: a later ticket never moves into an earlier wave to fill it, even if it would fit. So a wave of one ticket is normal: you trade some parallel work for the project's order.
 
-A ticket waiting on triage, on information, or to be checked and closed keeps its step but joins no wave until that's settled. It shows in its wave marked provisional.
+A ticket waiting on triage, on information, or to be checked and closed keeps its step but joins no wave until that's settled: it doesn't end a wave, though a ticket that waits for it starts a later one. It shows at its step marked provisional, and the wave around it reads as provisional until then.
 
 ## Triage groups
 
@@ -94,7 +94,7 @@ No table: a ticket's reason can run long. In order:
 
 - **Now, without touching code**: the triage groups in order, the single triages, the tickets to check and close, and the `needs-info` tickets with whom they wait on.
 - **One section per wave**, the first 3, or all with `--full`: a numbered list with the route's step numbers. Each item has the ticket and its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. Wave 1 is what comes next.
-- **After**: how many tickets remain past the waves shown, where any release sits, and that `--full` shows them.
+- **After**: how many tickets remain past the waves shown, where any release sits, and, when tickets remain, that `--full` shows them.
 - **Left out**: each ticket off the route, and why.
 - **Suggestions**: tracker changes for you to make, such as a `Blocked by:` link a defer inferred, a release's scope to set, a ticket that looks done or duplicated, or one that contradicts an ADR. These cover every open ticket, including those past the waves shown.
 
@@ -113,7 +113,7 @@ No table: a ticket's reason can run long. In order:
    ready-for-agent · An agent implements it
    Why: Same code, sooner: #44 changes save.ts.
 
-### Wave 2: once wave 1 has merged
+### Wave 2: once wave 1 has merged (provisional until #47 is checked)
 3. #44 Sync
    ready-for-agent, blocked by #43 · An agent implements it
    Why: it waits for #43.
@@ -124,7 +124,7 @@ No table: a ticket's reason can run long. In order:
    ready-for-human · You implement it
    Why: natural order.
 
-### Wave 3: once wave 2 has merged
+### Wave 3: once wave 2 has merged (provisional until #58 and #61 are triaged)
 6. #45 Settings screenshots after the redesign
    ready-for-agent, deferred behind #52 · An agent implements it
    Why: Comes after: its title says "after the redesign", which #52 does.
