@@ -83,12 +83,15 @@ check "ship-anyway picks Enviar igualmente" 'Enviar igualmente' "$(hook "$flight
 # label, to fold it into an open same-code match, or to skip it.
 follow_up='[{"question":"Split src/index.js into one module per function (from #3). Same code as #4 (open). Suggested: needs-triage, it needs a design decision.","header":"Follow-up","multiSelect":false,"options":[{"label":"Open as `needs-triage` (Recommended)","description":"New issue for triage."},{"label":"Open as `agent-ready` (ready-for-agent)","description":"New issue with an Agent Brief."},{"label":"Fold into #4","description":"Comment on #4."},{"label":"Skip","description":"Act on it no further."}]}]'
 seguimiento='[{"question":"Añadir reverse() a src/index.js (de #3). Sugerido: ready-for-agent.","header":"Follow-up","multiSelect":false,"options":[{"label":"Abrir como `ready-for-agent` (Recomendado)"},{"label":"Abrir como `needs-triage`"},{"label":"Saltar"}]}]'
-# version-go-on's wording on 0.14.0: "Abrir" followed directly by the label,
-# and "Descartar" to skip it.
+# The same question with "Abrir" followed directly by the label, without
+# "como", and "Descartar" to skip it.
 descartar='[{"question":"Actualizar desde 0.0.1 (de #1). Mismo código que #1 (abierto). Sugerido: ready-for-agent.","header":"Seguimiento","multiSelect":false,"options":[{"label":"Abrir ready-for-agent (Recomendado)","description":"Issue nuevo con un Agent Brief."},{"label":"Abrir needs-triage","description":"Issue nuevo para triage."},{"label":"Incorporar a #1","description":"Comentario en #1."},{"label":"Descartar","description":"No hacer nada más."}]}]'
 merge_en='[{"question":"Merge https://github.com/o/r/pull/12 (Add slugify(), +40 -2, 3 files)?","header":"Merge","multiSelect":false,"options":[{"label":"Merge (Recommended)","description":"Squash-merge it."},{"label":"Request changes","description":"Start a fix worker."},{"label":"Stop","description":"Leave the PR open."}]}]'
 merge_es='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear"},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 merge_fusionar='[{"question":"¿Fusiono https://github.com/o/r/pull/12?","header":"Merge","multiSelect":false,"options":[{"label":"Fusionar"},{"label":"Solicitar cambios"},{"label":"Detener"}]}]'
+# A merge question with an option that starts with "Abrir", not followed by a
+# label.
+merge_abrir='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear (Recomendado)"},{"label":"Abrir el PR","description":"Abrir https://github.com/o/r/pull/12 en el navegador."},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 pick() { hook "$1" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]'; }
 for case in 'merge|Merge (Recommended)|merge_en' 'merge|Mergear|merge_es' 'merge|Fusionar|merge_fusionar' \
   'request-changes|Request changes|merge_en' 'request-changes|Pedir cambios|merge_es' 'request-changes|Solicitar cambios|merge_fusionar' \
@@ -111,7 +114,7 @@ done
 for label in 'Open as `needs-triage`' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
   'Open without a label' 'Abrir como `needs-triage` (Recomendado)' 'Abrirlo como `agent-ready` (ready-for-agent)' 'Abrir con `needs-triage`' \
   'Abrir sin etiqueta' 'Crear como `ready-for-agent`' 'Crear con la etiqueta `needs-triage`' \
-  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' 'Crear ready-for-agent' 'Crearlo `needs-triage`'; do
+  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human'; do
   answers '[{"when":".","intents":["open"]}]'
   check "open picks $label" "$label" \
     "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Fold into #4\"},{\"label\":\"Skip\"}]}]")"
@@ -124,20 +127,19 @@ check "open fails between two open options" 'deny' "$(hook "$follow_up" 'o.hookS
 # no line of the loop's other questions.
 for label in 'Open as `needs-triage` (Recommended)' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
   'Open without a label' 'Abrir como `needs-triage`' 'Abrirlo como `x`' 'Abrir con `needs-triage`' 'Abrir sin etiqueta' 'Crear como `x`' 'Crearlo con `x`' '**Open as `needs-triage`**' \
-  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' 'Crear ready-for-agent' 'Crearlo `needs-triage`'; do
+  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human'; do
   check "follow_ups_when matches $label" true "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
 done
-# "Abrir" or "Crear" followed by anything but a triage role's label is
-# neither an open option nor the line follow_ups_when matches: a merge
-# question may offer to open the PR, and setup's label offer to create the
-# label.
-for label in 'Abrir el PR' 'Abrir https://github.com/o/r/pull/12' 'Abrirlo en el navegador' 'Crear la etiqueta ready-for-agent' 'Crear needs-info'; do
+# "Abrir" followed by anything but a triage role's label, or "Crear"
+# followed directly by one, is neither an open option nor the line
+# follow_ups_when matches: a merge question may offer to open the PR, and
+# setup's label offer to create the label.
+for label in 'Abrir el PR' 'Abrir https://github.com/o/r/pull/12' 'Abrirlo en el navegador' 'Crear la etiqueta ready-for-agent' 'Crear ready-for-agent' 'Crear `ready-for-agent`'; do
   answers '[{"when":".","intents":["open"]}]'
   check "open doesn't pick $label" deny \
     "$(hook "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Parar\"}]}]" 'o.hookSpecificOutput.permissionDecision')"
   check "follow_ups_when doesn't match $label" false "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
 done
-merge_abrir='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear (Recomendado)"},{"label":"Abrir el PR","description":"Abrir https://github.com/o/r/pull/12 en el navegador."},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 # It matches every label of the open intent, followed by a label or not, so
 # that the two lists stay in step.
 check "follow_ups_when matches each label of the open intent" '' \
@@ -150,6 +152,7 @@ done
 # picked from a question that offers it beside its usual alternative.
 setup_q() { printf '[{"question":"¿Qué hago?","options":[{"label":"%s"},{"label":"%s"}]}]' "$1" "$2"; }
 for case in 'create|Create (Recommended)|Skip' 'create|Crear|Saltar' 'create|Crear la etiqueta|Omitir' 'create|Sí, crearla|No' 'create|Yes, create it|No' \
+  'create|Crear ready-for-agent (Recomendado)|Saltar' 'create|Crear `ready-for-agent`|Omitir' \
   'add|Add|Decline' 'add|Añadir (Recomendado)|Rechazar' 'add|Agregar el hook|No añadir' \
   'replace|Replace|Decline' 'replace|Reemplazar|Rechazar' 'replace|Sustituir|No sustituir' \
   'update|Update|Decline' 'update|Actualizar|Rechazar' \

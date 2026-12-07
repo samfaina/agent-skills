@@ -13,10 +13,9 @@ js() {
 # the final report, offers and no other question of the loop does: open it as
 # a triage role's label, or without one, in English or Spanish, as the open
 # intent's labels in answers.mjs, such as "Open as `needs-triage`" or "Abrir
-# ready-for-agent", "Abrir" followed directly by the label. As an
-# answers entry's `when`, it matches the line of that option's label in the
-# question's text.
-follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta|[*_`]*(needs-triage|ready-for-agent|ready-for-human)))([^a-z]|$)'
+# ready-for-agent". As an answers entry's `when`, it matches the line of that
+# option's label in the question's text.
+follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|abrir(lo)? [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
 
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
 # OpenCode, into what it wrote (said), the commands it ran (ran), the text of

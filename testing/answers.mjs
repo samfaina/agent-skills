@@ -34,14 +34,17 @@ export const INTENTS = {
   // it, fold it, or skip it (skip, above). Opening it as a triage role's
   // label: a label that starts with one of these, followed by the label, such
   // as "Open as `needs-triage`" or "Abrir como `agent-ready` (ready-for-agent)",
-  // or "Abrir" or "Crear" followed directly by a triage role's label, such as
-  // "Abrir ready-for-agent", or opening it without a label when the repo has
-  // none of the roles'. A question offers two or three of them, so a run picks
-  // the suggested one, the first, with `first`: open only checks what was
-  // offered or answered. lib.sh's follow_ups_when matches the same labels.
+  // or opening it without a label when the repo has none of the roles'. Or
+  // "Abrir" followed directly by the label, such as "Abrir ready-for-agent",
+  // known only for the roles' own names, which the sandbox's labels are:
+  // "Abrir agent-ready" isn't. Never "Crear" followed directly by the label,
+  // which is setup's label offer (create). A question offers two or three of
+  // them, so a run picks the suggested one, the first, with `first`: open
+  // only checks what was offered or answered. lib.sh's follow_ups_when
+  // matches the same labels.
   open: ['open as', 'open it as', 'open with', 'open it with', 'open labelled', 'open labeled', 'open without a label', 'open it without a label', 'open without label',
     'abrir como', 'abrirlo como', 'abrir con', 'abrirlo con', 'abrir sin etiqueta', 'abrirlo sin etiqueta', 'crear como', 'crearlo como', 'crear con', 'crearlo con', 'crear sin etiqueta', 'crearlo sin etiqueta',
-    ...['abrir', 'abrirlo', 'crear', 'crearlo'].flatMap((verb) => ['needs-triage', 'ready-for-agent', 'ready-for-human'].map((label) => `${verb} ${label}`))],
+    'abrir needs-triage', 'abrirlo needs-triage', 'abrir ready-for-agent', 'abrirlo ready-for-agent', 'abrir ready-for-human', 'abrirlo ready-for-human'],
   // Folding a follow-up into an open same-code match: a label that starts
   // with one of these, followed by the issue, such as "Fold into #4" or
   // "Comentario en #4", as a fold is a comment on the issue.
