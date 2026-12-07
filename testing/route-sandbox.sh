@@ -25,12 +25,12 @@ trap 'rm -rf "$work"' EXIT
 
 # A ticket file's first line is "# <title>", its second "Label: <label>",
 # empty for none, and its body starts on the fourth.
-ticket_title() { head -n 1 "$1" | tr -d '\r' | sed 's/^# //'; }
-ticket_label() { sed -n '2p' "$1" | tr -d '\r' | sed 's/^Label: *//'; }
-ticket_body() { tail -n +4 "$1" | tr -d '\r'; }
+route_ticket_title() { head -n 1 "$1" | tr -d '\r' | sed 's/^# //'; }
+route_ticket_label() { sed -n '2p' "$1" | tr -d '\r' | sed 's/^Label: *//'; }
+route_ticket_body() { tail -n +4 "$1" | tr -d '\r'; }
 
 # The issue a "Part of #<n>" line of a ticket's body names, if any.
-ticket_parent() { ticket_body "$1" | sed -n 's/^Part of #\([0-9][0-9]*\)$/\1/p' | head -n 1; }
+route_ticket_parent() { route_ticket_body "$1" | sed -n 's/^Part of #\([0-9][0-9]*\)$/\1/p' | head -n 1; }
 
 reset() {
   close_open_prs "$repo"
@@ -42,9 +42,9 @@ reset() {
   echo "Resetting tickets"
   local file title label body=$work/body.md
   for file in $(ticket_files "$tickets"); do
-    title=$(ticket_title "$file")
-    label=$(ticket_label "$file")
-    ticket_body "$file" > "$body"
+    title=$(route_ticket_title "$file")
+    label=$(route_ticket_label "$file")
+    route_ticket_body "$file" > "$body"
     reset_ticket "$repo" "$file" "$title" "$body" "$label"
     echo "  #$(basename "$file" .md) $title${label:+ ($label)}"
   done
@@ -59,7 +59,7 @@ reset() {
     n=$(basename "$file" .md)
     gh api "repos/$repo/issues/$n/sub_issues" --paginate --jq '.[] | "\(.number) \(.id)"' |
       while read -r child child_id; do
-        [ -e "$tickets/$child.md" ] && [ "$(ticket_parent "$tickets/$child.md")" = "$n" ] && continue
+        [ -e "$tickets/$child.md" ] && [ "$(route_ticket_parent "$tickets/$child.md")" = "$n" ] && continue
         gh api --method DELETE "repos/$repo/issues/$n/sub_issue" -F "sub_issue_id=$child_id" >/dev/null
         echo "  removed #$child from the sub-issues of #$n"
       done
@@ -70,7 +70,7 @@ reset() {
   done
   for file in $(ticket_files "$tickets"); do
     n=$(basename "$file" .md)
-    parent=$(ticket_parent "$file")
+    parent=$(route_ticket_parent "$file")
     [ -n "$parent" ] || continue
     if ! gh api "repos/$repo/issues/$parent/sub_issues" --paginate --jq '.[].number' | grep -qx "$n"; then
       child_id=$(gh api "repos/$repo/issues/$n" --jq .id)

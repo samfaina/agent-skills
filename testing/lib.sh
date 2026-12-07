@@ -635,7 +635,7 @@ reset_main() {
   )
 }
 
-# Creates the triage labels <label>... in <owner/repo>, or sets their color
+# Creates the triage labels <labels…> in <owner/repo>, or sets their color
 # and description again, as the default triage labels have them.
 create_triage_labels() {
   local repo=$1 label color description
@@ -659,8 +659,9 @@ ticket_files() {
 # Puts the issue of the ticket file <file> in <owner/repo> back as the file
 # gives it: the title <title> and the body in the file <body>, open, with no
 # comments, assignees or milestone, and <label> as its only label, or none
-# when <label> is empty. Creates the issue when it doesn't exist, and exits
-# when GitHub gives the new one another number than the file's.
+# when <label> is empty. Creates the issue when it doesn't exist. When GitHub
+# gives the new one another number than the file's, says so on stderr and
+# returns 1.
 reset_ticket() {
   local repo=$1 file=$2 title=$3 body=$4 label=$5 n url id login stale_label
   n=$(basename "$file" .md)
@@ -677,7 +678,7 @@ reset_ticket() {
     if [ "${url##*/}" != "$n" ]; then
       # The file as its folder and name, such as tickets/4.md.
       echo "Created $url, but ${file#"${file%/*/*}"/} expects issue #$n." >&2
-      exit 1
+      return 1
     fi
   fi
 
@@ -695,7 +696,8 @@ reset_ticket() {
 # in the folder <tickets>. The follow-ups a run opens would otherwise turn up
 # in the next run: in ship-tickets' same-code search (TESTING.md 3.1), closed
 # ones too, for 14 days, and as tickets to route-tickets. gh issue list
-# returns no PRs, so the PRs stay.
+# returns no PRs, so the PRs stay. Returns 1, saying so on stderr, at the
+# first issue gh can't delete.
 delete_other_issues() {
   local repo=$1 tickets=$2 issues n
   echo "Deleting issues other than the tickets"
@@ -704,7 +706,7 @@ delete_other_issues() {
     [ ! -e "$tickets/$n.md" ] || continue
     if ! gh issue delete "$n" --repo "$repo" --yes >/dev/null; then
       echo "Couldn't delete issue #$n. gh needs admin access to $repo." >&2
-      exit 1
+      return 1
     fi
     echo "  deleted #$n"
   done

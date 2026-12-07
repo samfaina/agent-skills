@@ -25,8 +25,9 @@ shift 2
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# The commits a test run's options add on baseline, run in the reset's clone
-# (reset_main).
+# Adds the commits a test run's options ask for on baseline, as reset's locals
+# workers, no_shipping_md and base_ci_red hold them. reset_main runs it in
+# the reset's clone.
 add_run_commits() {
   if [ -n "$workers" ]; then
     W=$workers awk '/^- \*\*Workers:\*\*/ { print "- **Workers:** " ENVIRON["W"]; next } { print }' \
@@ -80,13 +81,13 @@ reset() {
   echo "Creating the ready-for-agent label"
   create_triage_labels "$repo" ready-for-agent
 
-  # A ticket file's first line is "# <title>", and its body starts on the
-  # third. Every ticket is ready-for-agent.
+  # A ticket file's first line is "# <title>" (ticket_body has the rest).
+  # Every ticket is ready-for-agent.
   echo "Resetting tickets"
   local file title
   for file in $(ticket_files "$tickets"); do
     title=$(head -n 1 "$file" | tr -d '\r' | sed 's/^# //')
-    tail -n +3 "$file" | tr -d '\r' > "$work/body.md"
+    ticket_body "$file" > "$work/body.md"
     reset_ticket "$repo" "$file" "$title" "$work/body.md" ready-for-agent
     echo "  #$(basename "$file" .md) $title"
   done
