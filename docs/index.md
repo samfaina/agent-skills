@@ -97,7 +97,7 @@ nav_order: 1
         <tr><td class="cmd">/setup-ship-tickets</td><td>Once per repo. Checks the repo is ready and opens a PR with <code>docs/agents/shipping.md</code>, the file the loop reads.</td><td><span class="mode mode--setup">setup</span></td></tr>
         <tr><td class="cmd">/ship-tickets ask <span>[#n…]</span></td><td>To ship tickets and approve each merge yourself, or ask for changes first.</td><td><span class="mode mode--human">you approve</span></td></tr>
         <tr><td class="cmd">/ship-tickets auto <span>[#n…]</span></td><td>To ship tickets and merge each PR as soon as its checks are green.</td><td><span class="mode mode--auto">on green checks</span></td></tr>
-        <tr><td class="cmd">/route-tickets <span>[--full] [direction]</span></td><td>To see the order to take the open tickets in, triaged or not, from the project's state right now, in waves you can launch in parallel. Reads only; needs neither Orca nor <code>shipping.md</code>. <a href="{{ '/route-tickets' | relative_url }}">More</a></td><td><span class="mode mode--setup">never</span></td></tr>
+        <tr><td class="cmd">/route-tickets <span>[--full] [direction]</span></td><td>To see the order to take the open tickets in, triaged or not, from the project's state right now, in waves you can launch in parallel. By default, only what to do next; <code>--full</code> for the whole route. Reads only; needs neither Orca nor <code>shipping.md</code>. <a href="{{ '/route-tickets' | relative_url }}">More</a></td><td><span class="mode mode--setup">never</span></td></tr>
       </tbody>
     </table>
   </div>

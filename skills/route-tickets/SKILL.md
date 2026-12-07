@@ -1,7 +1,7 @@
 ---
 name: route-tickets
 description: Lay out the route through a project's open tickets, triaged or not, in the order the project needs them now, with the reason for every ticket that moves off the order it was opened in, cut into waves of tickets that can be launched in parallel.
-argument-hint: "[--full] [what to weigh, in your own words] (default: the first 3 waves, nothing extra)"
+argument-hint: "[--full] [what to weigh, in your own words] (default: only what to do next, nothing extra)"
 disable-model-invocation: true
 ---
 
@@ -13,7 +13,7 @@ The **route** is every open ticket in the order to take it, given the project as
 
 The skill reads the tracker, the docs, the code and git history, and changes none of them. Every change it would make goes in the report as a suggestion for the user.
 
-The arguments are `[--full] [direction]`. `--full` shows every wave in the report instead of the first 3. Whatever else the user wrote after the skill name is **direction** for this run, such as "payments first" or "I'm on the editor this week". Weigh it as rule 2 of step 3 says.
+The arguments are `[--full] [direction]`. Without `--full`, the report gives only what to do next; `--full` gives the whole analysis. Whatever else the user wrote after the skill name is **direction** for this run, such as "payments first" or "I'm on the editor this week". Weigh it as rule 2 of step 3 says.
 
 ## 1. Read the project
 
@@ -90,71 +90,68 @@ Done when every step before the first `needs-triage` step belongs to exactly one
 The user triages by hand, one ticket at a time, so the triages form one ordered list. Start from route order, so the triages that free the earliest steps come first. Then:
 
 - Move a ticket whose answer feeds another's right before that one, and keep tickets that touch the same code or the same decision, such as what the user sees when a tab closes, next to each other, so each decision is made once, with its context fresh.
-- Give such a ticket a short note: whose triage its answer feeds, or what decision it shares and with whom. Name any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`).
+- Give such a ticket a note of one short sentence: whose triage its answer feeds, or what decision it shares and with whom. Name any ticket, open or closed, that already settled part of that decision. Search the closed tickets for the decision's terms (on GitHub, `gh issue list --state closed --search "<terms>" --json number,title`).
 
 Done when every `needs-triage` ticket is on the list once, and each one whose answer feeds or shares another's has its note.
 
 ## 6. Report
 
-Write the report in the user's language, as blocks rather than a table or a run-on list, so the eye can jump from one ticket to the next: a ticket's reason can run long. Give each section a `##` heading, and end every block with a `---` divider, a blank line before it. Leave out a block or section with nothing in it. In this order:
+Write the report in the user's language, in one of two modes:
 
-1. **Now, without touching code**, one block each, in this order:
-   - **Triage, in this order**: the list from step 5, numbered, one ticket per item with its title, and its note on the next line when it has one. Close the block with one line: once these are triaged, run `route-tickets` again for the route past them.
-   - **Check and close**: one ticket per line, each with what already covers it.
-   - **Needs info**: one ticket per line, each with whom it waits on.
-2. **One section per wave**: the first 3 waves, or every wave with `--full`. The heading names the wave and when to launch it. Then one block per step, in route order, headed by the route's global step number and the ticket, `**Step 2 · #308**`, with these fields as a list, one per line:
-   - **Title**: the ticket's title, as the tracker has it.
+- **Default**: only what to do next, every line of it something the user can act on now and that holds until the triages are done or wave 1 merges.
+- **`--full`**: the whole analysis, for when the user wants to see the rest of the route and tidy the tracker.
+
+Keep both lean. Each note and each Why is one short sentence that names its evidence. Give each section a `##` heading, and put a `---` divider, a blank line before it, between sections and between the steps of a wave. Leave out a section with nothing in it. List tickets with `-` bullets: a ticket's number already identifies it, so a numbered list only adds noise.
+
+In both modes, in this order:
+
+1. **Now, without touching code**:
+   - **Triage, in this order**: the list from step 5, one bullet per ticket with its title, and its note on the next line when it has one.
+   - **Check and close**: one bullet per ticket, with what already covers it.
+   - **Needs info**: one bullet per ticket, with whom it waits on.
+2. **Wave 1: launch now in parallel**: one block per step, in route order, headed by the ticket and its title, `**#308** Keep a reopened pull dialog apart`, with these fields as a list, one per line:
    - **State**: the triage state, plus "in flight", "blocked by #<n>" or "deferred behind #<n>" when they apply, then the action from rule 4 of step 3.
    - **Why**: the Promote or Defer reason with its evidence, the blocker it waits for, or "natural order".
 
-   When the route's first step needs triage, there is no wave yet: say so in one line in their place, naming that step.
-3. **After**: one line with how many tickets remain past the waves shown, how many of them wait for triage, and where any release sits, and, when more waves remain, that `--full` shows them.
-4. **Left out**: each ticket left off the route and why, one per line.
-5. **Suggestions**: tracker changes the analysis turned up, for the user to make, one per line: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR.
+   With no wave yet, because the route's first step needs triage, one line in its place naming that triage.
 
-Wave 1 is what comes next. Left out and Suggestions cover every open ticket, including those past the waves the report shows.
+In the default mode, end with one line: when to run `route-tickets` again (once wave 1 has merged, once the triages are done, or both), and how much `--full` adds: the waves after wave 1, the tickets left out, and the suggestions for the tracker, each with its count.
 
-The shape:
+With `--full`, go on after wave 1 with:
+
+3. **Each later wave** before the first `needs-triage` step, the same way, its heading saying it launches once the wave before it has merged.
+4. **After**: one line with how many tickets wait for the triages, and where any release sits.
+5. **Left out**: each ticket left off the route and why, one bullet each.
+6. **Suggestions**: tracker changes the analysis turned up, for the user to make, one bullet each: a `Blocked by:` link a Comes after defer inferred, a release scope to set, a missing `Blocked by:` link, a ticket that looks done or duplicated, a blocker cycle, a ticket that contradicts an ADR. They cover every open ticket.
+
+The default shape:
 
 ```
 ## Now, without touching code
 
-**Triage, in this order:**
-1. #310 Decide what the user sees while a Project tab closes
-   Goes before #311, whose message depends on the closing state it decides. #301 already decided the dialog.
-2. #311 Say that a dialog's action was cancelled as its tab was closing
-3. #292 Show the branch's upstream in the status bar
-
-Once these are triaged, run route-tickets again for the route past them.
+**Triage, in this order**
+- #310 Decide what the user sees while a Project tab closes
+  Before #311, whose message depends on the closing state it decides.
+- #311 Say that a dialog's action was cancelled as its tab was closing
+- #292 Show the branch's upstream in the status bar
 
 ---
 
 ## Wave 1: launch now in parallel
 
-**Step 1 · #208**
-- **Title:** Keep the date picker in the user's time zone
+**#208** Keep the date picker in the user's time zone
 - **State:** ready-for-agent · An agent implements it
 - **Why:** natural order.
 
 ---
 
-**Step 2 · #210**
-- **Title:** Open the remaining forms as modal dialogs
+**#210** Open the remaining forms as modal dialogs
 - **State:** ready-for-agent · An agent implements it
 - **Why:** natural order.
 
 ---
 
-## Wave 2: once wave 1 has merged
-
-**Step 3 · #211**
-- ...
-
----
-
-## After
-
-14 more tickets: 1 more wave, then 12 that wait for the triages. The release #161 goes last. `--full` shows the wave.
+Run route-tickets again once wave 1 has merged and these triages are done. `--full` adds 2 more waves, 1 ticket left out and 4 suggestions.
 ```
 
-Done when every ticket on the route sits in a wave shown or is counted in the After line, every `needs-triage` ticket is in the triage list, and every ticket left out or suggested on has its line.
+Done when, in the default mode, every `needs-triage` ticket is in the triage list, every step of wave 1 has its block, and the closing line is there; with `--full`, also when every ticket on the route sits in a wave shown or is counted in the After line, and every ticket left out or suggested on has its line.

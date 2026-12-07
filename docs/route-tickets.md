@@ -25,7 +25,7 @@ Ticket numbers record when work was found, not when it should be done. Building 
 
 Anything after the name is direction for the run, in your own words, such as `/route-tickets the editor comes first this week`. The route weighs it the same way as a decision in the project's docs.
 
-The report shows the first 3 waves. To see every wave, add `--full`:
+By default the report gives only what to do next: the triages in order, the tickets to check and close, and the first wave. To see the whole analysis, add `--full`:
 
 ```
 /route-tickets --full the editor comes first this week
@@ -92,67 +92,67 @@ You triage by hand, one ticket at a time, so the triages come as one ordered lis
 
 ## The report
 
-No table and no run-on list: the report comes in blocks, each section under its own heading and each block closed by a divider, so you can jump from one ticket to the next. Empty blocks are left out. In order:
+The report comes in two modes, both lean: every note and every reason is one short sentence with its evidence, each section has its own heading, and a divider separates sections and the steps of a wave. Empty sections are left out.
 
-- **Now, without touching code**: the triages in order, closed by a reminder to run `route-tickets` again once they're done; the tickets to check and close; and the `needs-info` tickets with whom they wait on.
-- **One section per wave**, the first 3, or all with `--full`, up to the first ticket that needs triage. Each step is a block headed by its step number on the route and the ticket, with its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. Wave 1 is what comes next. When the route's first step needs triage, there's no wave yet, and the report says so.
-- **After**: how many tickets remain past the waves shown, how many of them wait for triage, where any release sits, and, when more waves remain, that `--full` shows them.
-- **Left out**: each ticket off the route, and why.
-- **Suggestions**: tracker changes for you to make, such as a `Blocked by:` link a defer inferred, a release's scope to set, a ticket that looks done or duplicated, or one that contradicts an ADR. These cover every open ticket, including those past the waves shown.
+**By default**, only what to do next, which holds until the triages are done or the first wave merges:
 
-The agent writes it in Markdown, which your harness renders:
+- **Now, without touching code**: the triages in order, the tickets to check and close, and the `needs-info` tickets with whom they wait on.
+- **Wave 1**: each step with its title, its state and action, and why it sits there: a promotion, a defer, a blocker, or its natural order. When the route's first step needs triage, there's no wave yet, and the report says so in one line.
+- One closing line: when to run it again, and how much `--full` adds.
 
 ```
 ## Now, without touching code
 
-**Triage, in this order:**
-1. #58 Keep unsaved edits when the connection drops
-   Goes before #61, whose warning depends on what it keeps. #39 already decided the warning's wording.
-2. #61 Warn before discarding offline edits
-
-Once these are triaged, run route-tickets again for the route past them.
-
----
+**Triage, in this order**
+- #58 Keep unsaved edits when the connection drops
+  Before #61, whose warning depends on what it keeps.
+- #61 Warn before discarding offline edits
 
 **Check and close**
-- #47: commit a1b2c3d already logs failed logins.
+- #47 Log failed logins: commit a1b2c3d already logs them.
 
 ---
 
 ## Wave 1: launch now in parallel
 
-**Step 1 · #43**
-- **Title:** Config parser
+**#43** Config parser
 - **State:** ready-for-agent · An agent implements it
 - **Why:** natural order.
 
 ---
 
-**Step 2 · #57**
-- **Title:** Crash saving while offline
+**#57** Crash saving while offline
 - **State:** ready-for-agent · An agent implements it
 - **Why:** Same code, sooner: #44 changes save.ts.
 
 ---
 
+Run route-tickets again once wave 1 has merged and these triages are done. `--full` adds 2 more waves, 1 ticket left out and 2 suggestions.
+```
+
+**With `--full`**, the same, followed by:
+
+- **Each later wave**, up to the first ticket that needs triage.
+- **After**: how many tickets wait for the triages, and where any release sits.
+- **Left out**: each ticket off the route, and why.
+- **Suggestions**: tracker changes for you to make, such as a `Blocked by:` link a defer inferred, a release's scope to set, a ticket that looks done or duplicated, or one that contradicts an ADR. These cover every open ticket.
+
+```
 ## Wave 2: once wave 1 has merged
 
-**Step 3 · #44**
-- **Title:** Sync
+**#44** Sync
 - **State:** ready-for-agent, blocked by #43 · An agent implements it
 - **Why:** it waits for #43.
 
 ---
 
-**Step 4 · #47**
-- **Title:** Log failed logins
+**#47** Log failed logins
 - **State:** ready-for-agent · Check it and close it
 - **Why:** natural order.
 
 ---
 
-**Step 5 · #52**
-- **Title:** Redesign the settings page
+**#52** Redesign the settings page
 - **State:** ready-for-human · You implement it
 - **Why:** natural order.
 
@@ -160,8 +160,7 @@ Once these are triaged, run route-tickets again for the route past them.
 
 ## Wave 3: once wave 2 has merged
 
-**Step 6 · #45**
-- **Title:** Settings screenshots after the redesign
+**#45** Settings screenshots after the redesign
 - **State:** ready-for-agent, deferred behind #52 · An agent implements it
 - **Why:** Comes after: its title says "after the redesign", which #52 does.
 
@@ -171,9 +170,13 @@ Once these are triaged, run route-tickets again for the route past them.
 
 3 more tickets wait for the triages, from #58 on. The release #40 goes last, since it has no written scope.
 
+---
+
 ## Left out
 
 - #41 Sync PRD: its work lives in its children.
+
+---
 
 ## Suggestions
 
