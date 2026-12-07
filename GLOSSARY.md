@@ -69,7 +69,7 @@ Open tickets by number, oldest first: the order the route starts from. A ticket 
 _Avoid_: creation order, default order
 
 **Promote**:
-Moving a ticket ahead of its natural order for a reason with evidence: it breaks things now, it fixes code a ticket ahead of it will change, or the project's direction puts it first.
+Moving a ticket ahead of its natural order for a reason with evidence: it breaks things now, it fixes a file or module a ticket ahead of it will change or rely on, or the project's direction puts it first.
 _Avoid_: prioritize, bump, reorder
 
 **Defer**:
