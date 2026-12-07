@@ -65,9 +65,17 @@ Every open ticket of a project in the order to take it, given the project's stat
 _Avoid_: plan, queue, backlog, ticket set
 
 **Natural order**:
-Open tickets by number, oldest first: the order the route starts from. A ticket leaves it only to follow its blockers, or when it is promoted.
+Open tickets by number, oldest first: the order the route starts from. A ticket leaves it only to follow its blockers, or when it is promoted or deferred.
 _Avoid_: creation order, default order
 
 **Promote**:
 Moving a ticket ahead of its natural order for a reason with evidence: it breaks things now, it fixes code a ticket ahead of it will change, or the project's direction puts it first.
 _Avoid_: prioritize, bump, reorder
+
+**Defer**:
+Moving a ticket behind its natural order for a reason with evidence: it names work it comes after, such as "after the redesign", or it wraps up other work, such as a release, and waits for that work. A deferred ticket waits for that work as if it were a blocker.
+_Avoid_: demote, deprioritize, postpone
+
+**Wave**:
+Consecutive steps of a route that can be launched together, once the waves before them have merged. Two tickets clash when one blocks or must follow the other, they touch the same code, or one changes something the other relies on; a ticket whose code is unknown clashes with everything. A wave takes steps in route order and ends at the first one that clashes with a ticket already in it or with work in flight, which starts the next wave. A wave never changes the route, so a wave of one ticket is normal. Waves stop before the first ticket that still needs triage, since its triage can change them.
+_Avoid_: batch, lane, group, parallel set
