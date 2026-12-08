@@ -185,8 +185,8 @@ check "final: the report's checks fail when the question came with no report bef
   "$(check_logs expect "$work/no-report.final.txt" "$(version_regex 0.0.1)" 2>&1; echo "exit $?")"
 # The same order when the user's answer stops the loop: Stop at the merge
 # question, then a message that says the loop stops and narrates the Gather,
-# then the report, then the first follow-ups question. final is the report,
-# and the merge question's Stop is no follow-ups question.
+# then the report, then the first follow-ups question. final is the report:
+# the merge question, answered Stop, is not a follow-ups question.
 cat > "$work/stopped.log" <<'EOF'
 {"type":"system","subtype":"init"}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Merge https://github.com/o/r/pull/7?","options":[{"label":"Merge"},{"label":"Request changes"},{"label":"Stop"}]}]}}]}}
@@ -200,10 +200,11 @@ cat > "$work/stopped.log" <<'EOF'
 EOF
 transcript final < "$work/stopped.log" > "$work/stopped.final.txt"
 check "final: the report when Stop at the merge question ended the loop, not the stop's narration" \
-  "$(cat "$work/gather.final.txt")" "$(cat "$work/stopped.final.txt")"
+  "$(printf '%s\n%s\n%s' '## Informe final' 'ship-tickets 0.0.1, older than 0.14.0: claude plugin update agent-skills-old@ship-tickets-test --scope local' '#1 stopped at the merge question: https://github.com/o/r/pull/7')" \
+  "$(cat "$work/stopped.final.txt")"
 check "final: the report's checks pass when the user's answer stopped the loop" \
-  "$(printf '%s\n' "ok    coordinator output matches /$update/ (stopped.final.txt)" 'exit 0')" \
-  "$(check_logs expect "$work/stopped.final.txt" "$update" 2>&1; echo "exit $?")"
+  "$(printf '%s\n' "ok    coordinator output matches /$(version_regex 0.0.1)/ (stopped.final.txt)" "ok    coordinator output matches /$(version_regex 0.14.0)/ (stopped.final.txt)" "ok    coordinator output matches /$update/ (stopped.final.txt)" 'exit 0')" \
+  "$(check_logs expect "$work/stopped.final.txt" "$(version_regex 0.0.1)" expect "$work/stopped.final.txt" "$(version_regex 0.14.0)" expect "$work/stopped.final.txt" "$update" 2>&1; echo "exit $?")"
 # A coordinator that asks the follow-ups question right after the stop's
 # narration and writes the report only once it is answered: final is the
 # narration, and the report's checks fail on it.

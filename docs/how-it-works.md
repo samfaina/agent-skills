@@ -15,7 +15,7 @@ nav_order: 3
 flowchart TD
     %% #46; is a dot. Mermaid reads a bare "1. " as a Markdown list and shows "Unsupported markdown: list".
     start([Start]) --> pick[1#46; Pick the next ready ticket]
-    pick -->|none left, or Ship anyway on a ticket in an Orca worktree| gather[Gather the follow-ups]
+    pick -->|none left, or Ship anyway on a ticket with a linked Orca worktree| gather[Gather the follow-ups]
     gather --> report[Final report]
     report --> followups([Ask about each follow-up])
     pick --> wt[2#46; Create the ticket's worktree]
