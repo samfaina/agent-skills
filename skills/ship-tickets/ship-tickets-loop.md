@@ -61,7 +61,7 @@ Check whether a ticket is in flight each time Pick would choose it, not once bef
 What happens to an in-flight ticket depends on how the ticket set was resolved:
 
 - **No issue numbers** (every open issue with the label of `ready-for-agent`): skip it for the rest of the run, without asking, and take the next ready ticket. Say in one line which ticket you skipped and its signals.
-- **Issue numbers given:** the user may be resuming the ticket on purpose. Show them the ticket and its signals, then ask them to pick one with your structured question tool and wait for the answer, even with Merge approval `auto`, which covers merges only. **Skip** (offered first) skips it for the rest of the run, as with no issue numbers. **Ship anyway** takes it, unless an Orca worktree is linked to it: never create a second worktree for a ticket. Stop the loop at that ticket instead, and tell the user to finish it in that worktree, by its path and branch. With only an open PR or an assignee, **Ship anyway** goes on to step 2. If no one can answer ("When no one can answer" above), skip it.
+- **Issue numbers given:** the user may be resuming the ticket on purpose. Show them the ticket and its signals, then ask them to pick one with your structured question tool and wait for the answer, even with Merge approval `auto`, which covers merges only. **Skip** (offered first) skips it for the rest of the run, as with no issue numbers. **Ship anyway** takes it, unless an Orca worktree is linked to it: never create a second worktree for a ticket. Stop the loop at that ticket instead, and end the run as "Stopping" says: the final report tells the user to finish it in that worktree, by its path and branch. With only an open PR or an assignee, **Ship anyway** goes on to step 2. If no one can answer ("When no one can answer" above), skip it.
 
 Keep each skipped ticket and its signals for the final report. A skipped ticket is not checked again during the run.
 
@@ -171,7 +171,7 @@ Merge with the merge method from `shipping.md`: run `gh pr merge <pr> --<method>
 - **`ask`** → show the user the PR URL, its title and its size (`gh pr view <pr> --json url,title,additions,deletions,changedFiles`), then ask them to pick one and wait for the answer; if your harness has a structured question tool, use it:
   - **Merge** → merge.
   - **Request changes** → start a fix worker as in step 5, with the user's notes as its reason, then run steps 5 and 6 again. Review rounds are unlimited; the cap of 2 counts CI fixes only.
-  - **Stop** → leave the PR open and end the loop.
+  - **Stop** → leave the PR open, stop the loop and end the run as "Stopping" says.
 
 Once merged, confirm the merge closed the ticket: `gh issue view <n> --json state`. If it is still open, `gh issue close <n> --comment "Shipped in #<pr>"`.
 
@@ -218,9 +218,11 @@ Stop the loop and leave the ticket's worktree and PR exactly as they are when:
 - the harness refuses a merge the user approved at step 6;
 - a merge's Base CI has a failed job that is not a known failure, at step 8. The PR is already merged and the ticket closed, and step 7 has cleaned up, so nothing is left behind.
 
+However the loop stops, a user's answer that stops it included, the run then ends as "Final report" says: with follow-ups kept, the **Gather** step of "Follow-ups", then the final report in full, then the first follow-up question. The next thing after the answer that stops the loop is the Gather, never a follow-up question: a message that says the loop stops and that you gather the follow-ups goes on to the Gather and then the report, and the questions come only after the report.
+
 ## Final report
 
-Write it once the loop has finished or stopped. With follow-ups kept, the end of the run goes in this order: the **Gather** step of "Follow-ups", then this report, then the **Offer** step's first question. Write the report in full before that question, in the same message as the question or in the message right before it, with no other text of yours between the report and the question: narrate the Gather, such as the searches and the code you read, before the report, never after it. With no follow-ups, or when no one can answer the questions (see **Offer**), the report is your last message.
+Write it once the loop has finished or stopped, whatever stopped it, the user's answer included (see "Stopping"). With follow-ups kept, the end of the run goes in this order: the **Gather** step of "Follow-ups", then this report, then the **Offer** step's first question. Write the report in full before that question, in the same message as the question or in the message right before it, with no other text of yours between the report and the question: narrate the Gather, such as the searches and the code you read, before the report, never after it. With no follow-ups, or when no one can answer the questions (see **Offer**), the report is your last message.
 
 Start with the version of the loop that ran, from the version check before the first ticket: the running version whenever you read it, plus the latest release and the update command when it is older, and what couldn't be read and why. A retro then knows which loop ran. Next to it, the result of the Base CI check before the first ticket: green, no runs, skipped (`Base CI: none`), or red, with the failed jobs, the run links, and the user's **Go on** with the known failures it recorded, or the stop.
 

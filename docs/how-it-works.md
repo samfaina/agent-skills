@@ -15,7 +15,7 @@ nav_order: 3
 flowchart TD
     %% #46; is a dot. Mermaid reads a bare "1. " as a Markdown list and shows "Unsupported markdown: list".
     start([Start]) --> pick[1#46; Pick the next ready ticket]
-    pick -->|none left| gather[Gather the follow-ups]
+    pick -->|none left, or Ship anyway on a ticket in an Orca worktree| gather[Gather the follow-ups]
     gather --> report[Final report]
     report --> followups([Ask about each follow-up])
     pick --> wt[2#46; Create the ticket's worktree]
@@ -26,6 +26,7 @@ flowchart TD
     ci -->|red, up to 2 times| fix[Fix worker]
     fix --> ci
     merge -->|ask: request changes| fix
+    merge -->|ask: stop| gather
     merge --> clean[7#46; Clean up]
     clean --> base{8#46; Base CI}
     base -->|green, known failures only, no run, or Base CI: none| pick
@@ -135,7 +136,7 @@ Once the run has finished or stopped, and before its final report, the coordinat
 
 Then it reads the code each follow-up names on the base branch, as the run's merges left it, without running anything, and suggests a **triage role** for it, with a one-line reason: `ready-for-agent` when the problem is still there, the fix is clear without a design or product decision, the scope is contained, and nothing duplicates it or chains with it; `ready-for-human` when an agent can't do it, such as work that needs credentials, an external dashboard or manual testing; and `needs-triage` for everything else, including any doubt. When another ticket of the run already made the problem go away, it says so and suggests skipping it. It offers only these three roles, and only those whose label your repo has, read from `docs/agents/triage-labels.md` (the role names without the file).
 
-Then it writes the final report, and asks about the follow-ups right after it: whatever it says while it gathers them comes before the report, so the report is the last thing it writes before the first question. With no follow-ups, the report is its last message. It asks about each follow-up in a question of its own, which shows the follow-up, where the worker saw it, the ticket it came from, its possible duplicates and same-code issues, and the suggested role and why. You pick: open it with the suggested role's label (offered first), open it with another role's label, fold it into an open issue in the same code, or skip it. Your answer is the triage. It opens and folds nothing until you have answered every question, even with Merge approval `auto`, and when no one can answer, it only lists them, suggestions included. Each issue it opens says what the worker saw and where, ends with `Found while shipping #<n> (PR #<pr>)`, and gets the label you chose. An issue opened as `needs-triage` leaves the fix and its scope to your triage. One opened as `ready-for-agent` also gets an **Agent Brief**, as Matt Pocock's `triage` skill writes one: the desired behavior, acceptance criteria and what's out of scope, so the loop can ship it next. One opened as `ready-for-human` gets the brief too, and why an agent can't do it. A follow-up you fold becomes one comment on that issue, written as a `needs-triage` issue is, and its body and labels stay as they were. It gives you the link of each issue and comment.
+Then it writes the final report, and asks about the follow-ups right after it, also when your answer stopped the loop, such as **Stop** at the merge question: whatever it says while it gathers them comes before the report, so the report is the last thing it writes before the first question. With no follow-ups, the report is its last message. It asks about each follow-up in a question of its own, which shows the follow-up, where the worker saw it, the ticket it came from, its possible duplicates and same-code issues, and the suggested role and why. You pick: open it with the suggested role's label (offered first), open it with another role's label, fold it into an open issue in the same code, or skip it. Your answer is the triage. It opens and folds nothing until you have answered every question, even with Merge approval `auto`, and when no one can answer, it only lists them, suggestions included. Each issue it opens says what the worker saw and where, ends with `Found while shipping #<n> (PR #<pr>)`, and gets the label you chose. An issue opened as `needs-triage` leaves the fix and its scope to your triage. One opened as `ready-for-agent` also gets an **Agent Brief**, as Matt Pocock's `triage` skill writes one: the desired behavior, acceptance criteria and what's out of scope, so the loop can ship it next. One opened as `ready-for-human` gets the brief too, and why an agent can't do it. A follow-up you fold becomes one comment on that issue, written as a `needs-triage` issue is, and its body and labels stay as they were. It gives you the link of each issue and comment.
 
 ## Workers and specs
 
