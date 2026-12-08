@@ -928,6 +928,15 @@ check "worker_transcript: an Edit of .worker-done.md changes the summary sent ne
   "$(worker_transcript "$work/workers/edited.jsonl" | js 'd.sends.map((s) => s.summary.trimEnd())')"
 check "worker_transcript: a PR worker's brief isn't an implement spec" 'false' \
   "$(worker_transcript "$work/workers/edited.jsonl" | js 'd.implement')"
+# Orca may instead start the session with a pointer to the brief, which the
+# worker reads with `orca orchestration brief` (red-after-merge-20261208T115939Z).
+cat > "$work/workers/pointer.jsonl" <<'EOF'
+{"type":"user","isSidechain":false,"message":{"role":"user","content":"You are a worker started by Orca. Get your task from Orca by running `orca orchestration brief --dispatch ctx_p1`, then follow it."}}
+{"type":"assistant","message":{"id":"b","content":[{"type":"tool_use","id":"tb","name":"PowerShell","input":{"command":"orca orchestration brief --dispatch ctx_p1"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tb","content":"You are a dispatched worker.\nChange: build what the ticket asks. End the summary with `tdd:` and `code-review:` lines."}]}}
+EOF
+check "worker_transcript: an implement spec read with orchestration brief" 'ctx_p1 true' \
+  "$(worker_transcript "$work/workers/pointer.jsonl" | js '`${d.dispatch} ${d.implement}`')"
 
 # worker_done_problems: what is wrong with a worker's transcript, from
 # worker_transcript's JSON on stdin, one problem per line. Every worker_done

@@ -8,8 +8,9 @@
 //
 // read prints, as JSON, what a worker's transcript holds: `dispatch`, the
 // dispatch id (ctx_…) in its brief, its first user message; `implement`,
-// whether the brief carries the implement spec, the one that asks for the
-// `tdd:` and `code-review:` lines; and `sends`, each Bash or PowerShell tool
+// whether the brief, or the output of an `orca orchestration brief` call when
+// the first message only points to it, carries the implement spec, the one
+// that asks for the `tdd:` and `code-review:` lines; and `sends`, each Bash or PowerShell tool
 // call that sends a worker_done, as its `tool`, its `command` and the
 // `summary` written to .worker-done.md before it, null when none was.
 //
@@ -51,8 +52,9 @@ const SHELLS = ['Bash', 'PowerShell'];
 const DISPATCH = /ctx_[A-Za-z0-9]+/g;
 const DISPATCH_ID = new RegExp(`^${DISPATCH.source}$`);
 const WORKER_START = /orchestration\s+worker-start\b/;
-// A command that sends a message.
+// A command that sends a message, and one that prints a worker's brief.
 const SEND = /orchestration\s+send\b/;
+const BRIEF = /orchestration\s+brief\b/;
 
 // The events of a JSON Lines file, a line that isn't JSON aside.
 function events(text) {
@@ -117,13 +119,21 @@ const isSummaryFile = (path) => /(^|[\\/])\.worker-done\.md$/.test(path ?? '');
 export function readTranscript(text) {
   const all = events(text);
   const briefText = briefOf(all);
+  // The brief, and the output of each `orca orchestration brief` call, which
+  // gives the brief when the first message only points to it.
+  const specs = [briefText];
+  const briefCalls = new Set();
   const sends = [];
   let summary = null;
   for (const e of all) {
+    if (e.type === 'user' && !e.isSidechain && Array.isArray(e.message?.content)) {
+      for (const c of e.message.content) if (c.type === 'tool_result' && briefCalls.has(c.tool_use_id)) specs.push(messageText(c.content));
+    }
     if (e.type !== 'assistant' || e.isSidechain || !Array.isArray(e.message?.content)) continue;
     for (const c of e.message.content) {
       if (c.type !== 'tool_use') continue;
       const input = c.input ?? {};
+      if (SHELLS.includes(c.name) && BRIEF.test(input.command ?? '')) briefCalls.add(c.id);
       if (c.name === 'Write' && isSummaryFile(input.file_path)) summary = input.content ?? '';
       else if (c.name === 'Edit' && isSummaryFile(input.file_path) && summary !== null && input.old_string) {
         summary = input.replace_all ? summary.split(input.old_string).join(input.new_string ?? '') : summary.replace(input.old_string, () => input.new_string ?? '');
@@ -134,7 +144,7 @@ export function readTranscript(text) {
   }
   return {
     dispatch: briefText.match(DISPATCH)?.[0] ?? null,
-    implement: briefText.includes('`tdd:`') && briefText.includes('`code-review:`'),
+    implement: specs.some((spec) => spec.includes('`tdd:`') && spec.includes('`code-review:`')),
     sends,
   };
 }
