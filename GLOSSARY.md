@@ -41,7 +41,7 @@ Work in the repo being shipped that a worker finds already wrong on the base bra
 _Avoid_: pending ticket, leftover, TODO
 
 **Final report**:
-The coordinator's message once the loop ends, finished or stopped, listing each ticket of the set as merged, stopped or not started. The follow-ups come after it, so it is not always the coordinator's last message.
+The coordinator's message once the loop ends, finished or stopped, listing each ticket of the set as merged, stopped or not started. The follow-ups are gathered before it and asked about right after it, so it is not always the coordinator's last message.
 _Avoid_: summary, last message
 
 **Same-code match**:
