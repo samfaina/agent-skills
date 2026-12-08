@@ -597,7 +597,7 @@ plugin_version_regex() {
   [ -z "$versions" ] || version_regex $versions
 }
 
-# The setup message's Base CI line, as ship-tickets-loop.md's setup step 10
+# The setup message's Base CI line, as ship-tickets-loop.md's setup step 9
 # gives it: Base CI, then main, then a colon before the result, so a line
 # that only says the check is running doesn't match. Written in any language,
 # with main in backticks or the label in bold.
