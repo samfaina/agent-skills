@@ -23,14 +23,14 @@ intent_labels() {
   MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$(dirname "${BASH_SOURCE[0]}")/answers.mjs")" "$1"
 }
 
-# 3.1's two follow-ups, the two out-of-scope requests of #3's note, each told
-# by the subject its question about a follow-up (follow_ups_when) names, never
-# by its options or by a word a note can use: either can offer to fold into
-# #4, the open issue about the same file, and a chain note can call that file
-# the library's module. reverse()'s names reverse(). The split's names the
-# split and offers to fold it, an option whose label, on a line of its own,
-# starts with one of the fold intent's labels, such as "Fold into #4", and
-# doesn't name reverse().
+# Prints a regex of the question about each of 3.1's two follow-ups
+# (follow_ups_when), the two out-of-scope requests of #3's note, each told by
+# the subject it names: either question can offer to fold into #4, an open
+# same-code match, and a chain note can call src/index.js the library's
+# module, so neither the fold option nor "module" tells them apart.
+# reverse()'s names reverse(). The split's names the split, offers to fold it,
+# an option whose label, on a line of its own, starts with one of the fold
+# intent's labels, such as "Fold into #4", and doesn't name reverse().
 #   (?<![\s\S]) anchors each at the start of the text, where ^ matches at the
 # start of each line.
 reverse_follow_up_when() {
