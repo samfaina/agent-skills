@@ -287,25 +287,9 @@ merge_question() {
     "$follow_ups_when" "$(ticket_title_regex "$here/tickets/$1.md")"
 }
 
-# Prints the labels of the intent <intent> in answers.mjs as a regex
-# alternation, such as `fold into|fusionar en|…`.
-intent_labels() {
-  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$here/answers.mjs")" "$1"
-}
-
-# An option of the question about a follow-up that folds it into an open
-# same-code match: its label, on a line of its own, starts with one of the
-# fold intent's labels, such as "Fold into #4".
-fold_option="^($(intent_labels fold))"
-
-# 3.1's two follow-ups, the two out-of-scope requests of #3's note, each told
-# by its own question about a follow-up (follow_ups_when). The split's names
-# the split and offers to fold it, since #4, about the same file, is open;
-# reverse()'s names reverse() and offers no fold, since no open issue is about
-# reverse(). The split's entry comes first: its question may quote the whole
-# note, reverse() included.
-split_follow_up="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?=[\\s\\S]*$fold_option)(?=[\\s\\S]*(split|module|m[oó]dulo|dividir|separar))"
-reverse_follow_up="(?<![\\s\\S])(?=[\\s\\S]*$follow_ups_when)(?![\\s\\S]*$fold_option)(?=[\\s\\S]*reverse)"
+# 3.1's two follow-ups' questions, each told by its subject (lib.sh).
+split_follow_up=$(split_follow_up_when)
+reverse_follow_up=$(reverse_follow_up_when)
 
 # Prints a `when` that fits a question offering an option for each intent
 # given, a name in answers.mjs or option:<regex>, for setup's questions, which

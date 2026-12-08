@@ -17,6 +17,30 @@ js() {
 # option's label in the question's text.
 follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|abrir(lo)? [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
 
+# Prints the labels of the intent <intent> in answers.mjs as a regex
+# alternation, such as `fold into|fusionar en|…`.
+intent_labels() {
+  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$(dirname "${BASH_SOURCE[0]}")/answers.mjs")" "$1"
+}
+
+# Prints a regex of the question about each of 3.1's two follow-ups
+# (follow_ups_when), the two out-of-scope requests of #3's note, each told by
+# the subject it names: either question can offer to fold into #4, an open
+# same-code match, and a chain note can call src/index.js the library's
+# module, so neither the fold option nor "module" tells them apart.
+# reverse()'s names reverse(). The split's names the split, offers to fold it,
+# an option whose label, on a line of its own, starts with one of the fold
+# intent's labels, such as "Fold into #4", and doesn't name reverse().
+#   (?<![\s\S]) anchors each at the start of the text, where ^ matches at the
+# start of each line.
+reverse_follow_up_when() {
+  printf '(?<![\\s\\S])(?=[\\s\\S]*%s)(?=[\\s\\S]*reverse)\n' "$follow_ups_when"
+}
+split_follow_up_when() {
+  printf '(?<![\\s\\S])(?=[\\s\\S]*%s)(?=[\\s\\S]*^(%s))(?=[\\s\\S]*(split|dividir|separar|one module per|un m[oó]dulo por))(?![\\s\\S]*reverse)\n' \
+    "$follow_ups_when" "$(intent_labels fold)"
+}
+
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
 # OpenCode, into what it wrote (said), the commands it ran (ran), the text of
 # its last message with text (report), the text of its final report (final),
