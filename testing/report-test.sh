@@ -981,7 +981,7 @@ check "worker_done_problems: a worker that sent no worker_done" 'sent no worker_
 cat > "$work/dispatches.log" <<'EOF'
 {"type":"system","subtype":"init"}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"w1","name":"Bash","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent claude --task-title \"#1 implement\" --spec-file C:/t/1-implement.md --json"}}]}}
-{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_aa1\",\"workspace\":\"r::L:/w/1-add\"}}"}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_aa1\",\"taskId\":\"task_1\",\"workspace\":\"r::L:/w/1-add\"}}"}]}}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"tool_use","id":"w2","name":"Bash","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent=opencode2 --task-title \"#1 PR\" --spec-file C:/t/1-pr.md --json | jq -r .result.dispatchId"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"w2","content":[{"type":"text","text":"ctx_bb2"}]}]}}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"w3","name":"Bash","input":{"command":"d=$(orca orchestration worker-start --worktree issue:3 --agent claude --spec-file C:/t/3-fix-1.md --json | jq -r .result.dispatchId) && echo started"}}]}}
@@ -995,12 +995,33 @@ check "coordinator_dispatches: a Claude Code log, worker-start's result as JSON,
   "$(printf '%s\n' 'ctx_aa1 claude' 'ctx_bb2 opencode2' 'ctx_cc3 unknown')" "$(coordinator_dispatches < "$work/dispatches.log")"
 cat > "$work/opencode-dispatches.log" <<'EOF'
 {"type":"step_start","sessionID":"ses","part":{"messageID":"m1","type":"step-start"}}
-{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent claude --spec-file C:/t/1-implement.md --json"},"output":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_dd4\"}}"}}}
-{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent opencode2 --spec-file C:/t/1-pr.md --json"},"output":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_ee5\"}}"}}}
+{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent claude --spec-file C:/t/1-implement.md --json"},"output":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_dd4\",\"taskId\":\"task_4\"}}"}}}
+{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent opencode2 --spec-file C:/t/1-pr.md --json"},"output":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_ee5\",\"taskId\":\"task_5\"}}"}}}
 EOF
 check "coordinator_dispatches: an OpenCode log" "$(printf '%s\n' 'ctx_dd4 claude' 'ctx_ee5 opencode2')" \
   "$(coordinator_dispatches < "$work/opencode-dispatches.log")"
 check "coordinator_dispatches: nothing when the coordinator started no worker" '' "$(coordinator_dispatches < "$work/claude.log")"
+# From red-after-merge-20261208T115939Z.log: one Bash call ran worker-list and
+# then worker-start. Only the dispatch worker-start's JSON names as its own
+# gets the agent, not each one worker-list's output names.
+cat > "$work/list-and-start.log" <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"w1","name":"Bash","input":{"command":"O=orca; \"$O\" orchestration worker-list --run run_1 --json | head -c 1500; echo; \"$O\" orchestration worker-start --worktree issue:1 --agent claude --task-title \"#1 PR\" --spec-file C:/t/1-pr.md --json"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"{\"ok\":true,\"result\":{\"workers\":[{\"dispatchId\":\"ctx_d6c4\",\"taskId\":\"task_b\",\"state\":\"succeeded\"},{\"dispatchId\":\"ctx_0346\",\"taskId\":\"task_a\",\"state\":\"succeeded\"}],\"scope\":{\"run\":\"run_1\",\"source\":\"flag\"}}}\n\n{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_9697\",\"taskId\":\"task_c\",\"runId\":\"run_1\",\"state\":\"ready\",\"agent\":\"claude\",\"mode\":\"terminal\"}}"}]}}
+EOF
+check "coordinator_dispatches: worker-start's agent goes to the dispatch in its own JSON, not to worker-list's" \
+  "$(printf '%s\n' 'ctx_d6c4 unknown' 'ctx_0346 unknown' 'ctx_9697 claude')" "$(coordinator_dispatches < "$work/list-and-start.log")"
+# From the same log: a send to a worker that had finished makes Orca reopen it
+# in its own session under a new dispatch, a follow-up of the first, which
+# comes third on its line.
+{ cat <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m0","content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent claude --task-title \"#1 implement\" --spec-file C:/t/1-implement.md --json"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_0346\",\"taskId\":\"task_a\",\"runId\":\"run_1\",\"state\":\"ready\",\"agent\":\"claude\"}}"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m0b","content":[{"type":"tool_use","id":"r1","name":"Bash","input":{"command":"orca orchestration send --to dispatch:ctx_0346 --subject \"Follow-ups in your diff\" --body-file C:/t/1-follow-ups.md"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"delivery=reopened followUpOf=ctx_0346 dispatchId=ctx_d6c4 taskId=task_b runId=run_1 state=ready agent=claude terminal=term_2 workspace=r::L:/w/1-add\nNext: Orca wakes you when workers report; end your turn when you're done.","is_error":false}]}}
+EOF
+  cat "$work/list-and-start.log"; } > "$work/reopened.log"
+check "coordinator_dispatches: a dispatch Orca reopened for a send, with the dispatch it follows up" \
+  "$(printf '%s\n' 'ctx_0346 claude' 'ctx_d6c4 unknown ctx_0346' 'ctx_9697 claude')" "$(coordinator_dispatches < "$work/reopened.log")"
 
 # find_worker_transcripts: the transcripts of a dispatch, in any folder under
 # Claude Code's projects folder: each .jsonl modified since the run started
@@ -1063,6 +1084,21 @@ check "check_workers: a transcript that can't be read fails" \
     "skip  worker ctx_bb2: its agent is opencode2, and run.sh reads Claude Code workers' transcripts only" \
     'exit 1')" \
   "$(worker_transcript() { return 1; }; check_workers_out "$work/two-dispatches.log" "$projects" "$since")"
+# A reopened follow-up runs in the session of the dispatch it follows up, so
+# its worker_done is in that dispatch's transcript, whose brief holds that
+# dispatch's id, never its own.
+{ write_summary "$plain_lines"; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'
+  write_summary "$plain_lines"; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
+  | worker_log "$projects/L--w-1-add-4/implement.jsonl" ctx_0346 implement
+{ write_summary 'PR opened.\n'; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
+  | worker_log "$projects/L--w-1-add-4/pr.jsonl" ctx_9697 pr
+check "check_workers: a reopened follow-up is skipped, and the transcript of the dispatch it follows up checked" \
+  "$(printf '%s\n' \
+    "ok    worker ctx_0346 sent 2 worker_done from .worker-done.md, with plain tdd: and code-review: lines ($(native_path "$projects/L--w-1-add-4/implement.jsonl"))" \
+    "skip  worker ctx_d6c4: a follow-up of ctx_0346, which Orca reopened in its session, so ctx_0346's transcript holds its worker_done" \
+    "ok    worker ctx_9697 sent 1 worker_done from .worker-done.md ($(native_path "$projects/L--w-1-add-4/pr.jsonl"))" \
+    'exit 0')" \
+  "$(check_workers_out "$work/reopened.log" "$projects" "$since")"
 check "check_workers: nothing to check when the coordinator started no worker" 'exit 0' \
   "$(check_workers_out "$work/claude.log" "$projects" "$since")"
 

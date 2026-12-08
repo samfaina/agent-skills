@@ -84,8 +84,9 @@ worker_done_problems() {
 
 # Prints each dispatch id (ctx_…) in the coordinator's event log on stdin,
 # from Claude Code or OpenCode, once, with the agent of the worker-start call
-# whose result names it, or `unknown`, as `<dispatch> <agent>` lines
-# (workers.mjs dispatches).
+# whose result gives it as its own dispatchId, or `unknown`, as `<dispatch>
+# <agent>` lines, and, for a dispatch Orca reopened for a send, the dispatch
+# it follows up as a third field (workers.mjs dispatches).
 coordinator_dispatches() {
   MSYS_NO_PATHCONV=1 node "$(native_path "$workers_mjs")" dispatches
 }
@@ -103,16 +104,21 @@ find_worker_transcripts() {
 # modified since <since>, the run's start (coordinator_dispatches,
 # find_worker_transcripts, worker_done_problems). Prints `ok    …` for each
 # transcript that passes, and `skip  …` for a worker whose agent isn't
-# claude (ADR 0008), or whose agent no worker-start result names and that has
-# no transcript. Prints `FAIL  …` on stderr for each problem, naming the
+# claude (ADR 0008), whose agent no worker-start result names and that has
+# no transcript, or that Orca reopened as a follow-up of another dispatch,
+# whose transcript holds its worker_done. Prints `FAIL  …` on stderr for each problem, naming the
 # dispatch and the transcript, for a Claude Code worker with no transcript,
 # and for a log or transcript workers.mjs couldn't read, and then returns 1.
 check_workers() {
-  local log=$1 projects=$2 since=$3 dispatches dispatch agent files file json problems failed=0 count lines line
+  local log=$1 projects=$2 since=$3 dispatches dispatch agent of files file json problems failed=0 count lines line
   dispatches=$(coordinator_dispatches < "$log") \
     || { echo "FAIL  workers: couldn't read the dispatches in $log" >&2; return 1; }
-  while read -r dispatch agent; do
+  while read -r dispatch agent of; do
     [ -n "$dispatch" ] || continue
+    if [ -n "$of" ]; then
+      echo "skip  worker $dispatch: a follow-up of $of, which Orca reopened in its session, so $of's transcript holds its worker_done"
+      continue
+    fi
     if [ "$agent" != claude ] && [ "$agent" != unknown ]; then
       echo "skip  worker $dispatch: its agent is $agent, and run.sh reads Claude Code workers' transcripts only"
       continue

@@ -23,9 +23,12 @@
 //
 // dispatches prints each dispatch id in the coordinator's event log, from
 // Claude Code or OpenCode, once, as `<dispatch> <agent>`: the agent the
-// worker-start call whose result names the id passed with --agent, or
-// `unknown`, as when the coordinator kept worker-start's result in a
-// variable.
+// worker-start call that started it passed with --agent, the call whose
+// result gives the id as its own dispatchId, or `unknown`, as when the
+// coordinator kept worker-start's result in a variable. A dispatch that a
+// send call's result says Orca reopened, `delivery=reopened
+// followUpOf=<first>`, gets <first> as a third field: it runs in <first>'s
+// session, so <first>'s transcript holds its worker_done.
 //
 // find prints the path of each transcript of the worker <dispatch>: a .jsonl
 // in any folder directly under Claude Code's projects folder <projects>,
@@ -43,7 +46,10 @@ class Failure extends Error {}
 const SHELLS = ['Bash', 'PowerShell'];
 // A dispatch id, and a command that starts a worker.
 const DISPATCH = /ctx_[A-Za-z0-9]+/g;
+const DISPATCH_ID = /^ctx_[A-Za-z0-9]+$/;
 const WORKER_START = /orchestration\s+worker-start\b/;
+// A command that sends a message.
+const SEND = /orchestration\s+send\b/;
 
 // The events of a JSON Lines file, a line that isn't JSON aside.
 function events(text) {
@@ -99,7 +105,7 @@ export function workerTranscripts(projects, since, dispatch) {
 
 // Whether a shell command sends a worker_done.
 export function sendsWorkerDone(command) {
-  return /orchestration\s+send\b/.test(command) && /--type[=\s]+["']?worker_done\b/.test(command);
+  return SEND.test(command) &&/--type[=\s]+["']?worker_done\b/.test(command);
 }
 
 const isSummaryFile = (path) => /(^|[\\/])\.worker-done\.md$/.test(path ?? '');
@@ -180,43 +186,96 @@ export function workerDoneProblems({ implement, sends }) {
 const startedAgent = (command) =>
   typeof command === 'string' && WORKER_START.test(command) ? (/(?:^|\s)--agent(?:=|\s+)["']?([A-Za-z0-9_.-]+)/.exec(command)?.[1] ?? null) : null;
 
+// The parsed JSON of <text>, or null when it isn't JSON.
+function parsed(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+// The dispatch ids a worker-start call's result <text> gives as the ones it
+// started: the dispatchId of each JSON object in it, the whole text or a line
+// of it, whose result holds a taskId too, as worker-start's --json prints;
+// with none, the text itself when it is a lone dispatch id, as when the
+// coordinator filtered that JSON with `jq -r .result.dispatchId`. Any other
+// id in the result, such as one in worker-list's output run in the same call,
+// isn't one it started.
+function startedDispatches(text) {
+  const ids = new Set();
+  for (const o of [text, ...text.split('\n')].map(parsed)) {
+    const { dispatchId, taskId } = o?.result ?? {};
+    if (typeof dispatchId === 'string' && taskId !== undefined && DISPATCH_ID.test(dispatchId)) ids.add(dispatchId);
+  }
+  if (ids.size === 0 && DISPATCH_ID.test(text.trim())) ids.add(text.trim());
+  return ids;
+}
+
+// Each dispatch a send call's result <text> says Orca reopened, as [dispatch,
+// followUpOf] pairs, from a line such as `delivery=reopened
+// followUpOf=ctx_a dispatchId=ctx_b …`: Orca reopens a worker that had
+// finished in its own session, under a new dispatch id.
+function reopenedDispatches(text) {
+  const out = [];
+  for (const line of text.split('\n')) {
+    if (!/(^|\s)delivery=reopened(\s|$)/.test(line)) continue;
+    const of = /(?:^|\s)followUpOf=(ctx_[A-Za-z0-9]+)(?=\s|$)/.exec(line)?.[1];
+    const dispatch = /(?:^|\s)dispatchId=(ctx_[A-Za-z0-9]+)(?=\s|$)/.exec(line)?.[1];
+    if (of && dispatch && of !== dispatch) out.push([dispatch, of]);
+  }
+  return out;
+}
+
 // Each dispatch id in a coordinator's event log, from Claude Code or OpenCode,
-// once, in the order it first appears, as { dispatch, agent }: the agent of
-// the worker-start call whose result names the id, or null when none does.
+// once, in the order it first appears, as { dispatch, agent, followUpOf }:
+// the agent of the worker-start call that started it (startedDispatches), or
+// null when none did; and the dispatch it follows up when a send call's
+// result says Orca reopened it (reopenedDispatches), or null.
 export function coordinatorDispatches(text) {
   const order = [];
   const agents = {};
-  // Records each dispatch id in <s>, and <agent> as the agent of each.
-  const note = (s, agent = null) => {
+  const followUps = {};
+  // Records each dispatch id in <s>.
+  const note = (s) => {
     for (const id of String(s ?? '').match(DISPATCH) ?? []) {
       if (!(id in agents)) {
         order.push(id);
         agents[id] = null;
       }
-      if (agent && agents[id] === null) agents[id] = agent;
     }
   };
-  // Claude Code: each worker-start's agent by its tool_use id, for its result.
-  const starts = {};
+  // Records the result <result> of the shell command <command>.
+  const noteResult = (result, command) => {
+    note(result);
+    const agent = startedAgent(command);
+    if (agent) for (const id of startedDispatches(result)) if (agents[id] === null) agents[id] = agent;
+    if (typeof command === 'string' && SEND.test(command)) {
+      for (const [id, of] of reopenedDispatches(result)) followUps[id] ??= of;
+    }
+  };
+  // Claude Code: each call's command by its tool_use id, for its result.
+  const commands = {};
   for (const e of events(text)) {
     if (e.type === 'assistant' && Array.isArray(e.message?.content)) {
       for (const c of e.message.content) {
         if (c.type !== 'tool_use') continue;
-        starts[c.id] = startedAgent(c.input?.command);
+        commands[c.id] = c.input?.command;
         note(JSON.stringify(c.input));
       }
     } else if (e.type === 'user' && Array.isArray(e.message?.content)) {
       for (const c of e.message.content) {
-        if (c.type === 'tool_result') note(JSON.stringify(c.content), starts[c.tool_use_id]);
+        if (c.type === 'tool_result') noteResult(messageText(c.content), commands[c.tool_use_id]);
       }
     } else if (e.type === 'tool_use' && e.part?.state) {
       // OpenCode: the call and its result come in one event.
       const { input, ...result } = e.part.state;
       note(JSON.stringify(input));
-      note(JSON.stringify(result), startedAgent(input?.command));
+      note(JSON.stringify(result));
+      noteResult(typeof result.output === 'string' ? result.output : '', input?.command);
     }
   }
-  return order.map((dispatch) => ({ dispatch, agent: agents[dispatch] }));
+  return order.map((dispatch) => ({ dispatch, agent: agents[dispatch], followUpOf: followUps[dispatch] ?? null }));
 }
 
 async function stdin() {
@@ -232,7 +291,9 @@ async function main([subcommand, ...args]) {
     return [JSON.stringify(readTranscript(readFileSync(args[0], 'utf8')))];
   }
   if (subcommand === 'problems') return workerDoneProblems(JSON.parse(await stdin()));
-  if (subcommand === 'dispatches') return coordinatorDispatches(await stdin()).map(({ dispatch, agent }) => `${dispatch} ${agent ?? 'unknown'}`);
+  if (subcommand === 'dispatches') {
+    return coordinatorDispatches(await stdin()).map(({ dispatch, agent, followUpOf }) => `${dispatch} ${agent ?? 'unknown'}${followUpOf ? ` ${followUpOf}` : ''}`);
+  }
   if (subcommand === 'find') {
     if (args.length !== 3) throw new Failure('usage: find <projects> <since> <dispatch>');
     return workerTranscripts(...args);
