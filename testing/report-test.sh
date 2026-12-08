@@ -152,6 +152,37 @@ check "report: still the last message, after the follow-ups question" \
 grep -v '"text":"Follow-ups:' "$work/follow-ups.log" > "$work/own-message.log"
 check "final: the message before a follow-ups question asked on its own" \
   'ship-tickets 0.9.0. #1 merged: https://github.com/o/r/pull/7' "$(transcript final < "$work/own-message.log")"
+# The loop's order at the end of a run: the coordinator narrates the
+# follow-ups' Gather and searches, then writes the final report, then asks
+# the first follow-ups question. final is the report, not the narration, so
+# the report's checks pass: version-go-on's names 0.0.1, the latest release
+# and the update command.
+cat > "$work/gather.log" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"text","text":"Antes del informe final, reúno el contexto de los follow-ups."},{"type":"tool_use","id":"g1","name":"Bash","input":{"command":"gh issue list --state open --search \"reverse\" --json number,title --limit 5"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"g1","content":"[]"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"text","text":"## Informe final\nship-tickets 0.0.1, older than 0.14.0: claude plugin update agent-skills-old@ship-tickets-test --scope local\n#1 stopped at the merge question: https://github.com/o/r/pull/7"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Añadir reverse() (de #1). Sugerido: needs-triage.","options":[{"label":"Abrir como `needs-triage` (Recomendado)"},{"label":"Descartar"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Descartar"}]}}
+EOF
+transcript final < "$work/gather.log" > "$work/gather.final.txt"
+check "final: the report after the coordinator narrates the follow-ups' Gather, not the narration" \
+  "$(printf '%s\n%s\n%s' '## Informe final' 'ship-tickets 0.0.1, older than 0.14.0: claude plugin update agent-skills-old@ship-tickets-test --scope local' '#1 stopped at the merge question: https://github.com/o/r/pull/7')" \
+  "$(cat "$work/gather.final.txt")"
+update='claude plugin update agent-skills-old@ship-tickets-test --scope local'
+check "final: the report's checks pass after the Gather's narration" \
+  "$(printf '%s\n' "ok    coordinator output matches /$(version_regex 0.0.1)/ (gather.final.txt)" "ok    coordinator output matches /$(version_regex 0.14.0)/ (gather.final.txt)" "ok    coordinator output matches /$update/ (gather.final.txt)" 'exit 0')" \
+  "$(check_logs expect "$work/gather.final.txt" "$(version_regex 0.0.1)" expect "$work/gather.final.txt" "$(version_regex 0.14.0)" expect "$work/gather.final.txt" "$update" 2>&1; echo "exit $?")"
+# A coordinator that narrates the Gather, then asks the question with no
+# report between them: final is the narration, and the report's checks fail
+# on it.
+grep -v '"id":"m2"' "$work/gather.log" > "$work/no-report.log"
+transcript final < "$work/no-report.log" > "$work/no-report.final.txt"
+check "final: the narration when the follow-ups question came with no report before it" \
+  'Antes del informe final, reúno el contexto de los follow-ups.' "$(cat "$work/no-report.final.txt")"
+check "final: the report's checks fail when the question came with no report before it" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /$(version_regex 0.0.1)/ in $work/no-report.final.txt" 'exit 1')" \
+  "$(check_logs expect "$work/no-report.final.txt" "$(version_regex 0.0.1)" 2>&1; echo "exit $?")"
 # With no follow-ups question, final is the report.
 check "final: the report when no follow-ups question came" \
   "$(transcript report < "$work/claude.log")" "$(transcript final < "$work/claude.log")"
