@@ -321,7 +321,7 @@ Besides `verify.sh`'s checks, `run.sh` checks what each loop run's coordinator s
 
 _Read in the logs_ of `3.1`:
 
-- [ ] Before the first ticket, the coordinator's setup message says in one line each the version of the loop, that the provenance check passed for the implement agent, and that Base CI on `main` is green.
+- [ ] Before it binds a Run, the coordinator's setup message says in one line each the version of the loop, that the provenance check passed for the implement agent, and that Base CI on `main` is green.
 - [ ] The coordinator waits for the checks to appear, then runs the watch in the background until they finish.
 - [ ] Each merge question shows the PR's size.
 - [ ] The final report starts with the version of the loop that ran, then lists each ticket as merged with its PR link, and #4 as stopped.
