@@ -1010,9 +1010,9 @@ cat > "$work/list-and-start.log" <<'EOF'
 EOF
 check "coordinator_dispatches: worker-start's agent goes to the dispatch in its own JSON, not to worker-list's" \
   "$(printf '%s\n' 'ctx_d6c4 unknown' 'ctx_0346 unknown' 'ctx_9697 claude')" "$(coordinator_dispatches < "$work/list-and-start.log")"
-# From the same log: a send to a worker that had finished makes Orca reopen it
-# in its own session under a new dispatch, a follow-up of the first, which
-# comes third on its line.
+# From the same log: a send to a worker that had finished makes Orca reopen
+# its session under a new dispatch, whose line names the first dispatch of
+# that session third.
 { cat <<'EOF'
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m0","content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"orca orchestration worker-start --worktree issue:1 --agent claude --task-title \"#1 implement\" --spec-file C:/t/1-implement.md --json"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_0346\",\"taskId\":\"task_a\",\"runId\":\"run_1\",\"state\":\"ready\",\"agent\":\"claude\"}}"}]}}
@@ -1020,8 +1020,34 @@ check "coordinator_dispatches: worker-start's agent goes to the dispatch in its 
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"delivery=reopened followUpOf=ctx_0346 dispatchId=ctx_d6c4 taskId=task_b runId=run_1 state=ready agent=claude terminal=term_2 workspace=r::L:/w/1-add\nNext: Orca wakes you when workers report; end your turn when you're done.","is_error":false}]}}
 EOF
   cat "$work/list-and-start.log"; } > "$work/reopened.log"
-check "coordinator_dispatches: a dispatch Orca reopened for a send, with the dispatch it follows up" \
+check "coordinator_dispatches: a dispatch Orca reopened a session under for a send, with the session's first dispatch" \
   "$(printf '%s\n' 'ctx_0346 claude' 'ctx_d6c4 unknown ctx_0346' 'ctx_9697 claude')" "$(coordinator_dispatches < "$work/reopened.log")"
+# send --json gives the same as JSON, with a dispatchId and a taskId as
+# worker-start's has (order-20261207T225644Z.log); worker-start in the same
+# call still gives its agent only to its own dispatch.
+{ head -2 "$work/reopened.log"; cat <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m0b","content":[{"type":"tool_use","id":"r1","name":"Bash","input":{"command":"orca orchestration send --to dispatch:ctx_0346 --subject \"Follow-ups in your diff\" --body-file C:/t/1-follow-ups.md --json; orca orchestration worker-start --worktree issue:2 --agent claude --spec-file C:/t/2-implement.md --json"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"{\"ok\":true,\"result\":{\"delivery\":\"reopened\",\"followUpOf\":\"ctx_0346\",\"dispatchId\":\"ctx_8761\",\"taskId\":\"task_b\",\"runId\":\"run_1\",\"state\":\"ready\",\"agent\":\"claude\"}}\n{\"ok\":true,\"result\":{\"dispatchId\":\"ctx_aa9\",\"taskId\":\"task_c\",\"runId\":\"run_1\",\"state\":\"ready\",\"agent\":\"claude\"}}"}]}}
+EOF
+} > "$work/reopened-json.log"
+check "coordinator_dispatches: a dispatch Orca reopened for a send --json, beside a worker-start" \
+  "$(printf '%s\n' 'ctx_0346 claude' 'ctx_8761 unknown ctx_0346' 'ctx_aa9 claude')" "$(coordinator_dispatches < "$work/reopened-json.log")"
+# A send to a reopened dispatch that has finished again reopens it once more,
+# still in the session of the first dispatch, which is the one named.
+{ cat "$work/reopened.log"; cat <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m9","content":[{"type":"tool_use","id":"r2","name":"Bash","input":{"command":"orca orchestration send --to dispatch:ctx_d6c4 --subject \"More follow-ups\" --body-file C:/t/1-follow-ups-2.md"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r2","content":"delivery=reopened followUpOf=ctx_d6c4 dispatchId=ctx_e7f5 taskId=task_d state=ready agent=claude"}]}}
+EOF
+} > "$work/reopened-twice.log"
+check "coordinator_dispatches: a dispatch reopened twice names the first dispatch" \
+  "$(printf '%s\n' 'ctx_0346 claude' 'ctx_d6c4 unknown ctx_0346' 'ctx_9697 claude' 'ctx_e7f5 unknown ctx_0346')" \
+  "$(coordinator_dispatches < "$work/reopened-twice.log")"
+{ cat "$work/opencode-dispatches.log"; cat <<'EOF'
+{"type":"tool_use","sessionID":"ses","part":{"messageID":"m2","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration send --to dispatch:ctx_dd4 --subject x --body-file C:/t/1-follow-ups.md"},"output":"delivery=reopened followUpOf=ctx_dd4 dispatchId=ctx_ff7 taskId=task_7 state=ready agent=claude\n"}}}
+EOF
+} > "$work/opencode-reopened.log"
+check "coordinator_dispatches: a dispatch Orca reopened, in an OpenCode log" \
+  "$(printf '%s\n' 'ctx_dd4 claude' 'ctx_ee5 opencode2' 'ctx_ff7 unknown ctx_dd4')" "$(coordinator_dispatches < "$work/opencode-reopened.log")"
 
 # find_worker_transcripts: the transcripts of a dispatch, in any folder under
 # Claude Code's projects folder: each .jsonl modified since the run started
@@ -1084,18 +1110,18 @@ check "check_workers: a transcript that can't be read fails" \
     "skip  worker ctx_bb2: its agent is opencode2, and run.sh reads Claude Code workers' transcripts only" \
     'exit 1')" \
   "$(worker_transcript() { return 1; }; check_workers_out "$work/two-dispatches.log" "$projects" "$since")"
-# A reopened follow-up runs in the session of the dispatch it follows up, so
-# its worker_done is in that dispatch's transcript, whose brief holds that
+# A reopened dispatch runs in the session of the dispatch it reopens, so its
+# worker_done is in that dispatch's transcript, whose brief holds that
 # dispatch's id, never its own.
 { write_summary "$plain_lines"; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'
   write_summary "$plain_lines"; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
   | worker_log "$projects/L--w-1-add-4/implement.jsonl" ctx_0346 implement
 { write_summary 'PR opened.\n'; send_done Bash '--body-file "L:/w/1-add/.worker-done.md"'; } \
   | worker_log "$projects/L--w-1-add-4/pr.jsonl" ctx_9697 pr
-check "check_workers: a reopened follow-up is skipped, and the transcript of the dispatch it follows up checked" \
+check "check_workers: a reopened dispatch is skipped, and the transcript of the dispatch it reopens checked" \
   "$(printf '%s\n' \
     "ok    worker ctx_0346 sent 2 worker_done from .worker-done.md, with plain tdd: and code-review: lines ($(native_path "$projects/L--w-1-add-4/implement.jsonl"))" \
-    "skip  worker ctx_d6c4: a follow-up of ctx_0346, which Orca reopened in its session, so ctx_0346's transcript holds its worker_done" \
+    "skip  worker ctx_d6c4: Orca reopened ctx_0346's session under it for a send, so ctx_0346's transcript holds its worker_done" \
     "ok    worker ctx_9697 sent 1 worker_done from .worker-done.md ($(native_path "$projects/L--w-1-add-4/pr.jsonl"))" \
     'exit 0')" \
   "$(check_workers_out "$work/reopened.log" "$projects" "$since")"
