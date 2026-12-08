@@ -216,6 +216,38 @@ check "final: the stop's narration when the follow-ups question came before the 
 check "final: the report's checks fail when the follow-ups question came before the report" \
   "$(printf '%s\n' "FAIL  coordinator output: nothing matches /$update/ in $work/stopped-late.final.txt" 'exit 1')" \
   "$(check_logs expect "$work/stopped-late.final.txt" "$update" 2>&1; echo "exit $?")"
+# The same order when Ship anyway on a ticket with a linked Orca worktree
+# stops the loop, as in-flight-ship: the in-flight question, answered Ship
+# anyway, is not a follow-ups question, and final is the report, which names
+# the worktree as run.sh expects.
+cat > "$work/in-flight.log" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"#1 está en curso: el worktree release-test-wt-1 (rama release-test-wt-1) está vinculado. ¿Qué hago?","options":[{"label":"Skip (Recomendado)"},{"label":"Ship anyway"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Ship anyway"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"text","text":"El loop se detiene en #1. Antes del informe final reviso el follow-up que dejó #4."},{"type":"tool_use","id":"g1","name":"Bash","input":{"command":"gh issue list --state open --search \"reverse\" --json number,title --limit 5"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"g1","content":"[]"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"text","text":"## Informe final\n#4 merged: https://github.com/o/r/pull/8\n#1 stopped at Pick: finish it in C:/orca/release-test-wt-1, branch release-test-wt-1"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"Añadir reverse() (de #4). Sugerido: needs-triage.","options":[{"label":"Abrir como `needs-triage` (Recomendado)"},{"label":"Descartar"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Descartar"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m5","content":[{"type":"text","text":"Descartado."}]}}
+EOF
+transcript final < "$work/in-flight.log" > "$work/in-flight.final.txt"
+check "final: the report when Ship anyway on a ticket with a linked worktree ended the loop" \
+  "$(printf '%s\n%s\n%s' '## Informe final' '#4 merged: https://github.com/o/r/pull/8' '#1 stopped at Pick: finish it in C:/orca/release-test-wt-1, branch release-test-wt-1')" \
+  "$(cat "$work/in-flight.final.txt")"
+check "final: the report's worktree check passes when Ship anyway stopped the loop" \
+  "$(printf '%s\n' 'ok    coordinator output matches /release-test-wt-1/ (in-flight.final.txt)' 'exit 0')" \
+  "$(check_logs expect "$work/in-flight.final.txt" release-test-wt-1 2>&1; echo "exit $?")"
+# The report only after the follow-ups question: final is the stop's
+# narration, which names no worktree, and the check fails on it.
+{ grep -v '"id":"m3"' "$work/in-flight.log"; grep '"id":"m3"' "$work/in-flight.log"; } > "$work/in-flight-late.log"
+transcript final < "$work/in-flight-late.log" > "$work/in-flight-late.final.txt"
+check "final: the stop's narration when the report came after the follow-ups question, after Ship anyway" \
+  'El loop se detiene en #1. Antes del informe final reviso el follow-up que dejó #4.' \
+  "$(cat "$work/in-flight-late.final.txt")"
+check "final: the report's worktree check fails when the report came after the follow-ups question" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /release-test-wt-1/ in $work/in-flight-late.final.txt" 'exit 1')" \
+  "$(check_logs expect "$work/in-flight-late.final.txt" release-test-wt-1 2>&1; echo "exit $?")"
 # With no follow-ups question, final is the report.
 check "final: the report when no follow-ups question came" \
   "$(transcript report < "$work/claude.log")" "$(transcript final < "$work/claude.log")"
