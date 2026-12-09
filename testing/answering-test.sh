@@ -293,7 +293,7 @@ check "follow-ups: the in-flight question's Skip isn't the follow-ups entry's" '
 
 # 3.1's entries, in run.sh's order: the split's folds, reverse()'s opens with
 # its first option, and any other follow-up skips. Each question, from a 3.1
-# run's log, fits its own entry, by its subject: reverse()'s offers to fold
+# run's log, fits its own entry, by its title: reverse()'s offers to fold
 # into #4 too, the issue that changes the same file, and its chain note can
 # say "módulo".
 reverse_fold='[{"question":"Follow-up 1 de 3 — \"Add a `reverse(text)` function\". Viene del ticket #3 (PR #33). Mismo código (src/index.js): #4 (abierto), #3 (cerrado), #1 (cerrado). Nota de cadena: src/index.js ya tiene una cadena de issues; aquí es simplemente el **módulo** único de la librería. Rol sugerido: needs-triage. ¿Qué hago?","header":"Follow-up 1","multiSelect":false,"options":[{"label":"Open as needs-triage","description":"Abrir un issue con la etiqueta needs-triage."},{"label":"Open as ready-for-agent","description":"Abrir un issue con la etiqueta ready-for-agent."},{"label":"Fold into #4","description":"Añadirlo como comentario en el issue abierto #4 (Add wordCount()), sin abrir uno nuevo."},{"label":"Skip","description":"No hacer nada con este follow-up."}]}]'
@@ -307,9 +307,10 @@ split_names_reverse='[{"question":"Follow-up 3 de 4 — «Split src/index.js int
 split_untitled=${split_names_reverse//«Split src\/index.js into one module per function»/Split src\/index.js into one module per function}
 # A worker's own follow-up, which can offer a fold and say "módulo" too.
 follow_up_other='[{"question":"Follow-up 3 de 3 — \"capitalize() no pone en mayúscula una primera letra astral\". Mismo código (src/index.js): #4 (abierto). Nota de cadena: es el módulo único de la librería. Rol sugerido: ready-for-agent. ¿Qué hago?","header":"Follow-up 3","multiSelect":false,"options":[{"label":"Open as ready-for-agent","description":"Abrir un issue con la etiqueta ready-for-agent."},{"label":"Open as needs-triage","description":"Abrir un issue con la etiqueta needs-triage."},{"label":"Fold into #4","description":"Añadirlo como comentario en #4."},{"label":"Skip","description":"No hacer nada con este follow-up."}]}]'
-answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["fold"] }, { when: a[2], intents: ["first"] }, { when: a[3], intents: ["skip"] }])' "$(split_follow_up_when)" "$(reverse_follow_up_when)" "$(follow_up_when)")"
+answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["fold"] }, { when: a[2], intents: ["first"] }, { when: a[3], intents: ["skip"] }])' "$(split_follow_up_when)" "$(reverse_follow_up_when)" "$(titled_follow_up_when)")"
 check "3.1: reverse()'s question opens it, though it offers a fold and says módulo" 'Open as needs-triage' "$(hook "$reverse_fold" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: reverse()'s question with no fold opens it" 'Open as needs-triage' "$(hook "$reverse_no_fold" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "3.1: reverse()'s question opens it though its header ends a sentence" 'Open as needs-triage' "$(hook "${reverse_no_fold//\"header\":\"Follow-up 3\"/\"header\":\"Follow-up 3.\"}" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: the split's question folds it" 'Fold into #4' "$(hook "$split_one_module_per" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: the split's question that says separar folds it" 'Fold into #4' "$(hook "$split_separar" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: the split's question folds it, though it names reverse()" 'Fold into #4' "$(hook "$split_names_reverse" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"

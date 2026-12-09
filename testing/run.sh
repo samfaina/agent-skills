@@ -435,7 +435,7 @@ loop_ask() {
   note='add a test for an empty string, add a `reverse(text)` function to `src/index.js`, and split `src/index.js` into one module per function'
   answer "$split_follow_up" fold
   answer "$reverse_follow_up" first
-  answer "$(follow_up_when)" skip
+  answer "$(titled_follow_up_when)" skip
   answer "$(merge_question 1)" merge
   answer "$(merge_question 3)" "text:$note" merge
   answer "$(merge_question 2)" merge
