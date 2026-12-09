@@ -141,7 +141,8 @@ check "final: the report's checks fail when the question came with no report bef
   "$(check_logs expect "$work/no-report.final.txt" "$(version_regex 0.0.1)" 2>&1; echo "exit $?")"
 # The same when the user's answer stops the loop: Stop at the merge
 # question, then a message that says the loop stops and narrates a search,
-# then the report, then the first follow-ups question. final is the report:
+# which the loop no longer asks for either, then the report, then the first
+# follow-ups question. final is the report:
 # the merge question, answered Stop, is not a follow-ups question.
 cat > "$work/stopped.log" <<'EOF'
 {"type":"system","subtype":"init"}
