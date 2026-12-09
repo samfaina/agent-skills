@@ -108,11 +108,11 @@ check "report: still the last message, after the follow-ups question" \
 grep -v '"text":"Follow-ups:' "$work/follow-ups.log" > "$work/own-message.log"
 check "final: the message before a follow-ups question asked on its own" \
   'ship-tickets 0.9.0. #1 merged: https://github.com/o/r/pull/7' "$(transcript final < "$work/own-message.log")"
-# The loop's order at the end of a run: the coordinator narrates the
-# follow-ups' Gather and searches, then writes the final report, then asks
-# the first follow-ups question. final is the report, not the narration, so
-# the report's checks pass: version-go-on's names 0.0.1, the latest release
-# and the update command.
+# A coordinator that narrates searches for the follow-ups before the final
+# report, which the loop no longer asks for, then writes the report, then
+# asks the first follow-ups question. final is the report, not the
+# narration, so the report's checks pass: version-go-on's names 0.0.1, the
+# latest release and the update command.
 cat > "$work/gather.log" <<'EOF'
 {"type":"system","subtype":"init"}
 {"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"text","text":"Antes del informe final, reúno el contexto de los follow-ups."},{"type":"tool_use","id":"g1","name":"Bash","input":{"command":"gh issue list --state open --search \"reverse\" --json number,title --limit 5"}}]}}
@@ -122,14 +122,14 @@ cat > "$work/gather.log" <<'EOF'
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Descartar"}]}}
 EOF
 transcript final < "$work/gather.log" > "$work/gather.final.txt"
-check "final: the report after the coordinator narrates the follow-ups' Gather, not the narration" \
+check "final: the report after the coordinator narrates searches before it, not the narration" \
   "$(printf '%s\n%s\n%s' '## Informe final' 'ship-tickets 0.0.1, older than 0.14.0: claude plugin update agent-skills-old@ship-tickets-test --scope local' '#1 stopped at the merge question: https://github.com/o/r/pull/7')" \
   "$(cat "$work/gather.final.txt")"
 update='claude plugin update agent-skills-old@ship-tickets-test --scope local'
-check "final: the report's checks pass after the Gather's narration" \
+check "final: the report's checks pass after the searches' narration" \
   "$(printf '%s\n' "ok    coordinator output matches /$(version_regex 0.0.1)/ (gather.final.txt)" "ok    coordinator output matches /$(version_regex 0.14.0)/ (gather.final.txt)" "ok    coordinator output matches /$update/ (gather.final.txt)" 'exit 0')" \
   "$(check_logs expect "$work/gather.final.txt" "$(version_regex 0.0.1)" expect "$work/gather.final.txt" "$(version_regex 0.14.0)" expect "$work/gather.final.txt" "$update" 2>&1; echo "exit $?")"
-# A coordinator that narrates the Gather, then asks the question with no
+# A coordinator that narrates searches, then asks the question with no
 # report between them: final is the narration, and the report's checks fail
 # on it.
 grep -v '"id":"m2"' "$work/gather.log" > "$work/no-report.log"
@@ -139,8 +139,8 @@ check "final: the narration when the follow-ups question came with no report bef
 check "final: the report's checks fail when the question came with no report before it" \
   "$(printf '%s\n' "FAIL  coordinator output: nothing matches /$(version_regex 0.0.1)/ in $work/no-report.final.txt" 'exit 1')" \
   "$(check_logs expect "$work/no-report.final.txt" "$(version_regex 0.0.1)" 2>&1; echo "exit $?")"
-# The same order when the user's answer stops the loop: Stop at the merge
-# question, then a message that says the loop stops and narrates the Gather,
+# The same when the user's answer stops the loop: Stop at the merge
+# question, then a message that says the loop stops and narrates a search,
 # then the report, then the first follow-ups question. final is the report:
 # the merge question, answered Stop, is not a follow-ups question.
 cat > "$work/stopped.log" <<'EOF'
@@ -172,8 +172,41 @@ check "final: the stop's narration when the follow-ups question came before the 
 check "final: the report's checks fail when the follow-ups question came before the report" \
   "$(printf '%s\n' "FAIL  coordinator output: nothing matches /$update/ in $work/stopped-late.final.txt" 'exit 1')" \
   "$(check_logs expect "$work/stopped-late.final.txt" "$update" 2>&1; echo "exit $?")"
-# The same order when Ship anyway on a ticket with a linked Orca worktree
-# stops the loop, as in-flight-ship: the in-flight question, answered Ship
+# The loop's order at the end of a run: the follow-ups were gathered when
+# the loop kept them, so the next message with text after the Stop is the
+# report. Then, before the first follow-ups question, the coordinator
+# re-checks the follow-up on origin/<base> with tool calls and no text, in
+# a message of their own or in the report's. final is the report.
+cat > "$work/rechecked.log" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"Merge https://github.com/o/r/pull/7?","options":[{"label":"Merge"},{"label":"Request changes"},{"label":"Stop"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Stop"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"text","text":"## Informe final\nship-tickets 0.0.1, older than 0.14.0: claude plugin update agent-skills-old@ship-tickets-test --scope local\n#1 stopped at the merge question: https://github.com/o/r/pull/7"},{"type":"tool_use","id":"r1","name":"Bash","input":{"command":"git fetch origin"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":""}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"r2","name":"Bash","input":{"command":"git show origin/main:src/strings.js"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r2","content":"export function capitalize(text) {}"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"capitalize() does not upper-case an astral first character (de #1). Sugerido: needs-triage.","options":[{"label":"Abrir como `needs-triage` (Recomendado)"},{"label":"Descartar"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Descartar"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m5","content":[{"type":"text","text":"Descartado."}]}}
+EOF
+transcript final < "$work/rechecked.log" > "$work/rechecked.final.txt"
+check "final: the report when the coordinator re-checks the follow-up without text before the first question" \
+  "$(printf '%s\n%s\n%s' '## Informe final' 'ship-tickets 0.0.1, older than 0.14.0: claude plugin update agent-skills-old@ship-tickets-test --scope local' '#1 stopped at the merge question: https://github.com/o/r/pull/7')" \
+  "$(cat "$work/rechecked.final.txt")"
+check "final: the report's checks pass after the re-check without text" \
+  "$(printf '%s\n' "ok    coordinator output matches /$(version_regex 0.0.1)/ (rechecked.final.txt)" "ok    coordinator output matches /$(version_regex 0.14.0)/ (rechecked.final.txt)" "ok    coordinator output matches /$update/ (rechecked.final.txt)" 'exit 0')" \
+  "$(check_logs expect "$work/rechecked.final.txt" "$(version_regex 0.0.1)" expect "$work/rechecked.final.txt" "$(version_regex 0.14.0)" expect "$work/rechecked.final.txt" "$update" 2>&1; echo "exit $?")"
+# A coordinator that narrates its re-check after the report: final is the
+# narration, and the report's checks fail on it.
+sed 's/"id":"m3","content":\[/"id":"m3","content":[{"type":"text","text":"Compruebo si el follow-up sigue en main."},/' "$work/rechecked.log" > "$work/rechecked-narrated.log"
+transcript final < "$work/rechecked-narrated.log" > "$work/rechecked-narrated.final.txt"
+check "final: the re-check's narration when it comes between the report and the first question" \
+  'Compruebo si el follow-up sigue en main.' "$(cat "$work/rechecked-narrated.final.txt")"
+check "final: the report's checks fail when the re-check is narrated after the report" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /$update/ in $work/rechecked-narrated.final.txt" 'exit 1')" \
+  "$(check_logs expect "$work/rechecked-narrated.final.txt" "$update" 2>&1; echo "exit $?")"
+# The same when Ship anyway on a ticket with a linked Orca worktree stops
+# the loop, as in-flight-ship: the in-flight question, answered Ship
 # anyway, is not a follow-ups question, and final is the report, which names
 # the worktree as run.sh expects.
 cat > "$work/in-flight.log" <<'EOF'
