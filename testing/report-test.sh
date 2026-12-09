@@ -533,6 +533,14 @@ check "chosen_label: the label the answer named" ready-for-agent "$(chosen_label
 check "chosen_label: a label shown with its role in brackets is the repo's" agent-ready \
   "$(sed 's/`ready-for-agent` (Recommended)/`agent-ready` (ready-for-agent)/' "$work/asks.jsonl" | chosen_label reverse agent-ready needs-triage)"
 check "chosen_label: nothing when no answer names a label" '' "$(chosen_label README < "$work/asks.jsonl")"
+# With follow_up_title_when, only the pick whose question's title names
+# reverse(): the split's question can name reverse() in its body.
+cat > "$work/asks-titled.jsonl" <<'EOF'
+{"at":"2026-12-09T07:45:25Z","decision":"answer","picks":[{"question":"Follow-up 2 de 4 — «Add reverse(text)» (de tu revisión del PR #70, ticket #3). Sugerencia: ready-for-agent.","entry":1,"intent":"first","answer":"Open as ready-for-agent"}]}
+{"at":"2026-12-09T07:45:31Z","decision":"answer","picks":[{"question":"Follow-up 3 de 4 — «Split src/index.js into one module per function» (ticket #3). Pediste mover capitalize() (y reverse() si se añade) a un módulo cada una.","entry":1,"intent":"first","answer":"Open as needs-triage"}]}
+EOF
+check "chosen_label: by the title, not the body's mention of reverse()" ready-for-agent \
+  "$(chosen_label "$(follow_up_title_when reverse)" < "$work/asks-titled.jsonl")"
 
 # ticket_title_regex: a ticket's title as plain text, for 3.1's merge
 # questions, whose titles hold parentheses.
