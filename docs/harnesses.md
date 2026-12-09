@@ -38,8 +38,8 @@ Install the skills in each harness you run a coordinator in, and Matt Pocock's s
 | Harness | These skills | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | --- | --- | --- |
 | Claude Code | The plugin | The plugin |
-| OpenCode | `npx skills add samfaina/agent-skills#v0.13.0 --agent opencode` | `npx skills add mattpocock/skills --agent opencode` |
-| Others | `npx skills add samfaina/agent-skills#v0.13.0` | `npx skills add mattpocock/skills` |
+| OpenCode | `npx skills add samfaina/agent-skills#v0.14.0 --agent opencode` | `npx skills add mattpocock/skills --agent opencode` |
+| Others | `npx skills add samfaina/agent-skills#v0.14.0` | `npx skills add mattpocock/skills` |
 
 The Claude Code plugins. Send each command as its own message: pasted together, Claude Code reads the second as part of the first.
 
@@ -61,7 +61,7 @@ The Claude Code plugins. Send each command as its own message: pasted together, 
 
 `mattpocock-skills@claude-plugins-official`, from Anthropic's official marketplace, works too. A Claude Code worker needs Matt's skills as a plugin: it calls them as `mattpocock-skills:tdd` and `mattpocock-skills:code-review`, because Claude Code has a built-in `code-review`.
 
-`npx skills add samfaina/agent-skills#v0.13.0` works in Claude Code too, in place of the plugin. Matt's skills don't have that choice there: the provenance check expects the plugin.
+`npx skills add samfaina/agent-skills#v0.14.0` works in Claude Code too, in place of the plugin. Matt's skills don't have that choice there: the provenance check expects the plugin.
 
 OpenCode doesn't read Claude Code plugin skills, so if you use both harnesses, install through `npx skills add` for OpenCode as well. `--agent opencode` keeps that install out of Claude Code. `npx skills add` installs into the current repo; add `-g` to install for every repo.
 

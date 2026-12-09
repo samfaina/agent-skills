@@ -13,7 +13,7 @@ When the loop can't finish a ticket, it stops and leaves that ticket's worktree 
 
 ## The harness doesn't find `/ship-tickets`
 
-The skills aren't installed for the harness you're running. Claude Code loads them from the plugin, and every other harness from `npx skills add samfaina/agent-skills#v0.13.0`. OpenCode doesn't read Claude Code plugins, so a plugin install alone leaves it without the skills. See [Install](harnesses#install).
+The skills aren't installed for the harness you're running. Claude Code loads them from the plugin, and every other harness from `npx skills add samfaina/agent-skills#v0.14.0`. OpenCode doesn't read Claude Code plugins, so a plugin install alone leaves it without the skills. See [Install](harnesses#install).
 
 ## Every skill shows up twice
 
