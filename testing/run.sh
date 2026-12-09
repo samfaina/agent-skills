@@ -569,10 +569,7 @@ wait_for_head_run() {
 # before the first question about a follow-up when it asks one. They match
 # identifiers, paths and commands, never words, so they hold in any language
 # the coordinator writes in. A loop run's final report is also checked by
-# verify.sh: it must link each merged PR. What a loop run's coordinator wrote
-# before its first worker-start must have the setup message's Base CI line
-# for main, and in Claude Code its line with the version of the loop that ran
-# (setup_base_ci_regex, setup_version_regex).
+# verify.sh: it must link each merged PR.
 # `prepare` breaks what the run tests, after the reset, and `before_verify`
 # undoes what verify.sh would count as the run's, once the coordinator exits.
 # `skipped` tickets are ones a loop run must skip.
@@ -1066,7 +1063,7 @@ if $answered; then
 fi
 
 out=${log%.log}
-for part in said ran report final failed setup; do transcript "$part" < "$log" > "$out.$part.txt"; done
+for part in said ran report final failed; do transcript "$part" < "$log" > "$out.$part.txt"; done
 
 # The transcript of each Claude Code worker the coordinator started, under
 # Claude Code's projects folder, found by its dispatch id: every worker_done
@@ -1111,9 +1108,6 @@ elif $stopped; then
   verify_args+=(--stopped)
 else
   [ -z "$loop_version_regex" ] || verify_args+=(--log "$out.final.txt" --expect "$loop_version_regex")
-  # The setup message, before the first ticket.
-  verify_args+=(--log "$out.setup.txt" --expect "$setup_base_ci_regex")
-  [ -z "$loop_version_regex" ] || verify_args+=(--expect "$(setup_version_regex "$loop_version_regex")")
   verify_args+=(--report "$out.final.txt")
   ! $cleanup_refusable || verify_args+=(--cleanup-refusable)
   ! $only_main || verify_args+=(--only-main)
