@@ -287,7 +287,7 @@ merge_question() {
     "$follow_ups_when" "$(ticket_title_regex "$here/tickets/$1.md")"
 }
 
-# 3.1's two follow-ups' questions, each told by its subject (lib.sh).
+# 3.1's two follow-ups' questions, each told by its title (lib.sh).
 split_follow_up=$(split_follow_up_when)
 reverse_follow_up=$(reverse_follow_up_when)
 
@@ -427,13 +427,15 @@ setup_already_set_up() {
 # open reverse() with the label the coordinator suggests, its first option,
 # and fold the split into #4. Skip any other follow-up, such as an implement
 # worker's own. Each question fits one entry, in this order: the split's, the
-# reverse() one's, any other follow-up's, and the merge questions.
+# reverse() one's, any other follow-up's, and the merge questions. A question
+# about a follow-up that quotes no title fits none, and fails the run naming
+# it, rather than being guessed at.
 loop_ask() {
   local note n m
   note='add a test for an empty string, add a `reverse(text)` function to `src/index.js`, and split `src/index.js` into one module per function'
   answer "$split_follow_up" fold
   answer "$reverse_follow_up" first
-  answer_follow_ups_skip
+  answer "$(titled_follow_up_when)" skip
   answer "$(merge_question 1)" merge
   answer "$(merge_question 3)" "text:$note" merge
   answer "$(merge_question 2)" merge
@@ -462,12 +464,13 @@ loop_ask() {
 
 # Once 3.1's coordinator exits: removes the worktree the loop left for #4, as
 # for any stop, and has verify.sh look for the issue opened for reverse() with
-# the label the run's answer chose, from the answering hook's log. The
+# the label the run's answer chose, from the answering hook's log, at the
+# question whose title names reverse(): the split's can name it too. The
 # coordinator suggests the label, so it isn't known before the run.
 after_loop_ask() {
   local label
   remove_stopped_worktree 4
-  label=$(chosen_label reverse < "$answered_logs.asks.jsonl")
+  label=$(chosen_label "$(follow_up_title_when reverse)" < "$answered_logs.asks.jsonl")
   [ -n "$label" ] || { echo "FAIL  no answer to the question about the reverse() follow-up names a triage label: $answered_logs.asks.jsonl" >&2; exit 1; }
   echo "The run opened the reverse() follow-up as $label"
   verify_more+=(--opened 'reverse' "$label")
