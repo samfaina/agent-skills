@@ -17,11 +17,11 @@ The coordinator and the workers don't have to share a harness. Your session can 
 
 | Harness | Version checked | Status |
 | --- | --- | --- |
-| [Claude Code](https://github.com/anthropics/claude-code) | 2.1.337 | Supported |
+| [Claude Code](https://github.com/anthropics/claude-code) | 2.1.340 | Supported |
 | [OpenCode](https://opencode.ai/) 2 | 2.4.3 | Best effort |
 | OpenCode 1, Codex CLI, Gemini CLI and others | | Untested |
 
-The skills were tested on Windows 11: in Claude Code with Orca 1.4.291 on 5 December 2026, and in OpenCode with Orca 1.4.284 on 1 December 2026. Each release runs the full loop in Claude Code with the checklist in [`TESTING.md`](https://github.com/samfaina/agent-skills/blob/main/TESTING.md); the last run is in [#107](https://github.com/samfaina/agent-skills/issues/107).
+The skills were tested on Windows 11: in Claude Code with Orca 1.4.301 on 9 December 2026, and in OpenCode with Orca 1.4.284 on 1 December 2026. Each release runs the full loop in Claude Code with the checklist in [`TESTING.md`](https://github.com/samfaina/agent-skills/blob/main/TESTING.md); the last run is in [#161](https://github.com/samfaina/agent-skills/issues/161).
 
 The skills are developed and used in Claude Code. OpenCode 2 is best effort: the skills keep its install, its skill syntax and its provenance check, and the release test runs its cases when an OpenCode model that can do the work is at hand, but a release doesn't wait for them to pass. A bug the skills have in OpenCode still gets fixed when someone reports it.
 
