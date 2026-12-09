@@ -526,8 +526,9 @@ link_red_head_runs() {
 }
 
 # The worktree's branch, release-test-wt-1, named on its own rather than as
-# the last part of its path.
-in_flight_branch="(^|[^\\\\/])$in_flight_worktree"
+# the last part of its path, or as refs/heads/release-test-wt-1, the branch
+# field of orca worktree list.
+in_flight_branch="(^|[^\\\\/]|refs/heads/)$in_flight_worktree"
 
 # #1 has a linked worktree and #4 an assignee. Ship anyway on both: #4 ships,
 # and the loop stops at #1, whose question names the worktree's path and
