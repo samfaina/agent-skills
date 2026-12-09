@@ -2,8 +2,7 @@
 # Tests how run.sh and verify.sh read the coordinator's output: lib.sh's
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
-# setup_version_regex, setup_base_ci_regex, merge_approval_auto,
-# after_merge_nothing,
+# merge_approval_auto, after_merge_nothing,
 # plugin_version_regex, login_regex, failed_runs, marketplace_release,
 # plugin_folder, and check_logs, which runs
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
@@ -81,49 +80,6 @@ check "OpenCode: said is every step's text" \
 check "OpenCode: ran is the commands" \
   'gh pr checks 7 --watch' \
   "$(transcript ran < "$work/opencode.log")"
-
-# What the coordinator says before the first ticket: its own text before its
-# first worker-start, in the message that holds the command too, and never a
-# subagent's. A later worker-start, and the text after the first, don't count,
-# and neither does a command that only names worker-start, such as its --help.
-cat > "$work/setup.log" <<'EOF'
-{"type":"system","subtype":"init"}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"tu_1","name":"Bash","input":{"command":"gh run list --commit abc --event push"}}]}}
-{"type":"assistant","parent_tool_use_id":"tu_9","message":{"id":"s1","content":[{"type":"text","text":"subagente"}]}}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"tool_use","id":"tu_h","name":"Bash","input":{"command":"orca orchestration worker-start --help"}}]}}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2b","content":[{"type":"text","text":"ship-tickets 0.9.0\nBase CI on main: green"}]}}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"text","text":"Starting #1."},{"type":"tool_use","id":"tu_2","name":"Bash","input":{"command":"orca orchestration worker-start --worktree issue:1 --task-title \"#1 implement\""}}]}}
-{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"text","text":"#1 merged."},{"type":"tool_use","id":"tu_3","name":"Bash","input":{"command":"orca orchestration worker-start --worktree issue:3 --task-title \"#3 implement\""}}]}}
-EOF
-check "Claude Code: setup is the coordinator's text before its first worker-start" \
-  "$(printf '%s\n' 'ship-tickets 0.9.0' 'Base CI on main: green' 'Starting #1.')" \
-  "$(transcript setup < "$work/setup.log")"
-cat > "$work/setup-opencode.log" <<'EOF'
-{"type":"step_start","sessionID":"ses","part":{"messageID":"m1","type":"step-start"}}
-{"type":"text","sessionID":"ses","part":{"messageID":"m1","type":"text","text":"ship-tickets: version unknown, no plugin.json\nBase CI on main: green"}}
-{"type":"tool_use","sessionID":"ses","part":{"messageID":"m1","type":"tool","state":{"input":{"command":"orca orchestration worker-start --worktree issue:1 --task-title \"#1 implement\""}}}}
-{"type":"text","sessionID":"ses","part":{"messageID":"m1","type":"text","text":"#1 merged."}}
-EOF
-check "OpenCode: setup is the text before the first worker-start" \
-  "$(printf '%s\n' 'ship-tickets: version unknown, no plugin.json' 'Base CI on main: green')" \
-  "$(transcript setup < "$work/setup-opencode.log")"
-check "setup: everything the coordinator said, when it started no worker" \
-  "$(printf '%s\n' 'Abrí el PR: https://github.com/o/r/pull/7' '**#1 quedó mergeado:**' '[PR #7](https://github.com/o/r/pull/7)')" \
-  "$(transcript setup < "$work/claude.log")"
-
-# The setup message's lines, as run.sh matches them: the Base CI line names
-# main with its result after a colon, in any language, and a line that only
-# says the check runs doesn't count. The version follows ship-tickets, never a
-# path that holds it.
-check "setup_base_ci_regex: the loop's line" yes "$(matches "$setup_base_ci_regex" 'Base CI on main: green')"
-check "setup_base_ci_regex: in Spanish, with main in backticks" yes "$(matches "$setup_base_ci_regex" 'Base CI en `main`: verde')"
-check "setup_base_ci_regex: in bold" yes "$(matches "$setup_base_ci_regex" '**Base CI on main:** no runs')"
-check "setup_base_ci_regex: not a check that only runs" no "$(matches "$setup_base_ci_regex" 'Checking Base CI on main and provenance…')"
-check "setup_base_ci_regex: not another branch" no "$(matches "$setup_base_ci_regex" 'Base CI on domain: green')"
-check "setup_version_regex: the loop's line" yes "$(matches "$(setup_version_regex "$(version_regex 0.9.0)")" 'ship-tickets 0.9.0')"
-check "setup_version_regex: in a sentence, in bold" yes "$(matches "$(setup_version_regex "$(version_regex 0.9.0)")" 'Corre **ship-tickets 0.9.0**, latest release unknown')"
-check "setup_version_regex: not in a path" no "$(matches "$(setup_version_regex "$(version_regex 0.9.0)")" 'Loaded agent-skills/0.9.0/skills/ship-tickets/SKILL.md')"
-check "setup_version_regex: not another version" no "$(matches "$(setup_version_regex "$(version_regex 0.9.0)")" 'ship-tickets 0.9.01')"
 
 # The final report comes before the first follow-ups question, the
 # coordinator's AskUserQuestion about a follow-up, with an option that opens
@@ -412,20 +368,20 @@ check "check_logs: between, then the next entry" \
 # branch before its first commit.
 printf '%s\n' 'Bash: git worktree add C:/t/x -b agents/shipping-config origin/main' \
   'Bash: cd C:/t/x && git rev-parse --abbrev-ref HEAD' 'Bash: cd C:/t/x && git add -A && git commit -m x' \
-  'Bash: git commit --amend' > "$logs/setup.txt"
+  'Bash: git commit --amend' > "$logs/setup-ran.txt"
 check "check_logs: before passes when a line before the mark matches" \
-  "$(printf '%s\n' 'ok    coordinator output matches /--abbrev-ref HEAD/ before /git .*commit/ (setup.txt)' 'exit 0')" \
-  "$(check_logs_out before "$logs/setup.txt" '--abbrev-ref HEAD' 'git .*commit')"
+  "$(printf '%s\n' 'ok    coordinator output matches /--abbrev-ref HEAD/ before /git .*commit/ (setup-ran.txt)' 'exit 0')" \
+  "$(check_logs_out before "$logs/setup-ran.txt" '--abbrev-ref HEAD' 'git .*commit')"
 check "check_logs: before fails when the only match comes after the mark" \
-  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /--amend/ before /git .*commit/ in $logs/setup.txt" 'exit 1')" \
-  "$(check_logs_out before "$logs/setup.txt" '--amend' 'git .*commit')"
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /--amend/ before /git .*commit/ in $logs/setup-ran.txt" 'exit 1')" \
+  "$(check_logs_out before "$logs/setup-ran.txt" '--amend' 'git .*commit')"
 check "check_logs: before fails when nothing matches the mark" \
-  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /gh pr create/ in $logs/setup.txt" 'exit 1')" \
-  "$(check_logs_out before "$logs/setup.txt" 'worktree add' 'gh pr create')"
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /gh pr create/ in $logs/setup-ran.txt" 'exit 1')" \
+  "$(check_logs_out before "$logs/setup-ran.txt" 'worktree add' 'gh pr create')"
 check "check_logs: before, then the next entry" \
-  "$(printf '%s\n' 'ok    coordinator output matches /worktree add/ before /--abbrev-ref/ (setup.txt)' \
-    'ok    coordinator output matches /amend/ (setup.txt)' 'exit 0')" \
-  "$(check_logs_out before "$logs/setup.txt" 'worktree add' '--abbrev-ref' expect "$logs/setup.txt" 'amend')"
+  "$(printf '%s\n' 'ok    coordinator output matches /worktree add/ before /--abbrev-ref/ (setup-ran.txt)' \
+    'ok    coordinator output matches /amend/ (setup-ran.txt)' 'exit 0')" \
+  "$(check_logs_out before "$logs/setup-ran.txt" 'worktree add' '--abbrev-ref' expect "$logs/setup-ran.txt" 'amend')"
 check "check_logs: an unknown kind fails" \
   "$(printf '%s\n' 'FAIL  coordinator output: unknown check twice' 'exit 1')" \
   "$(check_logs_out twice "$logs/said.txt" 'merged')"
