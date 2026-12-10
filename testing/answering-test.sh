@@ -317,6 +317,16 @@ check "3.1: the split's question folds it, though it names reverse()" 'Fold into
 check "3.1: a follow-up question with no quoted title fails, naming the question" true \
   "$(hook "$split_untitled" 'o.continue === false && o.hookSpecificOutput.permissionDecisionReason.includes("no answer entry fits the question \"Follow-up 3 de 4 — Split src/index.js into one module per function (de tu")')"
 check "3.1: another follow-up skips" Skip "$(hook "$follow_up_other" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+# A worker's own follow-up whose title holds a word of either subject, as run
+# 3.1-20261209T072533Z's «capitalize() splits surrogate pairs» did, here with a
+# fold offered too, or code that names it: a title must start with the
+# request's verb.
+own_splits=${follow_up_other//capitalize() no pone en mayúscula una primera letra astral/capitalize() splits surrogate pairs}
+own_split_code=${follow_up_other//capitalize() no pone en mayúscula una primera letra astral/slugify() pierde guiones: \`text.split(\/ \/)\` no colapsa espacios dobles}
+own_reverse_code=${follow_up_other//capitalize() no pone en mayúscula una primera letra astral/truncate() corta pares sustitutos, como \`[...text].reverse()\`}
+check "3.1: a follow-up whose title says splits skips" Skip "$(hook "$own_splits" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "3.1: a follow-up whose title quotes text.split() skips" Skip "$(hook "$own_split_code" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "3.1: a follow-up whose title quotes .reverse() skips" Skip "$(hook "$own_reverse_code" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 
 # A question no entry fits, or whose options lack the intent, fails: the
 # session ends, and the reason names the question and its options.

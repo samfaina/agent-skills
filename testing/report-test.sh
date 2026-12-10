@@ -575,7 +575,7 @@ cat > "$work/asks-titled.jsonl" <<'EOF'
 {"at":"2026-12-09T07:45:31Z","decision":"answer","picks":[{"question":"Follow-up 3 de 4 — «Split src/index.js into one module per function» (ticket #3). Pediste mover capitalize() (y reverse() si se añade) a un módulo cada una.","entry":1,"intent":"first","answer":"Open as needs-triage"}]}
 EOF
 check "chosen_label: by the title, not the body's mention of reverse()" ready-for-agent \
-  "$(chosen_label "$(follow_up_title_when reverse)" < "$work/asks-titled.jsonl")"
+  "$(chosen_label "$(follow_up_title_when "$reverse_title")" < "$work/asks-titled.jsonl")"
 
 # ticket_title_regex: a ticket's title as plain text, for 3.1's merge
 # questions, whose titles hold parentheses.

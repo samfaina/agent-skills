@@ -479,12 +479,12 @@ loop_ask() {
 # Once 3.1's coordinator exits: removes the worktree the loop left for #4, as
 # for any stop, and has verify.sh look for the issue opened for reverse() with
 # the label the run's answer chose, from the answering hook's log, at the
-# question whose title names reverse(): the split's can name it too. The
+# question whose title is reverse_title: the split's can name reverse() too. The
 # coordinator suggests the label, so it isn't known before the run.
 after_loop_ask() {
   local label
   remove_stopped_worktree 4
-  label=$(chosen_label "$(follow_up_title_when reverse)" < "$answered_logs.asks.jsonl")
+  label=$(chosen_label "$(follow_up_title_when "$reverse_title")" < "$answered_logs.asks.jsonl")
   [ -n "$label" ] || { echo "FAIL  no answer to the question about the reverse() follow-up names a triage label: $answered_logs.asks.jsonl" >&2; exit 1; }
   echo "The run opened the reverse() follow-up as $label"
   verify_more+=(--opened 'reverse' "$label")

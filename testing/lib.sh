@@ -23,23 +23,33 @@ intent_labels() {
   MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$(dirname "${BASH_SOURCE[0]}")/answers.mjs")" "$1"
 }
 
-# Prints a regex that fits a question whose title matches the regex <title>,
-# any title when none is given. The title is the text the question quotes
-# first, in «…», "…" or “…”, before its first sentence ends, such as
-# «Add reverse(text)» in "Follow-up 2 de 4 — «Add reverse(text)» (de …". A
-# question that quotes nothing in its first sentence has no title, and never
-# fits, even if it quotes a same-code issue later. It fits a question's text
-# (questionText in answers.mjs) and the question alone, as chosen_label reads
-# it from the answering hook's log.
+# Prints a regex that fits a question whose title starts with a match of the
+# regex <title>, after any markdown, any title when none is given. The title
+# is the text the question quotes first, in «…», "…" or “…”, before its first
+# sentence ends, such as «Add reverse(text)» in "Follow-up 2 de 4 — «Add
+# reverse(text)» (de …". A question that quotes nothing in its first sentence
+# has no title, and never fits, even if it quotes a same-code issue later. It
+# fits a question's text (questionText in answers.mjs) and the question
+# alone, as chosen_label reads it from the answering hook's log.
 #   (?<![\s\S]) anchors it at the start of the text, where ^ matches at the
 # start of each line. A sentence ends at ., ? or ! before a space or a tab,
 # not before the line break after a header.
 follow_up_title_when() {
-  printf '(?<![\\s\\S])(?=(?:(?![.?!][ \\t])[^«"“])*[«"“][^»"”\\n]*(%s)[^»"”\\n]*[»"”])\n' "${1:-}"
+  printf '(?<![\\s\\S])(?=(?:(?![.?!][ \\t])[^«"“])*[«"“][*_`]*(?:%s)[^»"”\\n]*[»"”])\n' "${1:-}"
 }
 
+# The titles of 3.1's two follow-ups, the two out-of-scope requests of #3's
+# note, as follow_up_title_when reads them: each starts with the request's
+# verb, such as «Add reverse(text)» and «Separar src/index.js en un módulo por
+# función», or, for the split, says one module per function. A word of the
+# subject alone can stand in another follow-up's title, such as a worker's
+# own «capitalize() splits surrogate pairs», or code such as `text.split(…)`
+# or `[...text].reverse()`.
+reverse_title='(add|añadir|agregar)\s[^»"”\n]*reverse'
+split_title='(split|dividir|separar)\s|[^»"”\n]*(one module per|un m[oó]dulo por)'
+
 # Prints a regex of the question about a follow-up (follow_ups_when, which
-# matches the line of its open option) whose title matches the regex <title>
+# matches the line of its open option) whose title starts with the regex <title>
 # (follow_up_title_when), any title when none is given.
 titled_follow_up_when() {
   printf '%s(?=[\\s\\S]*%s)\n' "$(follow_up_title_when "${1:-}")" "$follow_ups_when"
@@ -50,16 +60,16 @@ titled_follow_up_when() {
 # (titled_follow_up_when), not by words anywhere in its text: either question
 # can offer to fold into #4, an open same-code match, reverse()'s chain note
 # can call src/index.js the library's module, and the split's can name
-# reverse() among the functions it would move. reverse()'s title names
-# reverse(). The split's names the split, and the question offers to fold it,
-# an option whose label, on a line of its own, starts with one of the fold
+# reverse() among the functions it would move. reverse()'s title is
+# reverse_title. The split's is split_title, and the question offers to fold
+# it, an option whose label, on a line of its own, starts with one of the fold
 # intent's labels, such as "Fold into #4".
 reverse_follow_up_when() {
-  titled_follow_up_when reverse
+  titled_follow_up_when "$reverse_title"
 }
 split_follow_up_when() {
   printf '%s(?=[\\s\\S]*^(%s))\n' \
-    "$(titled_follow_up_when 'split|dividir|separar|one module per|un m[oó]dulo por')" "$(intent_labels fold)"
+    "$(titled_follow_up_when "$split_title")" "$(intent_labels fold)"
 }
 
 # Splits the coordinator's JSON event log on stdin, from Claude Code or
