@@ -62,7 +62,7 @@ If tickets are left but none is ready, the loop stops and tells you what holds e
 
 ## 2. Worktree
 
-The coordinator fetches and creates an Orca worktree for the issue, branched from the base branch on the remote. The branch name follows the naming rule in `shipping.md`, with the part taken from the issue title capped at 40 characters and cut at a whole word, even when `shipping.md` sets no cap: a longer worktree path can pass Windows' path limit for build tools once a build tree is added.
+The coordinator fetches and creates an Orca worktree for the issue, branched from the base branch on the remote. The branch name follows the naming rule in `shipping.md`, with the part taken from the issue title capped at 40 characters and cut at a whole word, whatever `shipping.md` says: a longer worktree path can pass Windows' path limit for tools such as MSVC's `link.exe` once a build tree is added.
 
 Because tickets ship one at a time, each worktree starts from a base that already has the previous ticket merged.
 

@@ -38,7 +38,7 @@ Read by the `ship-tickets` skill (samfaina/agent-skills).
 - **Base branch:** `main`
 - **Merge method:** `squash`
 - **Merge approval:** `ask`
-- **Branch naming:** kebab-case issue title, prefixed with the issue number: `42-add-csv-export`. The title part is capped at 40 characters, cut at a whole word, so the worktree path stays within Windows' path limit for tools such as MSVC's `link.exe`.
+- **Branch naming:** kebab-case issue title, prefixed with the issue number: `42-add-csv-export`. The part taken from the title is capped at 40 characters, cut at a whole word, because a longer worktree path can pass Windows' path limit for tools such as MSVC's `link.exe` once a build tree is added.
 - **After merge:** nothing (the repo deletes merged branches).
 - **CI:** `required`
 - **Base CI:** `wait`

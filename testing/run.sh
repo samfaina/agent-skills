@@ -662,7 +662,7 @@ case $run in
     verify_more=(--pr-files docs/agents/shipping.md .claude/settings.json .claude/hooks/merge-hook.sh
       --pr-body 'merge-hook\.sh'
       --field "$merge_approval_auto" --field 'Workers=^`claude` \(all roles\)$'
-      --field "$after_merge_nothing"
+      --field "$after_merge_nothing" --field 'Branch naming=40 characters'
       --template --hook-matches-skill --settings-hooks-only --lf-attribute
       --delete-branch-on-merge true --label ready-for-agent)
     ;;
