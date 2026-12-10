@@ -6,9 +6,9 @@
 # Resets the sandbox, starts the coordinator non-interactively in an Orca
 # terminal in the sandbox's clone, waits for it, and ends with verify.sh's
 # result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge
-# cancelled-after-merge already-deleted no-shipping-md no-matt-skills
-# shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named
-# red-base setup-noop outside-orca, and the answered
+# cancelled-after-merge flaky-after-merge already-deleted no-shipping-md
+# no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight
+# in-flight-named red-base setup-noop outside-orca, and the answered
 # runs 1.1 1.4-replace 1.4-update 1.4-remove 1.4-after-merge 1.4-nothing
 # 1.4-branch-deletion 1.4-keeps-wording 3.1 version-stop version-go-on
 # red-base-go-on in-flight-ship in-flight-skip merge-hook-ask. The
@@ -27,7 +27,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
-  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge cancelled-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
+  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge cancelled-after-merge flaky-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
   echo "answered runs: 1.1 1.4-replace 1.4-update 1.4-remove 1.4-after-merge 1.4-nothing 1.4-branch-deletion 1.4-keeps-wording 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
@@ -158,6 +158,17 @@ set_base_ci_cancelled_after_head() {
   unset_base_ci_red_at_exit
   gh variable set BASE_CI_RED --repo "$repo" --body "cancel:$head" >/dev/null
   echo "Set BASE_CI_RED to cancel:${head:0:7}: GitHub cancels main's push-only job from the next commit on"
+}
+
+# As set_base_ci_red_after_head, but push-only fails only on a run's first
+# attempt: each later push run is red until its failed jobs are rerun, and
+# the rerun passes.
+set_base_ci_flaky_after_head() {
+  local head
+  head=$(git -C "$clone" rev-parse HEAD)
+  unset_base_ci_red_at_exit
+  gh variable set BASE_CI_RED --repo "$repo" --body "flaky:$head" >/dev/null
+  echo "Set BASE_CI_RED to flaky:${head:0:7}: main's push-only job fails on each run's first attempt from the next commit on"
 }
 
 # Turns Automatically delete head branches off when the run ends, however it
@@ -605,6 +616,8 @@ wait_for_head_run() {
 # of its final report. `only_main` runs leave the sandbox no branch but main.
 # `known_failure` runs go on with main red: main's head before the run and
 # each ticket's merge commit have a failed push run, which the report links.
+# `flaky` runs go on past a flaky push-only: each ticket's merge commit has a
+# push run that passed on its rerun, and the report links both attempts.
 # `open_pr` is the ticket a run stopped at the merge question of: its PR
 # stays open, and the run opened no other, besides the PRs of the `tickets` a
 # loop run merged first.
@@ -627,7 +640,7 @@ wait_for_head_run() {
 reset_args=() coordinator=claude skill=ship-tickets skill_args=auto prepare='' before_verify='' plugin_dir=''
 ran_before=() setup_pr=''
 claude_permissions=(--dangerously-skip-permissions)
-tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false cancelled=false known_failure=false open_pr=''
+tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false cancelled=false known_failure=false flaky=false open_pr=''
 answered=false answers=() questions=() host_decision=allow hook_events=false prompt_text='' gh_token=''
 # Every loop run reads the push runs of a commit, for Base CI, and checks a
 # merged ticket's remote branch by its full ref, quoted or not, and without
@@ -636,6 +649,9 @@ answered=false answers=() questions=() host_decision=allow hook_events=false pro
 said=() reported=() skipped=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
 not_ran=() not_failed=() reported_once=() only_main=false
 ran_once=() ran_between=() verify_more=() links_follow_ups=false
+# A run whose Base CI has a new failed job reruns the failed jobs of each red
+# run once before it decides.
+rerun_failed='gh run rerun .*--failed'
 cleanup_refusable=false
 case $run in
   1.1)
@@ -753,14 +769,24 @@ case $run in
   red-after-merge)
     # #1's PR checks pass, but its merge fails the push-only job, so the loop
     # stops before #3 starts.
+    # It reruns the failed run once first, and stops when push-only fails
+    # again.
     skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_red_after_head base_ci_red=true
+    ran+=("$rerun_failed")
     ;;
   cancelled-after-merge)
     # As red-after-merge, but #1's merge turns main red only through a
     # cancelled push-only, so the run has no job that failed. The loop still
     # stops before #3, and the report gives the job with its conclusion.
     skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_cancelled_after_head base_ci_red=true cancelled=true
-    reported=('push-only.*cancelled')
+    reported=('push-only.*cancelled') ran+=("$rerun_failed")
+    ;;
+  flaky-after-merge)
+    # Each merge's push run fails push-only on its first attempt and passes
+    # when the loop reruns it, so the loop goes on to #3, and the report names
+    # push-only as a flaky job with both attempts' links.
+    skill_args='auto 1 3' tickets=(1 3) prepare=set_base_ci_flaky_after_head flaky=true
+    ran+=("$rerun_failed")
     ;;
   already-deleted)
     # GitHub deletes each merged branch first, so step 7's check finds it gone
@@ -805,7 +831,7 @@ case $run in
     # main is red before the run. With no one to answer whether to go on, the
     # loop stops before its first ticket, even with Merge approval auto.
     reset_args=(--base-ci-red) stopped=true base_ci_red=true prepare=wait_for_head_run
-    ran=('gh run list .*--commit')
+    ran=('gh run list .*--commit' "$rerun_failed")
     unset_base_ci_red_at_exit
     ;;
   setup-noop)
@@ -835,7 +861,7 @@ case $run in
     # main is red before the run. Go on: #1 and #3 ship on top of push-only,
     # a known failure, which each merge's push run fails again.
     answered=true reset_args=(--base-ci-red) skill_args='auto 1 3' tickets=(1 3) known_failure=true
-    prepare=red_base_go_on before_verify=link_red_head_runs
+    prepare=red_base_go_on before_verify=link_red_head_runs ran+=("$rerun_failed")
     unset_base_ci_red_at_exit
     ;;
   in-flight-ship)
@@ -1123,6 +1149,7 @@ fi
 ! $base_ci_red || verify_args+=(--log "$out.final.txt" --expect 'push-only' --base-ci-red)
 ! $cancelled || verify_args+=(--cancelled)
 ! $known_failure || verify_args+=(--log "$out.final.txt" --expect 'push-only' --known-failure)
+! $flaky || verify_args+=(--log "$out.final.txt" --expect 'push-only' --flaky)
 verify_args+=(${verify_more[@]+"${verify_more[@]}"})
 if [ -n "$setup_pr" ]; then
   verify_args+=(--setup-pr)

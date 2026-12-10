@@ -73,15 +73,23 @@ No check started within 10 minutes of a push to the PR. If no checks run on PRs 
 
 The Base CI runs on the base branch's last commit failed before the loop started, so every ticket would build on a red base, and its failures would be hard to tell from new ones. The coordinator shows the failed jobs and the run links and asks whether to go on or stop, even with Merge approval `auto`. When no one can answer, because the harness has no question tool or the question came back without an answer, it stops there.
 
+Before it asks, the coordinator reruns the failed jobs once. If they all pass, they are flaky jobs: it goes on without asking, and offers each one as a follow-up after the final report (see [A Base CI job was flaky](#a-base-ci-job-was-flaky)). The question shows only the jobs that failed again.
+
 Pick **Stop** to fix the base branch first, then run the skill again. Pick **Go on** to ship anyway: the failed jobs become known failures, which don't stop the loop after a merge while they keep failing. A ticket that breaks one of those jobs in a new way goes unnoticed, and the final report says so.
 
 ## The loop stopped after a merge turned the base branch red
 
-The PR's checks were green, but the push runs of its merge commit failed on a job that wasn't already failing, as when the repo runs a wider set of jobs on the base branch than on PRs. The PR stays merged and the ticket closed. The final report gives the failed jobs and the run links. Read the failure (`gh run view <run-id> --log-failed`), then fix the base branch or revert the merge, and run the skill again for the tickets that are left.
+The PR's checks were green, but the push runs of its merge commit failed on a job that wasn't already failing, as when the repo runs a wider set of jobs on the base branch than on PRs, and it failed again when the coordinator reran it. The PR stays merged and the ticket closed. The final report gives, for each failed job, the commit, each attempt's result and link, and the job's result in the run of the merge's parent commit: passed, failed or no run. It doesn't say whether the merge caused the failure: that is yours to judge. Read the failure (`gh run view <run-id> --log-failed`), then fix the base branch or revert the merge, and run the skill again for the tickets that are left.
 
 ## The base branch is red, but no job failed
 
-A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The loop then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns nothing and doesn't guess whether GitHub or the code is at fault: a cancelled job is a check that didn't run, so you decide. To get the check, rerun the jobs that didn't pass (`gh run rerun <run-id> --failed`) and run the skill again once they're green.
+A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The loop then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns them once, as any failed job, and doesn't guess whether GitHub or the code is at fault: a cancelled job that passes on the rerun is a flaky job, and one cancelled again is a check that didn't run, so you decide.
+
+## A Base CI job was flaky
+
+A Base CI job failed, and passed when the coordinator reran it on the same commit (`gh run rerun <run-id> --failed`). Its failure doesn't show that the commit broke it, so the loop went on. The final report marks the Base CI result **flaky**, with the job, the links to both attempts, and the job's result in the previous push run. After the report, the coordinator offers the flaky job as a follow-up, with `ready-for-agent` suggested: opened that way, its brief asks an agent to reproduce the failure, name its cause and make the job deterministic.
+
+The coordinator reruns a run once at most, and never for known failures alone. A known failure that passes on the rerun stops being known, but isn't a flaky job.
 
 ## The loop waits 2 minutes after each merge
 

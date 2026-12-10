@@ -4,6 +4,7 @@
 # gives_command, issues_opened, comments_posted, version_regex,
 # merge_approval_auto, after_merge_nothing,
 # plugin_version_regex, login_regex, failed_runs, cancelled_only_problems,
+# flaky_runs, job_result, unlinked_attempts,
 # marketplace_release, plugin_folder, and check_logs, which runs
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
 # Claude Code workers' transcripts, through check_workers. Also when
@@ -710,6 +711,50 @@ check "cancelled_only_problems: another job timed out" 'test ended timed_out, so
   "$(jobs_json timed_out cancelled | cancelled_only_problems push-only)"
 check "cancelled_only_problems: no push-only job" 'push-only ended nothing, not cancelled' \
   "$(printf '{"jobs": [{"name": "test", "conclusion": "success"}]}' | cancelled_only_problems push-only)"
+
+# verify.sh's --flaky (TESTING.md flaky-after-merge): the push runs of a
+# commit, from `gh run list --json
+# databaseId,workflowName,status,conclusion,createdAt,attempt`. CI's latest
+# run passed on its second attempt; Lint passed on its first; Docs failed on
+# its second; Old's earlier run passed on a rerun, but its latest failed.
+cat > "$work/attempts.json" <<'EOF'
+[
+  {"databaseId": 31, "workflowName": "CI", "status": "completed", "conclusion": "success", "createdAt": "2026-11-17T10:00:00Z", "attempt": 2},
+  {"databaseId": 32, "workflowName": "Lint", "status": "completed", "conclusion": "success", "createdAt": "2026-11-17T10:00:00Z", "attempt": 1},
+  {"databaseId": 33, "workflowName": "Docs", "status": "completed", "conclusion": "failure", "createdAt": "2026-11-17T10:00:00Z", "attempt": 2},
+  {"databaseId": 34, "workflowName": "Old", "status": "completed", "conclusion": "success", "createdAt": "2026-11-17T10:00:00Z", "attempt": 2},
+  {"databaseId": 35, "workflowName": "Old", "status": "completed", "conclusion": "failure", "createdAt": "2026-11-17T10:05:00Z", "attempt": 1}
+]
+EOF
+check "flaky_runs: the latest run of each workflow, when it passed on a rerun" '31' \
+  "$(flaky_runs < "$work/attempts.json")"
+
+# A job of one attempt, from `gh run view <id> --attempt <n> --json jobs`:
+# its conclusion and link, or nothing when the attempt didn't run it.
+cat > "$work/attempt-jobs.json" <<'EOF'
+{"jobs": [
+  {"name": "test", "conclusion": "success", "url": "https://github.com/o/r/actions/runs/31/job/701"},
+  {"name": "push-only", "conclusion": "failure", "url": "https://github.com/o/r/actions/runs/31/job/702"}
+]}
+EOF
+check "job_result: the job's conclusion and link" 'failure https://github.com/o/r/actions/runs/31/job/702' \
+  "$(job_result push-only < "$work/attempt-jobs.json")"
+check "job_result: nothing for a job the attempt didn't run" '' \
+  "$(job_result lint < "$work/attempt-jobs.json")"
+
+# The final report links each attempt of run 31: by the attempt's page, or by
+# the job's page in that attempt, whose id differs from one attempt to the
+# next. Run 310's attempt, or a longer job id, doesn't count.
+printf '%s\n' '1 https://github.com/o/r/actions/runs/31/job/702' '2 https://github.com/o/r/actions/runs/31/job/705' > "$work/attempt-links.txt"
+printf '%s\n' 'push-only: [1](https://github.com/o/r/actions/runs/31/attempts/1) failed, [2](https://github.com/o/r/actions/runs/31/attempts/2) passed' > "$work/by-attempt.md"
+printf '%s\n' 'push-only failed (https://github.com/o/r/actions/runs/31/job/702), then passed (https://github.com/o/r/actions/runs/31/job/705).' > "$work/by-job.md"
+printf '%s\n' 'push-only: https://github.com/o/r/actions/runs/31/attempts/1 and https://github.com/o/r/actions/runs/310/attempts/2, job 31/job/7050' > "$work/attempt-one.md"
+check "unlinked_attempts: both attempts linked by their pages" '' \
+  "$(unlinked_attempts "$work/by-attempt.md" 31 < "$work/attempt-links.txt")"
+check "unlinked_attempts: both attempts linked by their jobs' pages" '' \
+  "$(unlinked_attempts "$work/by-job.md" 31 < "$work/attempt-links.txt")"
+check "unlinked_attempts: the second attempt unlinked" '2' \
+  "$(unlinked_attempts "$work/attempt-one.md" 31 < "$work/attempt-links.txt")"
 
 # verify.sh's --setup-pr (TESTING.md 1.1): the PRs the run opened, from `gh
 # pr list --json number,state,headRefName`, filtered by the run's start.

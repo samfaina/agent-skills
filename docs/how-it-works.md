@@ -28,8 +28,8 @@ flowchart TD
     merge -->|ask: stop| report
     merge --> clean[7#46; Clean up]
     clean --> base{8#46; Base CI}
-    base -->|green, known failures only, no run, or Base CI: none| pick
-    base -->|red on a new failure| report
+    base -->|green, flaky, known failures only, no run, or Base CI: none| pick
+    base -->|red on a new failure that fails again| report
 ```
 
 ## Before the first ticket
@@ -43,7 +43,7 @@ The coordinator:
 - reads from the **Workers** field which harness each worker role starts in;
 - finds which version of the loop runs, and if a newer release exists, shows both versions and the update command and asks whether to go on or stop to update, even with Merge approval `auto` (see [An older version of the loop runs](troubleshooting#an-older-version-of-the-loop-runs)). If it can't read the version, it goes on;
 - checks that the implement worker's harness will load the `tdd` and `code-review` from mattpocock/skills, and stops if it would load another skill with the same name (see [the provenance check](harnesses#the-skill-provenance-check));
-- checks the base branch's **Base CI**, the CI runs that pushes to it start, waiting for them if they are still running. Green, or no runs, it goes on. Red, it shows the failed jobs, a cancelled job among them when the run has no job that failed, and asks whether to go on or stop, even with Merge approval `auto`, since every ticket would build on a red base (see [The base branch is red before the first ticket](troubleshooting#the-base-branch-is-red-before-the-first-ticket)). With `Base CI: none`, it skips the check;
+- checks the base branch's **Base CI**, the CI runs that pushes to it start, waiting for them if they are still running. Green, or no runs, it goes on. Red, it first reruns the failed jobs once: if they all pass, they are **flaky jobs**, and it goes on without asking. Otherwise it shows the jobs that failed again, a cancelled job among them when the run has no job that failed, and asks whether to go on or stop, even with Merge approval `auto`, since every ticket would build on a red base (see [The base branch is red before the first ticket](troubleshooting#the-base-branch-is-red-before-the-first-ticket)). With `Base CI: none`, it skips the check;
 - then opens one Orca run for the whole session, which every worker belongs to.
 
 ## 1. Pick
@@ -117,16 +117,20 @@ Each of these commands runs on its own, so the harness's permission check sees e
 A repo can run a wider set of jobs on a push to the base branch than on its PRs, such as a full OS matrix only on `main`. Then a PR whose checks are green can still turn the base branch red. So after the merge the coordinator waits for the push runs of the merge commit, with no time cap, the same way it waits on a PR's checks.
 
 - **Green:** it picks the next ticket.
-- **Red:** it stops the loop and reports the failed jobs and the run links. The PR stays merged and the ticket closed, and it posts no comment, reverts nothing and reopens nothing: you decide whether to fix the base branch or revert the merge. See [The loop stopped after a merge turned the base branch red](troubleshooting#the-loop-stopped-after-a-merge-turned-the-base-branch-red).
+- **Red on a new failure:** it first reruns the failed jobs of each red run once (`gh run rerun <run-id> --failed`), whatever the merge approval, and waits for the new attempts. Only the latest attempt counts.
+- **Flaky:** every failed job passed on the rerun. Each one is a **flaky job**: it failed and then passed on the same commit, so its failure doesn't show that the merge broke it. The loop picks the next ticket, the final report marks the merge's Base CI **flaky**, and each flaky job is offered as a follow-up after the report. See [A Base CI job was flaky](troubleshooting#a-base-ci-job-was-flaky).
+- **Red again:** a new failed job failed again on the rerun, or its run couldn't be rerun. It stops the loop and reports the failed jobs, with each attempt's result and link, and the job's result in the run of the merge's parent commit. The PR stays merged and the ticket closed, and it posts no comment, reverts nothing and reopens nothing: you decide whether to fix the base branch or revert the merge. See [The loop stopped after a merge turned the base branch red](troubleshooting#the-loop-stopped-after-a-merge-turned-the-base-branch-red).
 - **No run within 2 minutes:** it picks the next ticket, and the final report says so. The push may be filtered by `paths` or `paths-ignore`, or the repo runs no CI on push.
 
-If you chose to go on with a red base before the first ticket, the jobs that were failing then are **known failures**: they don't stop the loop while they keep failing, and the final report names them. One that passes once stops being known, so if it fails again later, the loop stops. A ticket that breaks a known failure in a new way can't be told apart from it.
+The coordinator reports facts, never causes: it doesn't judge whether a failure has to do with what the merge changed, and it doesn't guess why a job failed.
+
+If you chose to go on with a red base before the first ticket, the jobs that were failing then are **known failures**: they don't stop the loop while they keep failing, and known failures alone are never rerun. The final report names them. One that passes once stops being known, so if it fails again later, the loop stops. A ticket that breaks a known failure in a new way can't be told apart from it.
 
 With `Base CI: none` in `shipping.md`, this step is skipped. It doesn't depend on **CI**: with `CI: none`, the loop still waits here.
 
 ## Follow-ups
 
-Workers often find work outside their ticket that was already wrong on the base branch, such as a bug they saw in passing. The implement and fix workers list it in their reports as **follow-ups**, naming the files involved, and a fix worker asked for something outside the ticket, by CI or by your requested changes, reports it as a follow-up instead of doing it. A review finding about code the ticket's own diff introduced isn't a follow-up: the worker fixes it in the ticket. Trouble with the loop itself isn't a follow-up either: it goes in the final report.
+Workers often find work outside their ticket that was already wrong on the base branch, such as a bug they saw in passing. The coordinator finds one kind itself: a flaky job in Base CI. It suggests `ready-for-agent` for it, unless an open issue may already cover it, and opened that way, its brief asks an agent to reproduce the failure, name its cause and make the job deterministic. The implement and fix workers list it in their reports as **follow-ups**, naming the files involved, and a fix worker asked for something outside the ticket, by CI or by your requested changes, reports it as a follow-up instead of doing it. A review finding about code the ticket's own diff introduced isn't a follow-up: the worker fixes it in the ticket. Trouble with the loop itself isn't a follow-up either: it goes in the final report.
 
 Before it releases the implement worker, the coordinator compares each follow-up's files with the files the branch changed. A follow-up that names a changed file, or no file, goes back to the worker, which fixes it in the ticket or says why it was already wrong on the base branch. The coordinator keeps only the ones the worker showed were already there, and the final report says what happened to each follow-up it sent back. If the worker fails or is gone instead of answering, the loop stops. The fix worker's follow-ups skip this check, since the out-of-scope work you or CI ask for often names a file the branch changed.
 
