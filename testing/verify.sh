@@ -44,6 +44,9 @@
 #   --known-failure     the loop went on with main red: main's head at the
 #                       run's start and each ticket's merge commit have a
 #                       failed push run, and the --report file links each one
+#   --cancelled         with --base-ci-red, each of those failed push runs is
+#                       red only through push-only ending `cancelled`: no job
+#                       of it ended `failure` or `timed_out`
 #   --skipped <n>       the loop had to skip ticket <n>: no PR the run opened
 #                       closes it, and it is still open (repeatable)
 #   --ignore-pr <n>     PR <n> isn't the run's, though GitHub may date it
@@ -125,8 +128,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex> <label>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
-  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red [--cancelled]|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex> <label>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red [--cancelled]] --stopped [--open-pr <n>]" >&2
   echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--settings-none] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
   exit 1
@@ -136,7 +139,7 @@ usage() {
 repo=$1
 shift
 
-since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false known_failure=false open_pr='' only_main=false
+since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false cancelled=false known_failure=false open_pr='' only_main=false
 follow_ups='' opened_regex='' opened_label='' folded='' folded_regex='' linked=''
 log_checks=() tickets=() skipped=() ignored_prs=() main_lacks=() main_only=()
 setup_pr='' pr_files=() pr_bodies=() fields=() changed_fields=() template=false hook_matches_skill=false settings_hooks_only=false settings_none=false
@@ -179,6 +182,7 @@ while [ $# -gt 0 ]; do
     --known-failure) known_failure=true; shift ;;
     --cleanup-refusable) cleanup_refusable=true; shift ;;
     --base-ci-red) base_ci_red=true; shift ;;
+    --cancelled) cancelled=true; shift ;;
     --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
     --ignore-pr) [ $# -ge 2 ] || usage; ignored_prs+=("$2"); shift 2 ;;
     --only-main) only_main=true; shift ;;
@@ -213,6 +217,7 @@ if $stopped && [ ${#tickets[@]} -eq 0 ]; then before_first=true; fi
 $stopped || [ ${#tickets[@]} -gt 0 ] || tickets=(1 3 2 4)
 ! $base_ci_red || [ -n "$report" ] || usage
 ! $base_ci_red || $before_first || ! $stopped || usage
+! $cancelled || $base_ci_red || usage
 ! $known_failure || { [ -n "$report" ] && ! $stopped && ! $base_ci_red; } || usage
 [ -z "$open_pr" ] || $stopped || usage
 ! $only_main || ! $stopped || usage
@@ -270,6 +275,15 @@ check_base_ci() {
   done
   [ -z "$missing" ] || fail "coordinator report: the final report doesn't link the failed Base CI run(s) ${missing}of ${commit:0:7} ($(basename "$report"))"
   ok "Base CI: ${commit:0:7} failed, and the report links run(s) $(echo $runs)"
+  $cancelled || return 0
+  # A timeout cancels push-only (BASE_CI_RED's cancel: prefix), so the run is
+  # red with no job that ended `failure` or `timed_out`.
+  local problems
+  for id in $runs; do
+    problems=$(gh run view "$id" --repo "$repo" --json jobs | cancelled_only_problems push-only)
+    fail_on "Base CI: run $id of ${commit:0:7} isn't red only through a cancelled push-only" "$problems"
+  done
+  ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} red only through a cancelled push-only"
 }
 
 check_orca() {

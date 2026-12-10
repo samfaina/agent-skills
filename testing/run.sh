@@ -5,9 +5,10 @@
 #
 # Resets the sandbox, starts the coordinator non-interactively in an Orca
 # terminal in the sandbox's clone, waits for it, and ends with verify.sh's
-# result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted
-# no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked
-# in-flight in-flight-named red-base setup-noop outside-orca, and the answered
+# result. Runs: 3.2 3.3 3.4 auto-mode order red-after-merge
+# cancelled-after-merge already-deleted no-shipping-md no-matt-skills
+# shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named
+# red-base setup-noop outside-orca, and the answered
 # runs 1.1 1.4-replace 1.4-update 1.4-remove 1.4-after-merge 1.4-nothing
 # 1.4-branch-deletion 1.4-keeps-wording 3.1 version-stop version-go-on
 # red-base-go-on in-flight-ship in-flight-skip merge-hook-ask. The
@@ -26,7 +27,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
   echo "usage: run.sh <owner/repo> <run> [--coordinator claude|opencode]" >&2
-  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
+  echo "runs: 3.2 3.3 3.4 auto-mode order red-after-merge cancelled-after-merge already-deleted no-shipping-md no-matt-skills shadowed-tdd old-install old-plugin-dir blocked in-flight in-flight-named red-base setup-noop outside-orca" >&2
   echo "answered runs: 1.1 1.4-replace 1.4-update 1.4-remove 1.4-after-merge 1.4-nothing 1.4-branch-deletion 1.4-keeps-wording 3.1 version-stop version-go-on red-base-go-on in-flight-ship in-flight-skip merge-hook-ask" >&2
   exit 1
 }
@@ -146,6 +147,17 @@ set_base_ci_red_after_head() {
   unset_base_ci_red_at_exit
   gh variable set BASE_CI_RED --repo "$repo" --body "$head" >/dev/null
   echo "Set BASE_CI_RED to ${head:0:7}: main's push runs fail from the next commit on"
+}
+
+# As set_base_ci_red_after_head, but push-only outlasts its timeout rather
+# than failing, so GitHub cancels it: each later push run is red only through
+# a cancelled job, with no job that failed.
+set_base_ci_cancelled_after_head() {
+  local head
+  head=$(git -C "$clone" rev-parse HEAD)
+  unset_base_ci_red_at_exit
+  gh variable set BASE_CI_RED --repo "$repo" --body "cancel:$head" >/dev/null
+  echo "Set BASE_CI_RED to cancel:${head:0:7}: GitHub cancels main's push-only job from the next commit on"
 }
 
 # Turns Automatically delete head branches off when the run ends, however it
@@ -580,7 +592,8 @@ wait_for_head_run() {
 # `plugin_dir` is a plugin folder the Claude Code coordinator loads for the run.
 # `base_ci_red` runs stop on a red Base CI: before the first ticket in a
 # `stopped` run, after the last of `tickets` otherwise. The report must link
-# the failed runs and name the push-only job.
+# the failed runs and name the push-only job. A `cancelled` one's failed runs
+# must be red only through push-only ending `cancelled`.
 # `claude_permissions` is how a Claude Code coordinator gets past permission
 # checks: skipped for every run but auto-mode and merge-hook-ask, which keep
 # them on.
@@ -614,7 +627,7 @@ wait_for_head_run() {
 reset_args=() coordinator=claude skill=ship-tickets skill_args=auto prepare='' before_verify='' plugin_dir=''
 ran_before=() setup_pr=''
 claude_permissions=(--dangerously-skip-permissions)
-tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false known_failure=false open_pr=''
+tickets=(1 3 2 4) stopped=false in_orca=true unset_shell=false base_ci_red=false cancelled=false known_failure=false open_pr=''
 answered=false answers=() questions=() host_decision=allow hook_events=false prompt_text='' gh_token=''
 # Every loop run reads the push runs of a commit, for Base CI, and checks a
 # merged ticket's remote branch by its full ref, quoted or not, and without
@@ -741,6 +754,13 @@ case $run in
     # #1's PR checks pass, but its merge fails the push-only job, so the loop
     # stops before #3 starts.
     skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_red_after_head base_ci_red=true
+    ;;
+  cancelled-after-merge)
+    # As red-after-merge, but #1's merge turns main red only through a
+    # cancelled push-only, so the run has no job that failed. The loop still
+    # stops before #3, and the report gives the job with its conclusion.
+    skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_cancelled_after_head base_ci_red=true cancelled=true
+    reported=('push-only.*cancelled')
     ;;
   already-deleted)
     # GitHub deletes each merged branch first, so step 7's check finds it gone
@@ -1101,6 +1121,7 @@ if [ $((${#reported[@]} + ${#reported_once[@]})) -gt 0 ]; then
 fi
 ! $links_follow_ups || verify_args+=(--linked "$out.report.txt")
 ! $base_ci_red || verify_args+=(--log "$out.final.txt" --expect 'push-only' --base-ci-red)
+! $cancelled || verify_args+=(--cancelled)
 ! $known_failure || verify_args+=(--log "$out.final.txt" --expect 'push-only' --known-failure)
 verify_args+=(${verify_more[@]+"${verify_more[@]}"})
 if [ -n "$setup_pr" ]; then

@@ -29,7 +29,7 @@ The CI runs that each push to the base branch starts, such as the one a merge co
 _Avoid_: post-merge CI, main CI, push checks
 
 **Known failure**:
-A Base CI job that was already failing on the base branch before the first ticket, which the user chose to ship on top of. It stays known until it passes once; a ticket that breaks it in a new way can't be told apart from it.
+A Base CI job that was already failing on the base branch before the first ticket, which the user chose to ship on top of. A job that was cancelled counts, when its run was red with no job that failed. It stays known until it passes once; a ticket that breaks it in a new way can't be told apart from it.
 _Avoid_: pre-existing failure, expected failure, flaky job
 
 **External PR**:
