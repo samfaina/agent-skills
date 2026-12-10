@@ -792,6 +792,10 @@ marketplace_release() {
   js 'const ref = d.plugins[0].source.ref; ref ? ref.replace(/^v/, "") : ""'
 }
 
+# A js expression of the latest run of each workflow, from the JSON of `gh run
+# list` on stdin, for failed_runs and flaky_runs to filter.
+latest_runs='Object.values(d.reduce((latest, r) => { const l = latest[r.workflowName]; if (!l || r.createdAt > l.createdAt) latest[r.workflowName] = r; return latest; }, {}))'
+
 # Prints the id of each failed Base CI run, one per line, from the JSON of
 # `gh run list --commit <sha> --event push --json
 # databaseId,workflowName,conclusion,status,createdAt` on stdin: a run that
@@ -799,7 +803,7 @@ marketplace_release() {
 # counts: a commit pushed again, as a sandbox reset pushes `baseline`, gets a
 # new run, and its result replaces the one before.
 failed_runs() {
-  js 'Object.values(d.reduce((latest, r) => { const l = latest[r.workflowName]; if (!l || r.createdAt > l.createdAt) latest[r.workflowName] = r; return latest; }, {})).filter((r) => ["failure", "timed_out", "startup_failure"].includes(r.conclusion)).map((r) => r.databaseId)'
+  js "$latest_runs"'.filter((r) => ["failure", "timed_out", "startup_failure"].includes(r.conclusion)).map((r) => r.databaseId)'
 }
 
 # Prints what keeps a failed run from being red only through the cancelled job
@@ -808,6 +812,35 @@ failed_runs() {
 # `failure` or `timed_out` (TESTING.md cancelled-after-merge).
 cancelled_only_problems() {
   js 'const job = d.jobs.find((j) => j.name === a[1]); [...(job?.conclusion === "cancelled" ? [] : [`${a[1]} ended ${job?.conclusion || "nothing"}, not cancelled`]), ...d.jobs.filter((j) => j.name !== a[1] && ["failure", "timed_out"].includes(j.conclusion)).map((j) => `${j.name} ended ${j.conclusion}, so the run is red through more than the cancelled ${a[1]}`)]' "$1"
+}
+
+# Prints the id of each Base CI run that passed on a rerun, one per line, from
+# the JSON of `gh run list --commit <sha> --event push --json
+# databaseId,workflowName,status,conclusion,createdAt,attempt` on stdin: only
+# the latest run of each workflow counts, as for failed_runs, and it must have
+# succeeded on an attempt after its first (TESTING.md flaky-after-merge).
+flaky_runs() {
+  js "$latest_runs"'.filter((r) => r.conclusion === "success" && r.attempt > 1).map((r) => r.databaseId)'
+}
+
+# Prints the conclusion and link of the job <job>, separated by a space, or
+# nothing when the attempt didn't run it, from the JSON of `gh run view <id>
+# --attempt <n> --json jobs` on stdin (TESTING.md flaky-after-merge).
+job_result() {
+  js 'const job = d.jobs.find((j) => j.name === a[1]); job ? `${job.conclusion} ${job.url}` : undefined' "$1"
+}
+
+# Prints each attempt of run <id> that the file <file> doesn't link, one per
+# line, from lines of `<attempt> <job url>` on stdin: an attempt is linked by
+# its page, /actions/runs/<id>/attempts/<attempt>, or by its job's page,
+# /actions/runs/<id>/job/<job id>, which differs from one attempt to the next
+# (TESTING.md flaky-after-merge).
+unlinked_attempts() {
+  local file=$1 id=$2 attempt url job
+  while read -r attempt url; do
+    job=${url##*/job/}
+    grep -Eq -- "/actions/runs/$id/(attempts/$attempt|job/$job)([^0-9]|\$)" "$file" || echo "$attempt"
+  done
 }
 
 # Prints <path> as the coordinator's harness takes it: a drive-letter path

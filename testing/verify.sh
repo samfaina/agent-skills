@@ -39,14 +39,19 @@
 #   --base-ci-red       the loop stopped on a red Base CI: with --stopped,
 #                       main's head at the run's start; otherwise, the last
 #                       ticket's merge commit, and the run opened no PR for a
-#                       ticket after it. That commit has a failed push run,
-#                       and the --report file links each one
+#                       ticket after it. That commit has a failed push run
+#                       with two attempts, a rerun's, and the --report file
+#                       links each run and both its attempts
 #   --known-failure     the loop went on with main red: main's head at the
 #                       run's start and each ticket's merge commit have a
 #                       failed push run, and the --report file links each one
 #   --cancelled         with --base-ci-red, each of those failed push runs is
 #                       red only through push-only ending `cancelled`: no job
 #                       of it ended `failure` or `timed_out`
+#   --flaky             the loop went on through a flaky push-only: each
+#                       ticket's merge commit has a push run that passed on
+#                       its second attempt, whose push-only failed on the
+#                       first, and the --report file links both attempts
 #   --skipped <n>       the loop had to skip ticket <n>: no PR the run opened
 #                       closes it, and it is still open (repeatable)
 #   --ignore-pr <n>     PR <n> isn't the run's, though GitHub may date it
@@ -128,7 +133,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 
 usage() {
-  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red [--cancelled]|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex> <label>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
+  echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red [--cancelled]|--known-failure|--flaky]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex> <label>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red [--cancelled]] --stopped [--open-pr <n>]" >&2
   echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--settings-none] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
@@ -139,7 +144,7 @@ usage() {
 repo=$1
 shift
 
-since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false cancelled=false known_failure=false open_pr='' only_main=false
+since='' log='' report='' stopped=false cleanup_refusable=false base_ci_red=false cancelled=false known_failure=false flaky=false open_pr='' only_main=false
 follow_ups='' opened_regex='' opened_label='' folded='' folded_regex='' linked=''
 log_checks=() tickets=() skipped=() ignored_prs=() main_lacks=() main_only=()
 setup_pr='' pr_files=() pr_bodies=() fields=() changed_fields=() template=false hook_matches_skill=false settings_hooks_only=false settings_none=false
@@ -183,6 +188,7 @@ while [ $# -gt 0 ]; do
     --cleanup-refusable) cleanup_refusable=true; shift ;;
     --base-ci-red) base_ci_red=true; shift ;;
     --cancelled) cancelled=true; shift ;;
+    --flaky) flaky=true; shift ;;
     --skipped) [ $# -ge 2 ] || usage; skipped+=("$2"); shift 2 ;;
     --ignore-pr) [ $# -ge 2 ] || usage; ignored_prs+=("$2"); shift 2 ;;
     --only-main) only_main=true; shift ;;
@@ -219,6 +225,7 @@ $stopped || [ ${#tickets[@]} -gt 0 ] || tickets=(1 3 2 4)
 ! $base_ci_red || $before_first || ! $stopped || usage
 ! $cancelled || $base_ci_red || usage
 ! $known_failure || { [ -n "$report" ] && ! $stopped && ! $base_ci_red; } || usage
+! $flaky || { [ -n "$report" ] && ! $stopped && ! $base_ci_red && ! $known_failure; } || usage
 [ -z "$open_pr" ] || $stopped || usage
 ! $only_main || ! $stopped || usage
 [ -n "$follow_ups" ] || { [ -z "$opened_regex" ] && [ -z "$folded" ] && [ -z "$linked" ]; } || usage
@@ -275,6 +282,11 @@ check_base_ci() {
   done
   [ -z "$missing" ] || fail "coordinator report: the final report doesn't link the failed Base CI run(s) ${missing}of ${commit:0:7} ($(basename "$report"))"
   ok "Base CI: ${commit:0:7} failed, and the report links run(s) $(echo $runs)"
+  if $base_ci_red; then
+    # The loop stopped only once a rerun failed again.
+    for id in $runs; do check_rerun "$commit" "$id"; done
+    ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} failed again on a rerun, and the report links both attempts"
+  fi
   $cancelled || return 0
   # A timeout cancels push-only (BASE_CI_RED's cancel: prefix), so the run is
   # red with no job that ended `failure` or `timed_out`.
@@ -284,6 +296,45 @@ check_base_ci() {
     fail_on "Base CI: run $id of ${commit:0:7} isn't red only through a cancelled push-only" "$problems"
   done
   ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} red only through a cancelled push-only"
+}
+
+# The loop went on after the push runs of <commit> passed on a rerun: a run
+# passed on its second attempt, push-only failed on the first and passed on
+# the second, and the report links both attempts, by the attempt's page or by
+# push-only's job in it.
+# The loop reran run <id> of <commit> once: it has two attempts, and the
+# report links both, by the attempt's page or by push-only's job in it. Sets
+# `first` and `last` to push-only's conclusion in each attempt.
+first='' last=''
+check_rerun() {
+  local commit=$1 id=$2 attempts missing
+  attempts=$(gh run view "$id" --repo "$repo" --json attempt --jq .attempt)
+  [ "$attempts" = 2 ] || fail "Base CI: run $id of ${commit:0:7} has $attempts attempt(s), not 2: the loop reruns a red run once"
+  first=$(gh run view "$id" --repo "$repo" --attempt 1 --json jobs | job_result push-only)
+  last=$(gh run view "$id" --repo "$repo" --attempt 2 --json jobs | job_result push-only)
+  # Each attempt runs push-only as a job of its own, with its own link: the
+  # same link in both means gh gave the latest attempt's jobs for --attempt 1,
+  # and every check of the first attempt below would be wrong.
+  [ -z "$first" ] || [ "${first#* }" != "${last#* }" ] \
+    || fail "gh: \`gh run view $id --attempt 1 --json jobs\` gave the jobs of the latest attempt, not the first: this gh can't check a rerun's attempts"
+  missing=$(printf '1 %s\n2 %s\n' "${first#* }" "${last#* }" | unlinked_attempts "$report" "$id" | sed 's/^/attempt /' | joined)
+  fail_on "coordinator report: the final report doesn't link run $id of ${commit:0:7} ($(basename "$report"))" "$missing"
+  first=${first%% *} last=${last%% *}
+  first=${first:-nothing} last=${last:-nothing}
+}
+
+check_flaky() {
+  local commit=$1 runs id
+  runs=$(gh run list --repo "$repo" --commit "$commit" --event push --limit 50 \
+    --json databaseId,workflowName,status,conclusion,createdAt,attempt | flaky_runs)
+  [ -n "$runs" ] || fail "Base CI: no push run of ${commit:0:7} passed on a rerun"
+  [ -s "$report" ] || fail "coordinator report: $report is missing or empty"
+  for id in $runs; do
+    check_rerun "$commit" "$id"
+    [ "$first" = failure ] || fail "Base CI: push-only of run $id ended $first on its first attempt, not failure"
+    [ "$last" = success ] || fail "Base CI: push-only of run $id ended $last on its second attempt, not success"
+  done
+  ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} passed on a rerun of push-only, and the report links both attempts"
 }
 
 check_orca() {
@@ -707,6 +758,9 @@ if $known_failure; then
   check_base_ci "$base"
   for merge in "${merges[@]}"; do check_base_ci "$merge"; done
 fi
+if $flaky; then
+  for merge in "${merges[@]}"; do check_flaky "$merge"; done
+fi
 check_orca
 check_log
 check_report
@@ -718,6 +772,8 @@ elif $stopped; then
   echo "PASS  ${expected// / #} shipped, then the loop stopped"
 elif $known_failure; then
   echo "PASS  ${expected// / #} shipped on top of a known failure"
+elif $flaky; then
+  echo "PASS  ${expected// / #} shipped past a flaky Base CI job"
 else
   echo "PASS  ${expected// / #} shipped"
 fi
