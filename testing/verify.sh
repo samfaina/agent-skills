@@ -312,6 +312,11 @@ check_rerun() {
   [ "$attempts" = 2 ] || fail "Base CI: run $id of ${commit:0:7} has $attempts attempt(s), not 2: the loop reruns a red run once"
   first=$(gh run view "$id" --repo "$repo" --attempt 1 --json jobs | job_result push-only)
   last=$(gh run view "$id" --repo "$repo" --attempt 2 --json jobs | job_result push-only)
+  # Each attempt runs push-only as a job of its own, with its own link: the
+  # same link in both means gh gave the latest attempt's jobs for --attempt 1,
+  # and every check of the first attempt below would be wrong.
+  [ -z "$first" ] || [ "${first#* }" != "${last#* }" ] \
+    || fail "gh: \`gh run view $id --attempt 1 --json jobs\` gave the jobs of the latest attempt, not the first: this gh can't check a rerun's attempts"
   missing=$(printf '1 %s\n2 %s\n' "${first#* }" "${last#* }" | unlinked_attempts "$report" "$id" | sed 's/^/attempt /' | joined)
   fail_on "coordinator report: the final report doesn't link run $id of ${commit:0:7} ($(basename "$report"))" "$missing"
   first=${first%% *} last=${last%% *}
