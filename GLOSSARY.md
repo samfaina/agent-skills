@@ -30,14 +30,18 @@ _Avoid_: post-merge CI, main CI, push checks
 
 **Known failure**:
 A Base CI job that was already failing on the base branch before the first ticket, which the user chose to ship on top of. A job that was cancelled counts, when its run was red with no job that failed. It stays known until it passes once; a ticket that breaks it in a new way can't be told apart from it.
-_Avoid_: pre-existing failure, expected failure, flaky job
+_Avoid_: pre-existing failure, expected failure
+
+**Flaky job**:
+A Base CI job that failed on a commit and then passed when run again on the same commit, so its failure doesn't show that the commit broke it. A known failure is never a flaky job.
+_Avoid_: intermittent job, transient failure
 
 **External PR**:
 A PR whose head branch lives in another repo, such as a fork, or that belongs to a repo other than the one being shipped from. A PR from a collaborator's fork counts.
 _Avoid_: fork PR, foreign PR, third-party PR
 
 **Follow-up**:
-Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers each follow-up to the user with a suggested triage role, to open as a new issue labelled for a role or fold into an open same-code match; trouble with the loop itself is not a follow-up.
+Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket, or a flaky job the coordinator finds in Base CI. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers each follow-up to the user with a suggested triage role, to open as a new issue labelled for a role or fold into an open same-code match; trouble with the loop itself is not a follow-up.
 _Avoid_: pending ticket, leftover, TODO
 
 **Final report**:
