@@ -50,6 +50,8 @@ For each field, take the value from the first source that settles it:
 | PR title and body | `.github/pull_request_template.md` (or `.github/PULL_REQUEST_TEMPLATE/`) if present; otherwise the sections the last merged PRs share (`gh pr view <n> --json title,body`) |
 | Workers | no repo setting covers it, so it stays unsettled; the inferred value is `claude` for all roles |
 
+Whatever pattern Branch naming takes, the value written adds the template's sentence on the 40-character cap. The cap isn't a choice: a question about Branch naming offers patterns only, without the cap.
+
 A field is **settled** when one source gives one clear answer. Collect the unsettled ones, plus any inference resting on fewer than three examples, and ask the user about them, each question offering the inferred value first. Ask with your structured question tool and wait for the answers.
 
 Ask about Workers in two rounds. First ask whether every worker role uses the same agent or each role gets its own. Then ask for the Orca agent id: one question for all roles, or one per role. `orca orchestration worker-start --help` lists the ids Orca knows, such as `codex` and `opencode2` (OpenCode 2).
