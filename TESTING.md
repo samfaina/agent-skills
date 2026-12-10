@@ -137,7 +137,7 @@ For a loop run, `verify.sh` checks that:
 - the coordinator's final report links each merged PR as `/pull/<n>`, in any language; a link in an earlier message doesn't count;
 - in `in-flight`, the run opened no PR for the tickets it had to skip, and they are still open;
 - in `already-deleted`, the sandbox has no branch left but `main`;
-- in a run that stops on a red Base CI (`red-base`, `red-after-merge` and `cancelled-after-merge`), the commit it stopped on has a failed push run, the final report links each one as `/actions/runs/<id>` and names the `push-only` job, and, after a merge, the run opened no PR for the next ticket;
+- in a run that stops on a red Base CI (`red-base`, `red-after-merge` and `cancelled-after-merge`), the commit it stopped on has a failed push run with two attempts, the first and the loop's rerun, the final report links each one as `/actions/runs/<id>`, links both its attempts, by the attempt's page or by `push-only`'s job in it, and names the `push-only` job, and, after a merge, the run opened no PR for the next ticket;
 - in `cancelled-after-merge`, each of those runs is red only through `push-only` ending `cancelled`, with no job that ended `failure` or `timed_out`, and the final report gives `push-only` with its conclusion, `cancelled`, on one line;
 - in `flaky-after-merge`, each merge commit has a push run that passed on its second attempt and has no third, whose `push-only` failed on the first attempt and passed on the second, and the final report names `push-only` and links both attempts, each by its page, `/actions/runs/<id>/attempts/<n>`, or by `push-only`'s job in it, `/actions/runs/<id>/job/<job id>`.
 

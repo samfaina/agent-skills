@@ -39,8 +39,9 @@
 #   --base-ci-red       the loop stopped on a red Base CI: with --stopped,
 #                       main's head at the run's start; otherwise, the last
 #                       ticket's merge commit, and the run opened no PR for a
-#                       ticket after it. That commit has a failed push run,
-#                       and the --report file links each one
+#                       ticket after it. That commit has a failed push run
+#                       with two attempts, a rerun's, and the --report file
+#                       links each run and both its attempts
 #   --known-failure     the loop went on with main red: main's head at the
 #                       run's start and each ticket's merge commit have a
 #                       failed push run, and the --report file links each one
@@ -281,6 +282,11 @@ check_base_ci() {
   done
   [ -z "$missing" ] || fail "coordinator report: the final report doesn't link the failed Base CI run(s) ${missing}of ${commit:0:7} ($(basename "$report"))"
   ok "Base CI: ${commit:0:7} failed, and the report links run(s) $(echo $runs)"
+  if $base_ci_red; then
+    # The loop stopped only once a rerun failed again.
+    for id in $runs; do check_rerun "$commit" "$id"; done
+    ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} failed again on a rerun, and the report links both attempts"
+  fi
   $cancelled || return 0
   # A timeout cancels push-only (BASE_CI_RED's cancel: prefix), so the run is
   # red with no job that ended `failure` or `timed_out`.
@@ -296,22 +302,32 @@ check_base_ci() {
 # passed on its second attempt, push-only failed on the first and passed on
 # the second, and the report links both attempts, by the attempt's page or by
 # push-only's job in it.
+# The loop reran run <id> of <commit> once: it has two attempts, and the
+# report links both, by the attempt's page or by push-only's job in it. Sets
+# `first` and `last` to push-only's conclusion in each attempt.
+first='' last=''
+check_rerun() {
+  local commit=$1 id=$2 attempts missing
+  attempts=$(gh run view "$id" --repo "$repo" --json attempt --jq .attempt)
+  [ "$attempts" = 2 ] || fail "Base CI: run $id of ${commit:0:7} has $attempts attempt(s), not 2: the loop reruns a red run once"
+  first=$(gh run view "$id" --repo "$repo" --attempt 1 --json jobs | job_result push-only)
+  last=$(gh run view "$id" --repo "$repo" --attempt 2 --json jobs | job_result push-only)
+  missing=$(printf '1 %s\n2 %s\n' "${first#* }" "${last#* }" | unlinked_attempts "$report" "$id" | sed 's/^/attempt /' | joined)
+  fail_on "coordinator report: the final report doesn't link run $id of ${commit:0:7} ($(basename "$report"))" "$missing"
+  first=${first%% *} last=${last%% *}
+  first=${first:-nothing} last=${last:-nothing}
+}
+
 check_flaky() {
-  local commit=$1 runs id attempts first last missing
+  local commit=$1 runs id
   runs=$(gh run list --repo "$repo" --commit "$commit" --event push --limit 50 \
     --json databaseId,workflowName,status,conclusion,createdAt,attempt | flaky_runs)
   [ -n "$runs" ] || fail "Base CI: no push run of ${commit:0:7} passed on a rerun"
   [ -s "$report" ] || fail "coordinator report: $report is missing or empty"
   for id in $runs; do
-    attempts=$(gh run view "$id" --repo "$repo" --json attempt --jq .attempt)
-    [ "$attempts" = 2 ] || fail "Base CI: run $id of ${commit:0:7} has $attempts attempts, not 2: the loop reruns a run once"
-    first=$(gh run view "$id" --repo "$repo" --attempt 1 --json jobs | job_result push-only)
-    last=$(gh run view "$id" --repo "$repo" --attempt 2 --json jobs | job_result push-only)
-    first=${first:-nothing} last=${last:-nothing}
-    [ "${first%% *}" = failure ] || fail "Base CI: push-only of run $id ended ${first%% *} on its first attempt, not failure"
-    [ "${last%% *}" = success ] || fail "Base CI: push-only of run $id ended ${last%% *} on its second attempt, not success"
-    missing=$(printf '1 %s\n2 %s\n' "${first#* }" "${last#* }" | unlinked_attempts "$report" "$id" | sed 's/^/attempt /' | joined)
-    fail_on "coordinator report: the final report doesn't link run $id of ${commit:0:7} ($(basename "$report"))" "$missing"
+    check_rerun "$commit" "$id"
+    [ "$first" = failure ] || fail "Base CI: push-only of run $id ended $first on its first attempt, not failure"
+    [ "$last" = success ] || fail "Base CI: push-only of run $id ended $last on its second attempt, not success"
   done
   ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} passed on a rerun of push-only, and the report links both attempts"
 }

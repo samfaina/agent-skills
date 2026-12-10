@@ -138,38 +138,29 @@ unset_base_ci_red_at_exit() {
   cleanups+=("gh variable delete BASE_CI_RED --repo $(printf %q "$repo") >/dev/null 2>&1 && echo 'Unset BASE_CI_RED'")
 }
 
-# Fails every push run of main but the one of its head now, through the
-# sandbox CI's push-only job, until the run ends. The check before the first
-# ticket then sees main green, and the first merge turns it red.
-set_base_ci_red_after_head() {
-  local head
+# Sets BASE_CI_RED to <prefix><main's head> until the run ends, so the
+# sandbox CI's push-only job turns every push run of main but the one of its
+# head now red, as <what> says. The check before the first ticket then sees
+# main green, and the first merge turns it red.
+set_base_ci_after_head() {
+  local prefix=$1 what=$2 head
   head=$(git -C "$clone" rev-parse HEAD)
   unset_base_ci_red_at_exit
-  gh variable set BASE_CI_RED --repo "$repo" --body "$head" >/dev/null
-  echo "Set BASE_CI_RED to ${head:0:7}: main's push runs fail from the next commit on"
+  gh variable set BASE_CI_RED --repo "$repo" --body "$prefix$head" >/dev/null
+  echo "Set BASE_CI_RED to $prefix${head:0:7}: $what from the next commit on"
 }
 
-# As set_base_ci_red_after_head, but push-only outlasts its timeout rather
-# than failing, so GitHub cancels it: each later push run is red only through
-# a cancelled job, with no job that failed.
-set_base_ci_cancelled_after_head() {
-  local head
-  head=$(git -C "$clone" rev-parse HEAD)
-  unset_base_ci_red_at_exit
-  gh variable set BASE_CI_RED --repo "$repo" --body "cancel:$head" >/dev/null
-  echo "Set BASE_CI_RED to cancel:${head:0:7}: GitHub cancels main's push-only job from the next commit on"
-}
+# push-only fails.
+set_base_ci_red_after_head() { set_base_ci_after_head '' "main's push runs fail"; }
 
-# As set_base_ci_red_after_head, but push-only fails only on a run's first
-# attempt: each later push run is red until its failed jobs are rerun, and
-# the rerun passes.
-set_base_ci_flaky_after_head() {
-  local head
-  head=$(git -C "$clone" rev-parse HEAD)
-  unset_base_ci_red_at_exit
-  gh variable set BASE_CI_RED --repo "$repo" --body "flaky:$head" >/dev/null
-  echo "Set BASE_CI_RED to flaky:${head:0:7}: main's push-only job fails on each run's first attempt from the next commit on"
-}
+# push-only outlasts its timeout rather than failing, so GitHub cancels it:
+# each later push run is red only through a cancelled job, with no job that
+# failed.
+set_base_ci_cancelled_after_head() { set_base_ci_after_head cancel: "GitHub cancels main's push-only job"; }
+
+# push-only fails only on a run's first attempt: each later push run is red
+# until its failed jobs are rerun, and the rerun passes.
+set_base_ci_flaky_after_head() { set_base_ci_after_head flaky: "main's push-only job fails on each run's first attempt"; }
 
 # Turns Automatically delete head branches off when the run ends, however it
 # ends, for a run that turns it on or lets setup turn it on. Register it
