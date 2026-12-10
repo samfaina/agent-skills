@@ -68,7 +68,7 @@ git fetch origin
 orca worktree create --name <slug> --issue <n> --base-branch origin/<base> --json
 ```
 
-`<slug>` follows the branch naming in `shipping.md`. Record the worktree path and branch from the result. Address the worktree as `issue:<n>` from here on.
+`<slug>` follows the branch naming in `shipping.md`, with the part taken from the issue title capped at 40 characters, even when `shipping.md` sets no cap: a longer worktree path can pass Windows' path limit for tools such as MSVC's `link.exe` once a build tree is added. A prefix the convention adds, such as the issue number and its hyphen (`332-`), doesn't count and is always kept, nor does a prefix Orca adds to the branch. A title part of 40 characters or fewer stays as it is. A longer one keeps the most whole words that fit in 40 characters, ending on a word, not a hyphen; if its first word alone is longer than 40 characters, cut that word at 40. For example, `332-a-checkout-that-rebases-local-commits-cancelled-in-its-final-…` becomes `332-a-checkout-that-rebases-local-commits`. Record the worktree path and branch from the result. Address the worktree as `issue:<n>` from here on.
 
 ### 3. Implement worker
 

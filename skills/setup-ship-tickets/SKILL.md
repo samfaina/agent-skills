@@ -43,7 +43,7 @@ For each field, take the value from the first source that settles it:
 | Base branch | `defaultBranchRef` |
 | Merge method | the one method `mergeCommitAllowed` / `squashMergeAllowed` / `rebaseMergeAllowed` allows; with several allowed, it stays unsettled |
 | Merge approval | no repo setting covers it, so it stays unsettled; the inferred value is `ask` |
-| Branch naming | the pattern in `gh pr list --state all --limit 30 --json headRefName` |
+| Branch naming | the pattern in `gh pr list --state all --limit 30 --json headRefName`. The value written adds the template's 40-character cap on the part taken from the title, with its reason, whatever the pattern: the cap isn't a choice, so leave it out of the question's options |
 | After merge | `deleteBranchOnMerge: true` → "nothing"; otherwise the branch-deletion question below settles it |
 | CI | `pull_request` triggers in `.github/workflows/`, plus `gh pr view <recent-pr> --json statusCheckRollup` on two or three recent PRs to catch external checks. Checks found → `required`; none → `none` |
 | Base CI | `push` triggers in `.github/workflows/`: `wait` when any workflow has a `push` trigger that covers the base branch, with no `branches` filter or one that includes it, by name or glob, and no `branches-ignore` that excludes it (a bare `on: push` covers every branch); `none` otherwise, as for workflows that trigger only on `pull_request` |
