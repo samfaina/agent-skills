@@ -79,6 +79,10 @@ Pick **Stop** to fix the base branch first, then run the skill again. Pick **Go 
 
 The PR's checks were green, but the push runs of its merge commit failed on a job that wasn't already failing, as when the repo runs a wider set of jobs on the base branch than on PRs. The PR stays merged and the ticket closed. The final report gives the failed jobs and the run links. Read the failure (`gh run view <run-id> --log-failed`), then fix the base branch or revert the merge, and run the skill again for the tickets that are left.
 
+## The base branch is red, but no job failed
+
+A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The loop then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns nothing and doesn't guess whether GitHub or the code is at fault: a cancelled job is a check that didn't run, so you decide. To get the check, rerun the jobs that didn't pass (`gh run rerun <run-id> --failed`) and run the skill again once they're green.
+
 ## The loop waits 2 minutes after each merge
 
 **Base CI** is `wait`, which is also what a `shipping.md` without the field gets, and no CI ran on push to the base branch, so the coordinator waited for a run that never came. The final report marks the merge **no run**. If the repo runs no CI on push, set `Base CI: none` in `shipping.md`, or run `/setup-ship-tickets` again, which sets it from your workflows' `push` triggers. If the run was only filtered by `paths`, the wait is expected.

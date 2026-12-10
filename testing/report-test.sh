@@ -3,8 +3,8 @@
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
 # merge_approval_auto, after_merge_nothing,
-# plugin_version_regex, login_regex, failed_runs, marketplace_release,
-# plugin_folder, and check_logs, which runs
+# plugin_version_regex, login_regex, failed_runs, cancelled_only_problems,
+# marketplace_release, plugin_folder, and check_logs, which runs
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
 # Claude Code workers' transcripts, through check_workers. Also when
 # watch_coordinator, with which run.sh waits, stops waiting, against a stub of
@@ -695,6 +695,21 @@ cat > "$work/red-kinds.json" <<'EOF'
 EOF
 check "failed_runs: a run that timed out or couldn't start failed too" "$(printf '21\n22')" \
   "$(failed_runs < "$work/red-kinds.json")"
+
+# verify.sh's --cancelled (TESTING.md cancelled-after-merge): a failed run's
+# jobs, from `gh run view <id> --json jobs`, must show it red only through a
+# cancelled push-only, with no job that failed or timed out.
+jobs() { printf '{"jobs": [{"name": "test", "conclusion": "%s"}, {"name": "push-only", "conclusion": "%s"}]}' "$1" "$2"; }
+check "cancelled_only_problems: red only through a cancelled push-only" '' \
+  "$(jobs success cancelled | cancelled_only_problems push-only)"
+check "cancelled_only_problems: push-only failed rather than cancelled" 'push-only ended failure, not cancelled' \
+  "$(jobs success failure | cancelled_only_problems push-only)"
+check "cancelled_only_problems: another job failed" 'test ended failure, so the run is red through more than the cancelled push-only' \
+  "$(jobs failure cancelled | cancelled_only_problems push-only)"
+check "cancelled_only_problems: another job timed out" 'test ended timed_out, so the run is red through more than the cancelled push-only' \
+  "$(jobs timed_out cancelled | cancelled_only_problems push-only)"
+check "cancelled_only_problems: no push-only job" 'push-only ended nothing, not cancelled' \
+  "$(printf '{"jobs": [{"name": "test", "conclusion": "success"}]}' | cancelled_only_problems push-only)"
 
 # verify.sh's --setup-pr (TESTING.md 1.1): the PRs the run opened, from `gh
 # pr list --json number,state,headRefName`, filtered by the run's start.
