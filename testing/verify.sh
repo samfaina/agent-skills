@@ -129,7 +129,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
   echo "usage: verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> [--cleanup-refusable] [--base-ci-red [--cancelled]|--known-failure]] [--skipped <n>]… [--ignore-pr <n>]… [--only-main] [--follow-ups <n> [--opened <regex> <label>] [--folded <issue> <regex>] [--linked <file>]] [--main-lacks <path> <regex>]… [--main-only <dir> <name>]… [tickets…]" >&2
-  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red] --stopped [--open-pr <n>]" >&2
+  echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--absent-between <from> <regex> <to>]…]… [--report <file> --base-ci-red [--cancelled]] --stopped [--open-pr <n>]" >&2
   echo "       verify.sh <owner/repo> [options] --stopped [--open-pr <n>] <tickets…>" >&2
   echo "       verify.sh <owner/repo> [--since <time>] [--log <file> [--expect <regex>|--absent <regex>|--once <regex>|--expect-before <regex> <mark>]…]… --setup-pr [none] [--pr-files <path>…] [--pr-body <regex>]… [--field '<field>=<regex>']… [--changed-fields <field>…] [--template] [--hook-matches-skill] [--settings-hooks-only] [--settings-none] [--lf-attribute] [--delete-branch-on-merge true|false] [--label <name>]" >&2
   exit 1
@@ -277,11 +277,11 @@ check_base_ci() {
   ok "Base CI: ${commit:0:7} failed, and the report links run(s) $(echo $runs)"
   $cancelled || return 0
   # A timeout cancels push-only (BASE_CI_RED's cancel: prefix), so the run is
-  # red with no job the loop's first rule calls failed.
+  # red with no job that ended `failure` or `timed_out`.
   local problems
   for id in $runs; do
     problems=$(gh run view "$id" --repo "$repo" --json jobs | cancelled_only_problems push-only)
-    [ -z "$problems" ] || fail "Base CI: run $id of ${commit:0:7} isn't red only through a cancelled push-only: $(echo "$problems" | paste -sd ';' - | sed 's/;/; /g')"
+    fail_on "Base CI: run $id of ${commit:0:7} isn't red only through a cancelled push-only" "$problems"
   done
   ok "Base CI: run(s) $(echo $runs) of ${commit:0:7} red only through a cancelled push-only"
 }

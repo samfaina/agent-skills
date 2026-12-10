@@ -699,15 +699,15 @@ check "failed_runs: a run that timed out or couldn't start failed too" "$(printf
 # verify.sh's --cancelled (TESTING.md cancelled-after-merge): a failed run's
 # jobs, from `gh run view <id> --json jobs`, must show it red only through a
 # cancelled push-only, with no job that failed or timed out.
-jobs() { printf '{"jobs": [{"name": "test", "conclusion": "%s"}, {"name": "push-only", "conclusion": "%s"}]}' "$1" "$2"; }
+jobs_json() { printf '{"jobs": [{"name": "test", "conclusion": "%s"}, {"name": "push-only", "conclusion": "%s"}]}' "$1" "$2"; }
 check "cancelled_only_problems: red only through a cancelled push-only" '' \
-  "$(jobs success cancelled | cancelled_only_problems push-only)"
+  "$(jobs_json success cancelled | cancelled_only_problems push-only)"
 check "cancelled_only_problems: push-only failed rather than cancelled" 'push-only ended failure, not cancelled' \
-  "$(jobs success failure | cancelled_only_problems push-only)"
+  "$(jobs_json success failure | cancelled_only_problems push-only)"
 check "cancelled_only_problems: another job failed" 'test ended failure, so the run is red through more than the cancelled push-only' \
-  "$(jobs failure cancelled | cancelled_only_problems push-only)"
+  "$(jobs_json failure cancelled | cancelled_only_problems push-only)"
 check "cancelled_only_problems: another job timed out" 'test ended timed_out, so the run is red through more than the cancelled push-only' \
-  "$(jobs timed_out cancelled | cancelled_only_problems push-only)"
+  "$(jobs_json timed_out cancelled | cancelled_only_problems push-only)"
 check "cancelled_only_problems: no push-only job" 'push-only ended nothing, not cancelled' \
   "$(printf '{"jobs": [{"name": "test", "conclusion": "success"}]}' | cancelled_only_problems push-only)"
 
