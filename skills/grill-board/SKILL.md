@@ -69,7 +69,7 @@ EOF
 - `options`, with everything below that justifies them, are required when a question opens; a foreseen one can wait for them. The user can always answer in their own words, so "something else" is never an option.
 - `importance` tells the user where to spend their attention: `key` when changing the answer later is expensive and no option is clearly right, `taste` when it depends on what the user likes, `minor` when it can be changed later at no cost. Leave it out for any other question, which is most of them.
 - `why` is the main reason for what you recommend and `weakPoint` the worst thing about it. Every other option has `whyNot`: what makes it worse than the recommended one here, never its `detail` in other words. A key question adds `wouldChange`, the fact that would make you recommend another option. Each is one or two sentences.
-- `ratings` gives each option `good`, `fair` or `poor` on every axis. `good` always favours the option, so a low cost or a low risk is `good`. A taste question has no ratings: you can't score what the user likes.
+- `ratings` gives each option `good`, `fair` or `poor` on every axis. `good` always favours the option, so a low cost or a low risk is `good`. A taste question has no ratings: you can't rate what the user likes.
 - The text is shown as it is, with its line breaks and without Markdown.
 
 It opens the page in the browser and prints the grilling's name and its address. Give the user the address in one line, in case the browser didn't open, then wait for a send.
@@ -98,10 +98,10 @@ EOF
 - `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless.
-- `ratings` rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. After a change of axes, give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
+- `ratings` goes only with a send that changes the axes, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
 - An answer in the user's own words may leave something unsettled, or ask you something. Reply or ask what is missing in a new question that depends on it.
 
-A question the user was already asked stays as it is, apart from its ratings, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
+A question the user was already asked stays as it is, apart from its ratings when the axes change, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
 Then wait for the next send, as in step 4. Repeat until nothing is open or foreseen.
 

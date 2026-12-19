@@ -1,6 +1,7 @@
 {
   "questions": "Preguntas",
   "round": "Ronda {n}",
+  "finished": "Ronda terminada",
   "foreseen": "Previstas",
   "foreseenHint": "Solo las que se ven venir. Tus respuestas pueden abrir otras.",
   "waitsFor": "tras {questions}",

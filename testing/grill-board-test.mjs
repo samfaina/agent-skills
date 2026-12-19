@@ -241,7 +241,7 @@ test('the agent is told what is wrong with a question, and nothing is published'
   const late = { id: 'late', title: 'What if it is late?', ...choice('A', 'Refuse it') };
   for (const [question, message] of [
     [{ ...late, id: '' }, /id/], [{ ...late, title: ' ' }, /"late" needs a title/], [{ ...late, options: [] }, /"late".*options/], [{ ...late, recommended: 'C' }, /"late".*recommended/],
-    [{ ...late, options: [{ key: 'A' }] }, /"late".*option/], [{ ...late, options: [...choice('A', 'One').options, ...choice('A', 'Two').options] }, /"late".*option/], [{ ...late, options: 'A' }, /"late".*option/], [{ ...late, options: [{ key: 'A', title: 'Refuse it', detail: 3 }] }, /"late".*detail/],
+    [{ ...late, options: [{ key: 'A' }] }, /"late".*option/], [{ ...late, options: [...choice('A', 'One').options, ...choice('A', 'Two').options] }, /"late".*option/], [{ ...late, options: 'A' }, /"late".*option/], [{ ...late, options: [{ key: 'A', title: 'Refuse it', detail: 3 }] }, /"late".*detail/], [{ ...late, options: [{ key: 'A', title: 'Refuse it', detail: null }] }, /"late".*detail/],
     [{ ...late, body: 3 }, /"late".*body/], [{ ...late, dependsOn: ['nope'] }, /"late".*"nope"/], [{ ...late, dependsOn: 'who' }, /"late".*dependsOn/], [{ ...late, dependsOn: ['late'] }, /wait for each other/],
   ]) assert.match(await refused(['publish', grilling], { questions: [question] }), message);
   assert.match(await refused(['publish', grilling], { questions: [{ ...late, dependsOn: ['lost'] }, { ...lost, dependsOn: ['late'] }] }), /wait for each other/);
@@ -309,8 +309,10 @@ test("options are rated on the grilling's axes, except in taste questions", asyn
   const rated = ratings => ({ questions: [{ ...late, options: [{ ...late.options[0], ratings }] }] });
   for (const [ratings, message] of [
     [undefined, /"late".*"A".*Speed, Risk/], [{ Speed: 'good' }, /"late".*"A".*Risk/], [{ Speed: 'good', Risk: 'fair', Cost: 'good' }, /"late".*"A".*"Cost"/],
-    [{ Speed: 'good', Risk: 7 }, /"late".*"A".*good, fair, poor/], ['good', /"late".*ratings/],
+    [{ Speed: 'good', Risk: 7 }, /"late".*"A".*good, fair, poor/], ['good', /"late".*ratings/], [null, /"late".*ratings/],
   ]) assert.match(await refused(['publish', grilling], rated(ratings)), message);
+  // The ratings the user is looking at change only with the axes.
+  assert.match(await refused(['publish', grilling], { ratings: { who: { A: { Speed: 'poor' } } } }), /axes/);
   assert.match(await refused(['publish', grilling], { questions: [{ ...late, importance: 'taste' }] }), /"late".*taste/);
   await ok(['publish', grilling], { questions: [name] });
 

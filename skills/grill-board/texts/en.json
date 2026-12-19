@@ -1,6 +1,7 @@
 {
   "questions": "Questions",
   "round": "Round {n}",
+  "finished": "Round finished",
   "foreseen": "Foreseen",
   "foreseenHint": "Only the ones in sight. Your answers can open others.",
   "waitsFor": "after {questions}",

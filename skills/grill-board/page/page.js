@@ -75,13 +75,6 @@ function block(key, title, questions, { mark = null, byDefault, hint = null }, i
     h('div', { class: 'body', id: `block-${key}` }, h('div', {}, hint, questions.map(item))));
 }
 
-// The state of a round, seen without unfolding it, with its questions' icons.
-function roundIcon({ finished }, questions) {
-  const left = questions.filter(q => q.state === 'open');
-  const name = finished ? 'decided' : !left.length || left.some(q => answerable(q) && !prepared[q.id]) ? null : left.some(answerable) ? 'prepared' : 'sent';
-  return name && icon(name, t(name));
-}
-
 function showList() {
   const current = question(selected), related = [...current.dependsOn, ...opensWith(selected).map(q => q.id)];
   const item = q => h('button', { class: `item ${q.state}${related.includes(q.id) ? ' related' : ''}`, 'data-key': q.id, 'aria-current': q.id === selected && 'true', onclick: () => select(q.id) },
@@ -90,7 +83,7 @@ function showList() {
   fill('list',
     board.rounds.map(round => {
       const questions = board.questions.filter(q => q.round === round.number);
-      return block(round.number, t('round', { n: round.number }), questions, { mark: roundIcon(round, questions), byDefault: questions.some(q => q.state === 'open' || q.id === selected) }, item);
+      return block(round.number, t('round', { n: round.number }), questions, { mark: round.finished && icon('decided', t('finished')), byDefault: questions.some(q => q.state === 'open' || q.id === selected) }, item);
     }),
     foreseen.length > 0 && block('foreseen', t('foreseen'), foreseen, { byDefault: true, hint: h('p', {}, t('foreseenHint')) }, item));
   animate(before);
@@ -132,7 +125,20 @@ const reasons = (q, o) => h('span', { class: 'reasons' }, o.key === q.recommende
 const rating = ([axis, value]) => h('span', { class: `rating r-${value}`, title: t(value) }, axis, h('span', { role: 'img', 'aria-label': t(value) }, h('i'), h('i'), h('i')));
 const ratings = o => Object.keys(o.ratings).length > 0 && h('span', { class: 'ratings' }, Object.entries(o.ratings).map(rating));
 
+// Where the user was in the question on screen, to leave them there when an
+// update fills it again: how far they had scrolled, and the cursor in their text.
+let filled = null;
+function place() {
+  const areas = ['.ask', '.scroll'].map(name => document.querySelector(name)?.scrollTop), { selectionStart, selectionEnd } = $('own') ?? {};
+  return () => {
+    ['.ask', '.scroll'].forEach((name, i) => { document.querySelector(name).scrollTop = areas[i]; });
+    if (selectionStart !== undefined) $('own')?.setSelectionRange(selectionStart, selectionEnd);
+  };
+}
+
 function showQuestion() {
+  const goBack = filled === selected && place();
+  filled = selected;
   const q = question(selected), given = q.decision ?? q.sent, locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
@@ -151,6 +157,7 @@ function showQuestion() {
   if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
   shown = signature();
   showAnswer();
+  if (goBack) goBack();
 }
 
 // What changes in the question while it is being answered. The box the user
@@ -173,6 +180,7 @@ function editAxes() {
   box.value = (preparedAxes ?? board.axes).join('\n');
   fill('axes', h('form', { method: 'dialog', onsubmit: () => prepareAxes(box.value.split('\n')) }, h('h2', {}, t('axes')), h('p', {}, t('axesHint')), box,
     h('div', {}, h('button', { class: 'link', type: 'button', onclick: () => $('axes').close() }, t('cancel')), h('button', { class: 'send' }, t('useAxes')))));
+  $('axes').setAttribute('aria-label', t('axes'));
   $('axes').showModal();
 }
 

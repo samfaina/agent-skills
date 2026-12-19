@@ -41,7 +41,7 @@ function readAxes(axes) {
 }
 
 const RATINGS = ['good', 'fair', 'poor'];
-const isRated = question => question.importance !== 'taste' && stateOf(question) !== 'decided';
+const needsRatings = question => question.importance !== 'taste' && stateOf(question) !== 'decided';
 const missingAxes = (record, option) => record.axes.filter(axis => !Object.hasOwn(option.ratings, axis));
 const keepAxes = (ratings, axes) => Object.fromEntries(axes.filter(axis => Object.hasOwn(ratings, axis)).map(axis => [axis, ratings[axis]]));
 
@@ -50,7 +50,7 @@ function checkRatings(record) {
   for (const question of record.questions) for (const option of question.options) {
     const what = `Question "${question.id}": option "${option.key}"`;
     if (question.importance === 'taste' && Object.keys(option.ratings).length) refuse(`${what} can't have ratings: it is a question of taste.`);
-    if (!isRated(question)) continue;
+    if (!needsRatings(question)) continue;
     const missing = missingAxes(record, option), extra = Object.keys(option.ratings).filter(axis => !record.axes.includes(axis));
     if (extra.length) refuse(`${what} is rated on "${extra.join('", "')}", and the axes are ${record.axes.join(', ')}.`);
     if (missing.length) refuse(`${what} needs "ratings" on ${missing.join(', ')}.`);
@@ -117,7 +117,7 @@ function handle(record) {
   for (const answer of next.answers) find(record, answer.question).decision = answerOf(answer);
   if (!next.axes) return;
   record.axes = next.axes;
-  for (const question of record.questions.filter(isRated)) for (const option of question.options) option.ratings = keepAxes(option.ratings, record.axes);
+  for (const question of record.questions.filter(needsRatings)) for (const option of question.options) option.ratings = keepAxes(option.ratings, record.axes);
 }
 
 // The send the agent has to handle: the same one until it publishes that it has.
@@ -130,7 +130,7 @@ export function nextSend(before) {
   });
   handle(record);
   // With other axes, also the questions the agent has to rate again on them.
-  const unrated = record.questions.filter(q => isRated(q) && q.options.some(o => missingAxes(record, o).length));
+  const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
   return { send: next.id, answers, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes, unrated: unrated.map(q => q.id) }) };
 }
 
@@ -149,9 +149,9 @@ function readQuestion(input, old) {
   if (!isText(title)) refuse(`${what} needs a title.`);
   if (typeof body !== 'string') refuse(`${what}: its body must be a text.`);
   if (!IMPORTANCE.includes(importance)) refuse(`${what}: its importance must be one of ${IMPORTANCE.join(', ')}.`);
-  if (!isList(options) || !options.every(o => isObject(o) && isText(o.key) && isText(o.title) && typeof (o.detail ?? '') === 'string')) refuse(`${what}: its options must be a list, each option with a key, a title and, if it needs one, a detail.`);
+  if (!isList(options) || !options.every(o => isObject(o) && isText(o.key) && isText(o.title) && ['string', 'undefined'].includes(typeof o.detail))) refuse(`${what}: its options must be a list, each option with a key, a title and, if it needs one, a detail.`);
   for (const option of options) onlyFields(`${what}: an option`, option, ['key', 'title', 'detail', 'whyNot', 'ratings']);
-  if (!options.every(o => isObject(o.ratings ?? {}))) refuse(`${what}: the ratings of an option must be an object, with a rating for each axis.`);
+  if (!options.every(o => o.ratings === undefined || isObject(o.ratings))) refuse(`${what}: the ratings of an option must be an object, with a rating for each axis.`);
   const keys = options.map(o => o.key);
   if (new Set(keys).size < keys.length) refuse(`${what}: two options have the same key.`);
   if (keys.length) {
@@ -162,8 +162,12 @@ function readQuestion(input, old) {
     if (typeof wouldChange !== 'string') refuse(`${what}: "wouldChange" must be a text.`);
   }
   for (const { key, detail = '', whyNot } of options) {
-    if (key === recommended ? whyNot !== undefined : !isText(whyNot)) refuse(`${what}: option "${key}" ${key === recommended ? 'is the one you recommend, so it can\'t have' : 'needs'} "whyNot".`);
-    if (whyNot && plain(whyNot) === plain(detail)) refuse(`${what}: the "whyNot" of option "${key}" repeats its detail. Say what makes it worse than the one you recommend.`);
+    if (key === recommended) {
+      if (whyNot !== undefined) refuse(`${what}: option "${key}" is the one you recommend, so it can't have "whyNot".`);
+      continue;
+    }
+    if (!isText(whyNot)) refuse(`${what}: option "${key}" needs "whyNot", what makes it worse than the one you recommend.`);
+    if (plain(whyNot) === plain(detail)) refuse(`${what}: the "whyNot" of option "${key}" repeats its detail. Say what makes it worse than the one you recommend.`);
   }
   if (!isList(dependsOn)) refuse(`${what}: dependsOn must be a list of question ids.`);
   return { id, title, body, importance, options: options.map(o => ({ detail: '', ratings: {}, ...o })), recommended, why, weakPoint, wouldChange, dependsOn };
@@ -185,9 +189,10 @@ function checkDependencies(record) {
   if (left.length) refuse(`These questions wait for each other: ${left.map(q => `"${q.id}"`).join(', ')}.`);
 }
 
-// Ratings for questions already on the board, by question and option. The axes
-// they leave out keep the rating they had.
-function rate(record, ratings) {
+// Ratings on the axes the user has just changed, by question and option. The
+// axes they leave out keep the rating they had.
+function rate(record, ratings, changedAxes) {
+  if (Object.keys(ratings).length && !changedAxes) refuse('The ratings of what is on the board change only with a send that changes the axes.');
   for (const [id, byOption] of Object.entries(ratings)) {
     const question = find(record, id), what = `The ratings of question "${id}"`;
     if (!question || stateOf(question) === 'decided') refuse(`${what} can't change: it ${question ? 'is decided' : "isn't on the board"}.`);
@@ -210,7 +215,8 @@ export function publish(before, input) {
     const next = firstUnhandled(record);
     if (next?.id !== handledSend) refuse(`There is no send "${handledSend}" to handle. ${next ? `The one to handle is "${next.id}".` : 'All of them are handled.'}`);
     handle(record);
-  }
+    rate(record, ratings, next.axes);
+  } else rate(record, ratings);
   for (const id of drop) {
     if (!idsIn(record, 'foreseen').includes(id)) refuse(`Question "${id}" can't be dropped: it isn't a foreseen question.`);
     record.questions.splice(record.questions.indexOf(find(record, id)), 1);
@@ -221,7 +227,6 @@ export function publish(before, input) {
     else if (stateOf(old) === 'foreseen') Object.assign(old, question);
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
-  rate(record, ratings);
   checkRatings(record);
   checkDependencies(record);
   // What opens without a send joins the round the user is answering, if any.
@@ -248,7 +253,7 @@ export function summary(before, after) {
 }
 
 // A round is finished when nothing in it is open. One that ends with nothing
-// decided isn't: its questions were left for later, not settled.
+// decided isn't: all it has are deferred questions.
 function rounds(record) {
   const numbers = [...new Set(record.questions.map(q => q.round).filter(Boolean))].sort((a, b) => a - b);
   return numbers.map(number => {
