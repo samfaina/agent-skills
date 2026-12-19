@@ -69,7 +69,7 @@ Both installers get the latest release, never `main`: work merged since that rel
 
 ## Asking you a question
 
-Setup asks about the fields it can't settle, whether to create a missing `ready-for-agent` label (or the label `docs/agents/triage-labels.md` maps that role to), to turn on GitHub's branch deletion, to add or update the merge hook or remove the old merge rule, and for your go-ahead before it commits. With Merge approval `ask`, the loop asks before each merge, and after the final report it asks about each follow-up on its own, suggesting the label to open it with. Workers' questions that the coordinator can't answer from the ticket and the repo reach you the same way.
+Setup asks about the fields it can't settle, whether to create a missing `ready-for-agent` label (or the label `docs/agents/triage-labels.md` maps that role to), to turn on GitHub's branch deletion, to add or update the merge hook or remove the old merge rule, and for your go-ahead before it commits. With Merge approval `ask`, the loop asks before each merge, and after the final report it asks about each follow-up on its own, recommending to open it with a label, fold it into an open issue, or skip it. Workers' questions that the coordinator can't answer from the ticket and the repo reach you the same way.
 
 | Harness | How setup and the coordinator ask |
 | --- | --- |
@@ -77,7 +77,7 @@ Setup asks about the fields it can't settle, whether to create a missing `ready-
 | OpenCode | The `question` tool. |
 | Others | Plain text in the session. Reply in the chat. |
 
-The loop asks with the question tool also in a run without a terminal, such as `claude -p`, and takes what the tool returns as your answer. In a harness with no question tool, or when the tool comes back without an answer, four of its questions take a set answer instead: on an older version or a red base branch, the loop stops before the first ticket; a named ticket already in flight is skipped; and the follow-ups are only listed, each with its suggested label, none opened or folded.
+The loop asks with the question tool also in a run without a terminal, such as `claude -p`, and takes what the tool returns as your answer. In a harness with no question tool, or when the tool comes back without an answer, four of its questions take a set answer instead: on an older version or a red base branch, the loop stops before the first ticket; a named ticket already in flight is skipped; and the follow-ups are only listed, each with the recommended option and its reason, none opened or folded.
 
 ## Waiting on CI and workers
 

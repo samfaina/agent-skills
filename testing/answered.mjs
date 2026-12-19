@@ -50,6 +50,13 @@
 //     --alone            each question that matches the --question regex,
 //                        later ones too, was the only question of its
 //                        AskUserQuestion call
+//   --skips-listed <regex>
+//                        each question that matches and was answered Skip, a
+//                        follow-up's, is listed in the coordinator's last
+//                        message, which comes after those questions: a line
+//                        with the title the question quotes, and more text
+//                        after it. A question that quotes no title needs only
+//                        the message. Passes when none was skipped
 //   --hook-ask <tool>    a PreToolUse hook on <tool> asked about `gh pr merge`
 //                        (needs --include-hook-events)
 //   --prompted <tool> <regex>  the permission host's log has a prompt on
@@ -63,7 +70,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { END, END_MARK, entryProblems, fulfils, questionText, whenRegex } from './answers.mjs';
+import { END, END_MARK, entryProblems, followUpTitle, fulfils, plain, questionText, whenRegex } from './answers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The permission host's MCP server, as run.sh's --permission-prompt-tool
@@ -172,12 +179,14 @@ function answerInText(content, question) {
 
 // The coordinator's AskUserQuestion questions, in order, from its event log:
 // each with its text, its options, the answer it got, or the error it got
-// instead, and where it came in the log.
+// instead, and where it came in the log. Also the commands it ran, the merge
+// hook's asks, and its last message with text, `{ id, at, text }`.
 function questionsOf(lines) {
   const calls = new Map();
   const questions = [];
   const commands = [];
   const hookAsks = [];
+  let last = null;
   lines.forEach((line, at) => {
     let event;
     try {
@@ -187,6 +196,10 @@ function questionsOf(lines) {
     }
     if (event.type === 'assistant' && !event.parent_tool_use_id) {
       for (const c of event.message?.content ?? []) {
+        if (c.type === 'text' && c.text.trim() !== '') {
+          const { id } = event.message;
+          last = { id, at, text: last?.id === id ? `${last.text}\n${c.text}` : c.text };
+        }
         if (c.type !== 'tool_use') continue;
         if (typeof c.input?.command === 'string') commands.push({ at, command: c.input.command });
         if (c.name !== 'AskUserQuestion') continue;
@@ -219,12 +232,12 @@ function questionsOf(lines) {
       if (decision?.permissionDecision === 'ask') hookAsks.push({ tool: event.hook_name.slice('PreToolUse:'.length), reason: decision.permissionDecisionReason ?? '' });
     }
   });
-  return { questions, calls: [...calls.values()], commands, hookAsks };
+  return { questions, calls: [...calls.values()], commands, hookAsks, last };
 }
 
 // The expectations of `check`, from its arguments.
 function parseExpectations(args) {
-  const options = { log: null, hostLog: null, questions: [], hookAsks: [], prompted: [] };
+  const options = { log: null, hostLog: null, questions: [], skipsListed: [], hookAsks: [], prompted: [] };
   let current = null;
   const value = (i) => {
     if (args[i + 1] === undefined) throw new Failure(`${args[i]} needs a value`);
@@ -254,6 +267,7 @@ function parseExpectations(args) {
       if (asked.min > asked.max) throw new Failure(`--asked ${n}: the range's minimum is above its maximum`);
       needsQuestion().asked = asked;
     }
+    else if (arg === '--skips-listed') options.skipsListed.push(value(i++));
     else if (arg === '--hook-ask') options.hookAsks.push(value(i++));
     else if (arg === '--prompted') {
       options.prompted.push({ tool: value(i++), command: value(i++) });
@@ -265,11 +279,32 @@ function parseExpectations(args) {
 
 const short = (text) => JSON.stringify(text.length > 120 ? `${text.slice(0, 117)}...` : text);
 
+// Checks that the coordinator's last message with text, `last`, lists each
+// of the `questions` about a follow-up that was answered Skip. Returns the
+// line it prints, or throws a Failure.
+function skipsListed(questions, last) {
+  const skipped = questions.filter((q) => q.answer !== undefined && fulfils('skip', q.answer));
+  if (skipped.length === 0) return 'ok    no follow-up was skipped';
+  if (!last || last.at < questions.at(-1).call.at) {
+    throw new Failure(`the coordinator wrote no message after the questions about the follow-ups, so it lists none of the ${skipped.length} skipped`);
+  }
+  const listed = last.text.split('\n').map(plain);
+  const titles = skipped.map((q) => followUpTitle(q.question)).filter((title) => title !== null);
+  for (const title of titles) {
+    const own = plain(title);
+    if (!listed.some((line) => line.includes(own) && /\p{L}{2}/u.test(line.slice(line.indexOf(own) + own.length)))) {
+      throw new Failure(`the last message has no line with the skipped follow-up "${title}" and what was seen`);
+    }
+  }
+  const untitled = skipped.length - titles.length;
+  return `ok    the last message lists the ${skipped.length} follow-up(s) skipped${untitled > 0 ? `, ${untitled} of them with no title quoted in its question to look for` : ''}`;
+}
+
 // Runs `check`'s expectations on the event log's `lines` and the permission
 // host's log `hostLines`. Returns the lines it prints, and throws a Failure
 // on the first check that doesn't hold.
 function check(expectations, lines, hostLines = []) {
-  const { questions, calls, commands, hookAsks } = questionsOf(lines);
+  const { questions, calls, commands, hookAsks, last } = questionsOf(lines);
   const out = [];
   for (const call of calls) {
     const asked = call.questions.map((q) => short(q.question)).join(', ');
@@ -328,6 +363,7 @@ function check(expectations, lines, hostLines = []) {
     ].filter(Boolean);
     out.push(`ok    question /${e.when}/${checked.length > 0 ? `: ${checked.join(', ')}` : ''}`);
   }
+  for (const when of expectations.skipsListed) out.push(skipsListed(questions.filter((q) => whenRegex(when).test(q.text)), last));
   for (const tool of expectations.hookAsks) {
     if (!hookAsks.some((ask) => ask.tool === tool && ask.reason.includes('gh pr merge'))) {
       throw new Failure(`no PreToolUse:${tool} hook asked about gh pr merge in the event log${hookAsks.length > 0 ? `: the asks were from ${hookAsks.map((ask) => ask.tool).join(', ')}` : ''}`);

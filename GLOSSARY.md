@@ -41,7 +41,7 @@ A PR whose head branch lives in another repo, such as a fork, or that belongs to
 _Avoid_: fork PR, foreign PR, third-party PR
 
 **Follow-up**:
-Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket, or a flaky job the coordinator finds in Base CI. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers each follow-up to the user with a suggested triage role, to open as a new issue labelled for a role or fold into an open same-code match; trouble with the loop itself is not a follow-up.
+Work in the repo being shipped that a worker finds already wrong on the base branch before its ticket's first commit, such as a bug it saw in passing, or that a fix worker's reason asks for outside the ticket, or a flaky job the coordinator finds in Base CI. A review finding about code the ticket's diff introduced is part of the ticket, not a follow-up. The coordinator offers each follow-up to the user, to open as a new issue labelled for a triage role, fold into an open issue about the same work or code, or skip, and recommends one of the three: it recommends opening only a follow-up worth an issue, one that shows a failure someone can hit, that the user asked for, or that is a flaky job. Trouble with the loop itself is not a follow-up.
 _Avoid_: pending ticket, leftover, TODO
 
 **Final report**:
@@ -49,11 +49,11 @@ The coordinator's message once the loop ends, finished or stopped, listing each 
 _Avoid_: summary, last message
 
 **Same-code match**:
-An issue about the same code as a follow-up, though not necessarily the same work: unlike a possible duplicate, it can be a different symptom of that code. The Gather step of the loop's Follow-ups sets how the coordinator finds them.
+An issue about the same code as a follow-up, though not necessarily the same work: unlike a possible duplicate, it can be a different symptom of that code. An open issue with the same parent, about the same part of the product, counts too. The Gather step of the loop's Follow-ups sets how the coordinator finds them.
 _Avoid_: related issue, overlap
 
 **Fold**:
-Posting a follow-up as one comment on an open same-code match, instead of opening a new issue. The issue's body and labels stay as they were.
+Posting a follow-up as one comment on an open possible duplicate or same-code match, instead of opening a new issue. The issue's body and labels stay as they were.
 _Avoid_: merge, append, attach
 
 **Triage role**:

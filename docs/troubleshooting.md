@@ -87,7 +87,7 @@ A run can be red with no job that failed: its jobs that didn't pass ended `cance
 
 ## A Base CI job was flaky
 
-A Base CI job failed, and passed when the coordinator reran it on the same commit (`gh run rerun <run-id> --failed`). Its failure doesn't show that the commit broke it, so the loop went on. The final report marks the Base CI result **flaky**, with the job, the links to both attempts, and the job's result in the previous push run. After the report, the coordinator offers the flaky job as a follow-up, with `ready-for-agent` suggested: opened that way, its brief asks an agent to reproduce the failure, name its cause and make the job deterministic.
+A Base CI job failed, and passed when the coordinator reran it on the same commit (`gh run rerun <run-id> --failed`). Its failure doesn't show that the commit broke it, so the loop went on. The final report marks the Base CI result **flaky**, with the job, the links to both attempts, and the job's result in the previous push run. After the report, the coordinator offers the flaky job as a follow-up, which is always worth an issue: it recommends opening it as `ready-for-agent`, or folding it into an open issue that already covers it. Opened as `ready-for-agent`, its brief asks an agent to reproduce the failure, name its cause and make the job deterministic.
 
 The coordinator reruns a run once at most, and never for known failures alone. A known failure that passes on the rerun stops being known, but isn't a flaky job.
 

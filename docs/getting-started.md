@@ -66,7 +66,7 @@ Each ticket is one GitHub issue that a worker can finish without asking around:
 - **Links to specs or parent issues** when the ticket depends on them. The worker reads what the issue links.
 - **Dependencies** as GitHub blocking links, or `Blocked by: #12, #15` lines in the body. A ticket ships only once all its blockers are closed.
 
-Label the ones that are ready `ready-for-agent`, or the label `docs/agents/triage-labels.md` maps that role to, or pass issue numbers to the skill. After each run, the loop asks you about each follow-up its workers found, suggesting whether it needs triage or is ready for an agent, and opens it with the label you pick.
+Label the ones that are ready `ready-for-agent`, or the label `docs/agents/triage-labels.md` maps that role to, or pass issue numbers to the skill. After each run, the loop asks you about each follow-up its workers found, and recommends whether to open it as an issue, and with which label, fold it into an open one, or skip it. You pick. See [Follow-ups](how-it-works#follow-ups).
 
 ## Ship
 
