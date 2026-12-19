@@ -123,16 +123,16 @@ Then wait for the next send, as in step 4. Repeat until nothing is open or fores
 
 ## 6. Close
 
-Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing in the repo until they do.
+Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing in the repo until they do.
 
 ## Resume a grilling
 
-The record has everything that was asked and answered, so the old conversation isn't needed. But the repo may have moved on since, and where they disagree **the repo wins**. Check that first, while the page is still closed.
+The record has everything that was asked and answered, but the repo may have moved on since. Where they disagree **the repo wins**, so check that first, while the page is still closed.
 
-1. Load `grilling`, and read the record that `show <grilling>` prints. `title`, `language` and `axes` still hold, and `commit` is where the repo was when the grilling started, or `null` if it had no commits. Outside a repo there is nothing to compare: just open the page, as in the last point.
+1. Load `grilling`, and read the record that `show <grilling>` prints. `title`, `language` and `axes` still hold, and `commit` is where the repo was when the grilling started, or `null` if that isn't known. Outside a repo there is nothing to compare, so skip the next two.
 2. Compare every decision, and what each open or foreseen question takes for granted, with the repo as it is now: the code, the glossary, the ADRs and the commits since (`git log --oneline <commit>..HEAD`, and `git diff --stat <commit>` for the whole difference with the files as they are). Without a commit, or if git no longer has it, compare with the repo alone. You are done when you can say of each one whether the repo agrees, disagrees or says nothing. One it says nothing about stands.
 3. Where the repo disagrees:
-   - **It settles the matter:** tell the user in the terminal what was decided and what the repo says now, with the file, ADR or commit that shows it. The board goes on showing the old answer, since only a send decides, but from here on work from what the repo says, also when you [close](#6-close). Rewrite or drop the foreseen questions it changes.
+   - **It settles the matter:** tell the user in the terminal what was decided and what the repo says now, with the file, ADR or commit that shows it. The board goes on showing the old answer, since only a send decides, but from here on work from what the repo says. Rewrite or drop the foreseen questions it changes. An open one can't be changed or taken back: publish a corrected question that says which one it replaces, and tell the user to leave the old one unanswered.
    - **You can't tell which should stand**, such as when the change looks unfinished or breaks another decision: publish a new question about it, without `send`, that depends on the decision in doubt and says what the repo does now.
 4. Open the page and give the user its address:
 

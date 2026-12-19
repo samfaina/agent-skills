@@ -97,9 +97,10 @@ async function openPage(url) {
   page.until = check => until(() => page.board && check(page.board) && page.board, `the page to show ${check}`);
   page.question = id => page.board.questions.find(q => q.id === id);
   page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
-  page.send = (answers, axes) => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify({ answers, axes }) });
-  // What the user has prepared and not sent: the page keeps it as they go, and reads it when it opens.
-  page.prepare = drafts => fetch(new URL('/drafts', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(drafts) });
+  const post = (path, body) => fetch(new URL(path, url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(body) });
+  page.send = (answers, axes) => post('/sends', { answers, axes });
+  // What the user has prepared and not sent: the page tells each change, and reads it all when it opens.
+  page.prepare = changes => post('/drafts', changes);
   page.prepared = () => draftsAt(url);
   await page.until(() => true);
   return page;
@@ -533,7 +534,7 @@ test('a grilling is resumed from another worktree, with what was decided, sent a
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   // The session ends with a send read and not handled, and something prepared.
   await page.send([{ question: 'who', text: 'Anyone, with the email' }]);
-  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'], saved: 7 };
+  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'] };
   assert.equal((await page.prepare(drafts)).status, 200);
   page.close();
   await opened();
@@ -560,21 +561,23 @@ test('a grilling is resumed from another worktree, with what was decided, sent a
 
 test('what the user prepares stays apart from the record until they send it', async () => {
   const { ok, url, grilling, page } = await begin();
-  assert.equal(await page.prepared(), null);
-  await page.prepare({ answers: { who: { text: 'Any' } }, axes: null, saved: 1 });
-  await page.prepare({ answers: { who: { text: 'Any customer' } }, axes: null, saved: 2 });
-  assert.deepEqual((await page.prepared()).answers, { who: { text: 'Any customer' } });
+  assert.deepEqual(await page.prepared(), { answers: {}, axes: null });
+  // A change leaves the rest alone, so two browsers don't write over each other.
+  for (const change of [{ answers: { who: { text: 'Any' } } }, { answers: { when: { option: 'A' } } }, { axes: ['Cost'] }, { answers: { who: { text: 'Any customer' } } }]) await page.prepare(change);
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' }, when: { option: 'A' } }, axes: ['Cost'] });
+  await page.prepare({ answers: { when: null }, axes: null });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null });
   assert.doesNotMatch(JSON.stringify(await ok(['show', grilling])), /Any customer/);
   assert.equal(await ok(['wait', grilling, '1']), null);
   // What is sent is taken out, and the rest stays.
-  await page.prepare({ answers: { who: { text: 'Any customer' }, when: { option: 'B' } }, axes: ['Cost'], saved: 3 });
+  await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
   await page.send([{ question: 'when', option: 'B' }]);
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: ['Cost'], saved: 3 });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: ['Cost'] });
   await page.send([], ['Cost']);
   assert.equal((await page.prepared()).axes, null);
   // Even when the page was still telling what it had before the send.
-  await page.prepare({ answers: { who: { text: 'Any customer' }, when: { option: 'B' } }, axes: ['Cost'], saved: 3 });
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null, saved: 3 });
+  await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null });
   // Only the page prepares.
   assert.equal((await fetch(new URL('/drafts', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
 });
@@ -694,7 +697,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   assert.equal(await text('#clock'), '');
 });
 
-test('in a browser, what was prepared is still there after closing the tab, after resuming, and in another tab', { skip: noBrowser }, async t => {
+test('in a browser, what was prepared is still there after closing the tab, after resuming, and with the board open twice', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
   const visit = async (profile, address) => {
     const user = await browse(headless, join(root, profile), address);
@@ -705,7 +708,8 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   const own = user => user.read(() => document.querySelector('#own').value);
   const kept = text => until(async () => (await draftsAt(url))?.answers.who?.text === text, `the server to keep "${text}"`);
 
-  const user = await visit('profile', url);
+  const user = await visit('profile', url), other = await visit('other', url);
+  await other.until(() => document.querySelector('[data-option=A]'));
   await user.click('[data-option=B]');
   await user.click('[data-key=who]');
   await user.click('#own');
@@ -713,12 +717,19 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   await ready(user, 2);
   await kept('Anyone');
 
+  // Another browser, open since before, changes one answer and leaves the other alone.
+  await other.click('[data-option=A]');
+  await until(async () => (await draftsAt(url)).answers.when.option === 'A', 'the server to keep the other answer');
+  await kept('Anyone');
+  await other.close();
+
   // What the server didn't get is in the browser, and gets to the server later.
   await user.read(() => { window.fetch = () => Promise.reject(new TypeError()); });
   await user.type(' with the email');
   await user.read(() => { window.old = true; setTimeout(() => location.reload()); });
   await user.until(() => !window.old && document.querySelector('#own'));
   await ready(user, 2);
+  assert.equal(await user.read(() => document.querySelector('[data-option=A]').getAttribute('aria-pressed')), 'true');
   await user.click('[data-key=who]');
   assert.equal(await own(user), 'Anyone with the email');
   await kept('Anyone with the email');
@@ -735,11 +746,11 @@ test('in a browser, what was prepared is still there after closing the tab, afte
 
   // Resumed in a browser that never saw the board.
   await until(async () => !(await listening(url)), 'the server to stop');
-  const back = await visit('another', (await ok(['open', grilling])).url);
+  const back = await visit('new', (await ok(['open', grilling])).url);
   await ready(back, 2);
   await back.click('.send');
   const send = await ok(['wait', grilling]);
-  assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'B'], ['who', 'A']]);
+  assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'A'], ['who', 'A']]);
   // What was sent is no longer prepared.
   await until(async () => !Object.keys((await draftsAt(url)).answers).length, 'the server to forget what was sent');
 });

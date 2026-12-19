@@ -277,6 +277,12 @@ export function summary(before, after) {
   return { opened, open: idsIn(after, 'open'), foreseen: idsIn(after, 'foreseen') };
 }
 
+// A grilling in the list, from its view. It is unfinished while it has something to decide.
+export function listed({ title, questions }) {
+  const count = state => questions.filter(q => q.state === state).length, open = count('open'), foreseen = count('foreseen');
+  return { title, decided: count('decided'), open, foreseen, unfinished: open + foreseen > 0 };
+}
+
 // A round is finished when nothing in it is open. One that ends with nothing
 // decided isn't: all it has are deferred questions.
 function rounds(record) {

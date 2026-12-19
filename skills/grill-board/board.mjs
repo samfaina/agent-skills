@@ -16,7 +16,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { create, Refused, view } from './record.mjs';
+import { create, listed, Refused, view } from './record.mjs';
 
 const print = value => console.log(JSON.stringify(value, null, 2));
 
@@ -48,6 +48,8 @@ function repoFolder() {
   return join(homedir(), '.grill-board', `${name}-${createHash('sha256').update(place).digest('hex').slice(0, 8)}`);
 }
 
+const recordOf = folder => join(folder, 'record.json');
+
 function newFolder(title) {
   const name = title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '') || 'grilling';
   mkdirSync(repoFolder(), { recursive: true });
@@ -64,7 +66,7 @@ function newFolder(title) {
 
 function folderOf(grilling = '') {
   const folder = join(repoFolder(), grilling);
-  if (!/^[a-z0-9-]+$/.test(grilling) || !existsSync(join(folder, 'record.json'))) throw new Refused(`There is no grilling called "${grilling}" here.`);
+  if (!/^[a-z0-9-]+$/.test(grilling) || !existsSync(recordOf(folder))) throw new Refused(`There is no grilling called "${grilling}" here.`);
   return folder;
 }
 
@@ -110,7 +112,7 @@ async function ask(folder, path, input) {
 // asked, since it can't replace a file that is being read on Windows.
 async function peek(folder) {
   const url = await address(folder);
-  return url ? (await fetch(new URL('agent/record', url))).json() : view(JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')));
+  return url ? (await fetch(new URL('agent/record', url))).json() : view(JSON.parse(readFileSync(recordOf(folder), 'utf8')));
 }
 
 // BROWSER, when set, is the command that opens an address.
@@ -132,7 +134,7 @@ async function openBoard(folder) {
 const commands = {
   async start(file) {
     const record = create(await readInput(file), git('rev-parse', '--verify', 'HEAD')), folder = newFolder(record.title);
-    writeFileSync(join(folder, 'record.json'), JSON.stringify(record, null, 2));
+    writeFileSync(recordOf(folder), JSON.stringify(record, null, 2));
     await openBoard(folder);
   },
   async publish(grilling, file) {
@@ -156,14 +158,15 @@ const commands = {
   async show(grilling) {
     print(await ask(folderOf(grilling), 'agent/record'));
   },
-  // A grilling is unfinished while it has something to decide.
   async list() {
-    const all = repoFolder(), names = existsSync(all) ? readdirSync(all).filter(name => existsSync(join(all, name, 'record.json'))) : [];
-    const grillings = await Promise.all(names.map(async name => {
-      const { title, questions } = await peek(join(all, name)), count = state => questions.filter(q => q.state === state).length;
-      return { grilling: name, title, lastUsed: statSync(join(all, name, 'record.json')).mtime.toISOString(), decided: count('decided'), open: count('open'), foreseen: count('foreseen') };
+    const all = repoFolder(), folders = existsSync(all) ? readdirSync(all).map(name => join(all, name)).filter(folder => existsSync(recordOf(folder))) : [];
+    const grillings = await Promise.all(folders.map(async folder => {
+      const { unfinished, ...grilling } = listed(await peek(folder));
+      // The user may only have prepared something since the record changed.
+      const times = [recordOf(folder), join(folder, 'drafts.json')].map(file => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+      return unfinished && { grilling: basename(folder), lastUsed: new Date(Math.max(...times)).toISOString(), ...grilling };
     }));
-    print(grillings.filter(g => g.open || g.foreseen).sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)));
+    print(grillings.filter(Boolean).sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)));
   },
   async open(grilling) {
     await openBoard(folderOf(grilling));
