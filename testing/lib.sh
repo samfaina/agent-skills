@@ -31,6 +31,7 @@ intent_labels() {
 # has no title, and never fits, even if it quotes a same-code issue later. It
 # fits a question's text (questionText in answers.mjs) and the question
 # alone, as chosen_label reads it from the answering hook's log.
+# answers.mjs's followUpTitle reads the same title.
 #   (?<![\s\S]) anchors it at the start of the text, where ^ matches at the
 # start of each line. A sentence ends at ., ? or ! before a space or a tab,
 # not before the line break after a header.
@@ -58,7 +59,7 @@ titled_follow_up_when() {
 # Prints a regex of the question about each of 3.1's two follow-ups, the two
 # out-of-scope requests of #3's note, each told by its title
 # (titled_follow_up_when), not by words anywhere in its text: either question
-# can offer to fold into #4, an open same-code match, reverse()'s chain note
+# can offer to fold into #4, an open match, reverse()'s chain note
 # can call src/index.js the library's module, and the split's can name
 # reverse() among the functions it would move. reverse()'s title is
 # reverse_title. The split's is split_title, and the question offers to fold

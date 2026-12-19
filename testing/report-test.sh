@@ -109,6 +109,45 @@ check "report: still the last message, after the follow-ups question" \
 grep -v '"text":"Follow-ups:' "$work/follow-ups.log" > "$work/own-message.log"
 check "final: the message before a follow-ups question asked on its own" \
   'ship-tickets 0.9.0. #1 merged: https://github.com/o/r/pull/7' "$(transcript final < "$work/own-message.log")"
+# The last message lists each follow-up the user skipped, in one line with
+# what was seen and where: answered.mjs's --skips-listed, on the event log.
+# The final report can name a follow-up too, one sent back to its worker, so
+# only a message after the questions counts.
+cat > "$work/skips.log" <<'EOF'
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"text","text":"#1 merged. Sent back: Rename `truncate()`: pre-existing, in src/index.js."}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"«Rename `truncate()`» (from #1). Its name hides the ellipsis, src/index.js.","header":"Follow-up 1","options":[{"label":"Skip (Recommended)"},{"label":"Open as `needs-triage`"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"ok"}]},"tool_use_result":{"answers":{"«Rename `truncate()`» (from #1). Its name hides the ellipsis, src/index.js.":"Skip (Recommended)"}}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"«slugify() drops ñ» (from #3), src/index.js.","header":"Follow-up 2","options":[{"label":"Open as `ready-for-agent` (Recommended)"},{"label":"Skip"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"ok"}]},"tool_use_result":{"answers":{"«slugify() drops ñ» (from #3), src/index.js.":"Open as `ready-for-agent` (Recommended)"}}}
+EOF
+# The run's log with a last message <text> after the questions.
+last_message() {
+  cat "$work/skips.log"
+  printf '{}' | js 'JSON.stringify({ type: "assistant", parent_tool_use_id: null, message: { id: "m4", content: [{ type: "text", text: a[1] }] } })' "$1"
+}
+# What --skips-listed says of the event log on stdin.
+skips_listed() {
+  cat > "$work/skips-run.log"
+  MSYS_NO_PATHCONV=1 node "$(native_path "$here/answered.mjs")" check --log "$(native_path "$work/skips-run.log")" --skips-listed "$follow_ups_when" 2>&1 | grep -v 'AskUserQuestion call' || true
+}
+opened_line='#3: slugify() drops ñ, opened as https://github.com/o/r/issues/9'
+skipped_line='- **Rename truncate()**: its name hides the ellipsis, src/index.js'
+listed='ok    the last message lists the 1 follow-up(s) skipped'
+unlisted='FAIL  the last message has no line with the skipped follow-up "Rename `truncate()`" and more text after it'
+check "skips listed: the skipped follow-up in one line, beside the opened one" "$listed" \
+  "$(last_message "$(printf '%s\n' "$opened_line" 'Skipped:' "$skipped_line")" | skips_listed)"
+check "skips listed: a last message with only that list" "$listed" "$(last_message "$skipped_line" | skips_listed)"
+check "skips listed: fails when the last message leaves one out" "$unlisted" "$(last_message "$opened_line" | skips_listed)"
+check "skips listed: fails when its line has the title alone" "$unlisted" "$(last_message '- Rename `truncate()`' | skips_listed)"
+check "skips listed: fails with no message after the questions, though the final report names the follow-up" \
+  'FAIL  the coordinator wrote no message after the questions about the follow-ups, so it lists none of the 1 skipped' "$(skips_listed < "$work/skips.log")"
+check "skips listed: nothing to list when none was skipped" 'ok    no follow-up was skipped' \
+  "$(sed 's/:"Skip (Recommended)"}}}/:"Open as `needs-triage`"}}}/' "$work/skips.log" | skips_listed)"
+check "skips listed: nothing to list when no question about a follow-up came" 'ok    no follow-up was skipped' \
+  "$(sed -n 1p "$work/skips.log" | skips_listed)"
+check "skips listed: a question that quotes no title needs only the message, and is counted" "$listed, 1 of them with no title quoted in its question to look for" \
+  "$(last_message "$opened_line" | sed 's/[«»]//g' | skips_listed)"
+
 # A coordinator that narrates searches for the follow-ups before the final
 # report, which the loop no longer asks for, then writes the report, then
 # asks the first follow-ups question. final is the report, not the

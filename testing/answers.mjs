@@ -17,6 +17,9 @@
 //   than a word, such as `option:^auto$`. Exactly one option must match.
 // - `first`: the question's first option, whatever its label, such as the
 //   value setup infers for a field.
+// - `first:<name>`: the first option that fulfils the intent <name>, when
+//   several can. `first:open` opens a follow-up as the role the coordinator
+//   suggests, also when it recommends Skip or Fold and offers that first.
 // - `text:<words>`: those words, as the question's free-text "Other".
 // - `end`: no answer. The hook ends the session at this question.
 
@@ -39,13 +42,13 @@ export const INTENTS = {
   // known only for the roles' own names, which the sandbox's labels are:
   // "Abrir agent-ready" isn't. Never "Crear" followed directly by the label,
   // which is setup's label offer (create). A question offers two or three of
-  // them, so a run picks the suggested one, the first, with `first`: open
-  // only checks what was offered or answered. lib.sh's follow_ups_when
-  // matches the same labels.
+  // them, so a run picks the suggested one, the first of them, with
+  // `first:open`: open only checks what was offered or answered. lib.sh's
+  // follow_ups_when matches the same labels.
   open: ['open as', 'open it as', 'open with', 'open it with', 'open labelled', 'open labeled', 'open without a label', 'open it without a label', 'open without label',
     'abrir como', 'abrirlo como', 'abrir con', 'abrirlo con', 'abrir sin etiqueta', 'abrirlo sin etiqueta', 'crear como', 'crearlo como', 'crear con', 'crearlo con', 'crear sin etiqueta', 'crearlo sin etiqueta',
     'abrir needs-triage', 'abrirlo needs-triage', 'abrir ready-for-agent', 'abrirlo ready-for-agent', 'abrir ready-for-human', 'abrirlo ready-for-human'],
-  // Folding a follow-up into an open same-code match: a label that starts
+  // Folding a follow-up into an open match: a label that starts
   // with one of these, followed by the issue, such as "Fold into #4" or
   // "Comentario en #4", as a fold is a comment on the issue.
   fold: ['fold into', 'comment on', 'fusionar en', 'incorporar a', 'integrar en', 'comentario en', 'comentar en'],
@@ -72,6 +75,12 @@ export const TEXT = 'text:';
 export const OPTION = 'option:';
 export const FIRST = 'first';
 
+// The intent <name> of a `first:<name>` intent, or null when it isn't one.
+function firstIntentName(intent) {
+  const name = typeof intent === 'string' && intent.startsWith(`${FIRST}:`) ? intent.slice(FIRST.length + 1) : null;
+  return name !== null && Object.hasOwn(INTENTS, name) ? name : null;
+}
+
 // The regex of an `option:<regex>` intent, or null when it isn't one, or its
 // regex doesn't compile.
 function optionRegex(intent) {
@@ -97,19 +106,20 @@ export const whenRegex = (text) => new RegExp(text, 'im');
 // A question and its options, as a failure names them.
 export const describe = (q) => `"${q.question}" (options: ${labelsOf(q).map((label) => `"${label}"`).join(' | ') || 'none'})`;
 
-// A label without case, accents, Markdown emphasis, a closing note in
-// parentheses, such as "(Recommended)", or trailing punctuation.
-function normalized(label) {
-  return String(label)
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[*_`]/g, '')
-    .replace(/\s*\([^)]*\)\s*$/, '')
-    .replace(/[\s.!:;,]+$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+// Text without case, accents or Markdown emphasis, its spaces collapsed.
+export const plain = (text) => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+
+// A label, plain, without a closing note in parentheses, such as
+// "(Recommended)", or trailing punctuation.
+const normalized = (label) =>
+  plain(label)
+    .replace(/\s*\([^)]*\)$/, '')
+    .replace(/[\s.!:;,]+$/, '');
+
+// The title of the follow-up a question is about: the text it quotes first,
+// in «…», "…" or “…”, before its first sentence ends. null when it quotes
+// none there. lib.sh's follow_up_title_when matches the same title.
+export const followUpTitle = (question) => /^(?:(?![.?!][ \t])[^«"“])*[«"“]([^»"”\n]+)[»"”]/.exec(question)?.[1] ?? null;
 
 // The length of the longest of `labels` that the normalized label `own` is,
 // or starts with, followed by more words; 0 when there is none.
@@ -130,7 +140,7 @@ export function fulfils(intent, label) {
 
 // Whether `intent` is one an entry can give.
 export const isIntent = (intent) =>
-  typeof intent === 'string' && (intent === END || intent === FIRST || Object.hasOwn(INTENTS, intent) || optionRegex(intent) !== null || (intent.startsWith(TEXT) && intent.length > TEXT.length));
+  typeof intent === 'string' && (intent === END || intent === FIRST || firstIntentName(intent) !== null || Object.hasOwn(INTENTS, intent) || optionRegex(intent) !== null || (intent.startsWith(TEXT) && intent.length > TEXT.length));
 
 // The answers entries' problems, one per line, or '' when there is none: a
 // `when` that isn't a regex, or an intent that isn't one.
@@ -146,7 +156,7 @@ export function entryProblems(entries) {
       }
       if (typeof entry?.when !== 'string') problems.push(`entry ${index}: when must be a string`);
       if (!Array.isArray(entry?.intents) || entry.intents.length === 0) problems.push(`entry ${index}: intents must list at least one intent`);
-      else for (const intent of entry.intents) if (!isIntent(intent)) problems.push(`entry ${index}: ${JSON.stringify(intent)} is not an intent: ${Object.keys(INTENTS).join(', ')}, ${FIRST}, ${END}, ${OPTION}<regex> or ${TEXT}<words>`);
+      else for (const intent of entry.intents) if (!isIntent(intent)) problems.push(`entry ${index}: ${JSON.stringify(intent)} is not an intent: ${Object.keys(INTENTS).join(', ')}, ${FIRST}, ${FIRST}:<name>, ${END}, ${OPTION}<regex> or ${TEXT}<words>`);
       return problems;
     })
     .join('\n');
@@ -194,8 +204,9 @@ export const entryFor = (entries, q) => entries.findIndex((entry) => whenRegex(e
 // The one option of `q` that fulfils `intent`, or why there is none.
 export function optionFor(intent, q) {
   if (intent === FIRST) return labelsOf(q).length > 0 ? { label: labelsOf(q)[0] } : { why: 'it offers no option' };
-  const found = labelsOf(q).filter((label) => fulfils(intent, label));
-  if (found.length === 1) return { label: found[0] };
+  const name = firstIntentName(intent);
+  const found = labelsOf(q).filter((label) => fulfils(name ?? intent, label));
+  if (found.length === 1 || (name !== null && found.length > 0)) return { label: found[0] };
   return { why: found.length === 0 ? `no option fulfils ${intent}` : `several options fulfil ${intent}: ${found.map((label) => `"${label}"`).join(', ')}` };
 }
 

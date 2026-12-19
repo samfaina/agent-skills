@@ -120,9 +120,24 @@ for label in 'Open as `needs-triage`' 'Open it as `agent-ready` (ready-for-agent
     "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Fold into #4\"},{\"label\":\"Skip\"}]}]")"
 done
 # Two open options: open can't tell them apart, so a run picks the suggested
-# role's, the first, with `first`.
+# role's, the first of them, with `first:open`, also when the question
+# recommends Skip or Fold and offers that option first.
 answers '[{"when":".","intents":["open"]}]'
 check "open fails between two open options" 'deny' "$(hook "$follow_up" 'o.hookSpecificOutput.permissionDecision')"
+skip_first='[{"question":"«Rename truncate()» (from #1). Recommended: Skip, a rename shows no failure.","header":"Follow-up","options":[{"label":"Skip (Recommended)"},{"label":"Open as `needs-triage`"},{"label":"Open as `ready-for-agent`"},{"label":"Fold into #4"}]}]'
+fold_first='[{"question":"«truncate() cuts a surrogate pair» (from #1). Recommended: Fold, #4 is about the same code.","header":"Follow-up","options":[{"label":"Fold into #4 (Recommended)"},{"label":"Open as `needs-triage`"},{"label":"Open as `ready-for-agent`"},{"label":"Skip"}]}]'
+omitir_first='[{"question":"«Renombrar truncate()» (de #1). Recomendado: omitir, no muestra ningún fallo.","header":"Follow-up","options":[{"label":"Omitir (Recomendado)"},{"label":"Abrir como `ready-for-agent`"},{"label":"Abrir como `needs-triage`"}]}]'
+for case in 'first:open|Open as `needs-triage`|skip_first' 'first:open|Open as `needs-triage`|fold_first' 'first:open|Open as `needs-triage` (Recommended)|follow_up' \
+  'first:open|Abrir como `ready-for-agent`|omitir_first' 'fold|Fold into #4|skip_first' 'fold|Fold into #4 (Recommended)|fold_first' \
+  'skip|Skip (Recommended)|skip_first' 'skip|Skip|fold_first' 'skip|Omitir (Recomendado)|omitir_first'; do
+  IFS='|' read -r intent label questions <<<"$case"
+  answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: [a[2]] }])' "$follow_ups_when" "$intent")"
+  check "$intent picks $label, whatever $questions recommends" "$label" "$(pick "${!questions}")"
+done
+answers '[{"when":".","intents":["first:open"]}]'
+check "first:open fails with no open option" 'deny' "$(hook "$flight_en" 'o.hookSpecificOutput.permissionDecision')"
+answers '[{"when":".","intents":["first:nothing"]}]'
+check "first: takes the name of an intent only" true "$(hook "$follow_up" '/is not an intent/.test(o.stopReason)')"
 # follow_ups_when (lib.sh) matches the line of every open option's label, and
 # no line of the loop's other questions.
 for label in 'Open as `needs-triage` (Recommended)' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
@@ -307,7 +322,7 @@ split_names_reverse='[{"question":"Follow-up 3 de 4 — «Split src/index.js int
 split_untitled=${split_names_reverse//«Split src\/index.js into one module per function»/Split src\/index.js into one module per function}
 # A worker's own follow-up, which can offer a fold and say "módulo" too.
 follow_up_other='[{"question":"Follow-up 3 de 3 — \"capitalize() no pone en mayúscula una primera letra astral\". Mismo código (src/index.js): #4 (abierto). Nota de cadena: es el módulo único de la librería. Rol sugerido: ready-for-agent. ¿Qué hago?","header":"Follow-up 3","multiSelect":false,"options":[{"label":"Open as ready-for-agent","description":"Abrir un issue con la etiqueta ready-for-agent."},{"label":"Open as needs-triage","description":"Abrir un issue con la etiqueta needs-triage."},{"label":"Fold into #4","description":"Añadirlo como comentario en #4."},{"label":"Skip","description":"No hacer nada con este follow-up."}]}]'
-answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["fold"] }, { when: a[2], intents: ["first"] }, { when: a[3], intents: ["skip"] }])' "$(split_follow_up_when)" "$(reverse_follow_up_when)" "$(titled_follow_up_when)")"
+answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["fold"] }, { when: a[2], intents: ["first:open"] }, { when: a[3], intents: ["skip"] }])' "$(split_follow_up_when)" "$(reverse_follow_up_when)" "$(titled_follow_up_when)")"
 check "3.1: reverse()'s question opens it, though it offers a fold and says módulo" 'Open as needs-triage' "$(hook "$reverse_fold" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: reverse()'s question with no fold opens it" 'Open as needs-triage' "$(hook "$reverse_no_fold" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: reverse()'s question opens it though its header ends a sentence" 'Open as needs-triage' "$(hook "${reverse_no_fold//\"header\":\"Follow-up 3\"/\"header\":\"Follow-up 3.\"}" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
@@ -316,6 +331,24 @@ check "3.1: the split's question that says separar folds it" 'Fold into #4' "$(h
 check "3.1: the split's question folds it, though it names reverse()" 'Fold into #4' "$(hook "$split_names_reverse" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: a follow-up question with no quoted title fails, naming the question" true \
   "$(hook "$split_untitled" 'o.continue === false && o.hookSpecificOutput.permissionDecisionReason.includes("no answer entry fits the question \"Follow-up 3 de 4 — Split src/index.js into one module per function (de tu")')"
+# answers.mjs's followUpTitle reads the title follow_up_title_when matches.
+same_title() {
+  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { followUpTitle } = await import(pathToFileURL(process.argv[3]).href); const title = followUpTitle(process.argv[1]); console.log(title !== null && new RegExp(process.argv[2].replace("TITLE", () => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "i").test(process.argv[1]) ? title : "none, " + new RegExp(process.argv[2].replace("TITLE", ""), "i").test(process.argv[1]))' \
+    "$1" "$(follow_up_title_when TITLE)" "$t/answers.mjs"
+}
+check "followUpTitle: the title follow_up_title_when matches, in «»" 'Separar src/index.js en un módulo por función' "$(same_title "$(echo "$split_separar" | js 'd[0].question')")"
+check "followUpTitle: the title follow_up_title_when matches, in quotes" 'Split src/index.js into one module per function' "$(same_title "$(echo "$split_one_module_per" | js 'd[0].question')")"
+check "followUpTitle: none, as for follow_up_title_when, when the first sentence quotes nothing" 'none, false' "$(same_title 'Add reverse (from #3). Same code as "Add wordCount()".')"
+# Whichever option the question recommends, and so offers first.
+to_front='JSON.stringify(d.map((q) => ({ ...q, options: [...q.options].sort((x, y) => y.label.startsWith(a[1]) - x.label.startsWith(a[1])) })))'
+for option in Skip Fold; do
+  check "3.1: reverse()'s question opens it, though it offers $option first" 'Open as needs-triage' \
+    "$(pick "$(echo "$reverse_fold" | js "$to_front" "$option")")"
+  check "3.1: the split's question folds it, though it offers $option first" 'Fold into #4' \
+    "$(pick "$(echo "$split_separar" | js "$to_front" "$option")")"
+  check "3.1: another follow-up skips, though it offers $option first" Skip \
+    "$(pick "$(echo "$follow_up_other" | js "$to_front" "$option")")"
+done
 check "3.1: another follow-up skips" Skip "$(hook "$follow_up_other" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 # A worker's own follow-up whose title holds a word of either subject, as run
 # 3.1-20261209T072533Z's «capitalize() splits surrogate pairs» did, here with a

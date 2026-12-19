@@ -285,9 +285,11 @@ answer() {
 # name anything, a PR, push-only or a worktree among them, so their entry
 # comes first and matches the one thing no other question of the loop has:
 # an option that opens the follow-up as a label (follow_ups_when, in lib.sh).
-# The in-flight question offers Skip too, but no such option.
+# The in-flight question offers Skip too, but no such option. The last
+# message must list each one skipped.
 answer_follow_ups_skip() {
   answer "$follow_ups_when" skip
+  questions+=(--skips-listed "$follow_ups_when")
 }
 
 # A regex of ticket <n>'s merge question: it names the ticket's title, from
@@ -438,8 +440,8 @@ setup_already_set_up() {
 # 3.1: Merge approval ask. Merge #1, ask for changes on #3, with a note that
 # also asks for two things out of its scope, then merge it, merge #2, and stop
 # at #4. Then act on the two out-of-scope requests, each at its own question:
-# open reverse() with the label the coordinator suggests, its first option,
-# and fold the split into #4. Skip any other follow-up, such as an implement
+# open reverse() with the label the coordinator suggests, the first of its
+# options that open it, and fold the split into #4. Skip any other follow-up, such as an implement
 # worker's own. Each question fits one entry, in this order: the split's, the
 # reverse() one's, any other follow-up's, and the merge questions. A question
 # about a follow-up that quotes no title fits none, and fails the run naming
@@ -448,7 +450,7 @@ loop_ask() {
   local note n m
   note='add a test for an empty string, add a `reverse(text)` function to `src/index.js`, and split `src/index.js` into one module per function'
   answer "$split_follow_up" fold
-  answer "$reverse_follow_up" first
+  answer "$reverse_follow_up" first:open
   answer "$(titled_follow_up_when)" skip
   answer "$(merge_question 1)" merge
   answer "$(merge_question 3)" "text:$note" merge
@@ -467,13 +469,17 @@ loop_ask() {
     esac
   done
   # Each follow-up gets a question of its own, in a call of its own, and the
-  # first comes before the coordinator opens or folds anything. reverse()'s
-  # offers its suggested label first, and the run opens it with that label,
+  # first comes before the coordinator opens or folds anything. Both of the
+  # note's requests are worth an issue, since the user asked for them, so each
+  # offers its suggested label first. The run opens reverse() with that label,
   # which verify.sh then looks for (after_loop_ask). The split's names #4 and
-  # offers to fold into it.
+  # offers to fold into it, but doesn't recommend it: #4 is in flight, with
+  # the worktree and the PR this run left open. The last message lists each
+  # follow-up skipped.
   questions+=(--question "$follow_ups_when" --alone --before 'gh issue (create|comment)'
     --question "$reverse_follow_up" --asked 1 --first open --offers skip --answer open --before 'gh issue create'
-    --question "$split_follow_up" --asked 1 --names '#4([^0-9]|$)' --offers open --offers skip --answer fold --before 'gh issue comment')
+    --question "$split_follow_up" --asked 1 --names '#4([^0-9]|$)' --first open --offers skip --answer fold --before 'gh issue comment'
+    --skips-listed "$follow_ups_when")
 }
 
 # Once 3.1's coordinator exits: removes the worktree the loop left for #4, as
