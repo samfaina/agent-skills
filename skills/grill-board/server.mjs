@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { hasSend, isWorking, publish, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
+import { hasSend, isTaken, publish, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -36,22 +36,29 @@ function save(changed) {
 
 // ── The agent ── It is connected while a command of its waits here, and between
 // two commands for as long as the next one can take. Only what it posts counts:
-// reading the grilling isn't listening to it. A command can say which process
-// its session is, and then the agent is gone as soon as that process is.
-let lastSign = null, told = false;
-const inSession = ({ session }) => !session || isAlive(session);
-function connected() {
-  if ([...waiting].some(waiter => inSession(waiter.sign))) return true;
-  return lastSign !== null && inSession(lastSign) && Date.now() - lastSign.at < (isWorking(record) ? SILENCE.working : SILENCE.idle);
+// reading the grilling isn't listening to it. A session is the process its
+// commands say, or 0 if they don't. Once that process is gone, so is the agent.
+const lastSigns = new Map();
+// The session that works on the send taken, if it is known. After another one
+// left it half done, nobody does until it is read again.
+let worker = null;
+const isOpen = session => !session || isAlive(session);
+function isHere(session) {
+  if (!isOpen(session) || !lastSigns.has(session)) return false;
+  const limit = session === worker && isTaken(record) ? SILENCE.working : SILENCE.idle;
+  return [...waiting].some(waiter => waiter.session === session) || Date.now() - lastSigns.get(session) < limit;
 }
+const look = () => ({ connected: [...lastSigns.keys()].some(isHere), working: isHere(worker) });
+let agent = look();
 function tellPages() {
-  told = connected();
+  agent = look();
   for (const page of pages) page.write(event());
 }
 function watchAgent() {
   // A command can outlive its session, and would take a send that nobody reads.
-  for (const waiter of waiting) if (!inSession(waiter.sign)) waiter.leave();
-  if (connected() !== told) tellPages();
+  for (const waiter of waiting) if (!isOpen(waiter.session)) waiter.leave();
+  const { connected, working } = look();
+  if (connected !== agent.connected || working !== agent.working) tellPages();
 }
 setInterval(watchAgent, 1000);
 
@@ -63,7 +70,7 @@ function keepDrafts({ answers, axes }) {
   write(draftsFile, { answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && unanswered.includes(id))), axes: sentAxes ? null : axes });
 }
 
-const event = () => `data: ${JSON.stringify({ ...view(record, told), grilling: basename(folder), connected: told })}\n\n`;
+const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected })}\n\n`;
 
 // The server outlives the agent's session and the page, and stops by itself
 // after a while with neither.
@@ -80,6 +87,8 @@ const FILES = {
   ...Object.fromEntries([400, 500, 600].map(weight => [`/fira-sans-${weight}.woff2`, [`fira-sans-${weight}.woff2`, 'font/woff2']])),
 };
 
+const sessionOf = request => Number(request.headers['grill-board-session']) || 0;
+
 const routes = {
   // The page's
   'GET /events': (request, response) => {
@@ -93,7 +102,7 @@ const routes = {
   'POST /sends': async (request, response) => {
     const input = await readJson(request);
     watchAgent();
-    if (!connected()) throw new Refused('No agent is connected.');
+    if (!agent.connected) throw new Refused('No agent is connected.');
     save(send(record, input));
     keepDrafts(readDrafts());
     json(response, 200, { send: record.sends.at(-1).id });
@@ -108,9 +117,14 @@ const routes = {
   },
 
   // The agent's
-  'POST /agent/hello': (request, response) => json(response, 200, {}),
+  'POST /agent/hello': (request, response) => {
+    // It comes to resume the grilling, so what was taken was another's.
+    worker = null;
+    tellPages();
+    json(response, 200, {});
+  },
   'GET /agent/grilling': (request, response) => json(response, 200, { folder, pid: process.pid }),
-  'GET /agent/record': (request, response) => json(response, 200, view(record)),
+  'GET /agent/record': (request, response) => json(response, 200, view(record, look())),
   'POST /agent/publish': async (request, response) => {
     const input = await readJson(request), before = record;
     save(publish(before, input));
@@ -118,20 +132,23 @@ const routes = {
   },
   'POST /agent/report': async (request, response) => {
     const input = await readJson(request);
-    save(report(record, input));
-    json(response, 200, view(record).working);
+    const reported = report(record, input);
+    worker = sessionOf(request);
+    save(reported);
+    json(response, 200, view(record, agent).working);
   },
   // The agent takes a send as soon as there is one, or gets null after a while: the command asks
   // again, and finds out that way if the server is gone.
   'POST /agent/wait': async (request, response) => {
-    const sign = lastSign, { seconds } = await readJson(request);
+    const session = sessionOf(request), sign = lastSigns.get(session), { seconds } = await readJson(request);
     // It was there until now, however long ago it asked.
-    const stop = () => { waiting.delete(waiter); lastSign = Object.assign(sign, { at: Date.now() }); };
+    const stop = () => { waiting.delete(waiter); lastSigns.set(session, Date.now()); };
     const waiter = {
-      sign,
+      session,
       answer() {
         if (!hasSend(record)) return;
         stop();
+        worker = session;
         save(take(record));
         json(response, 200, takenSend(record));
       },
@@ -144,8 +161,8 @@ const routes = {
     response.on('close', () => {
       clearTimeout(timer);
       waiting.delete(waiter);
-      // Cut before its answer, the command was stopped. If it was the last one, so was the agent.
-      if (!response.writableEnded && lastSign === sign) lastSign = null;
+      // Cut before its answer, the command was stopped. If it was the session's last one, so was the agent.
+      if (!response.writableEnded && lastSigns.get(session) === sign) lastSigns.delete(session);
       watchAgent();
     });
     waiting.add(waiter);
@@ -173,7 +190,7 @@ const server = createServer(async (request, response) => {
   if (route && request.method === 'POST' && !path.startsWith('/agent/') && !request.headers.origin) return json(response, 403, { error: 'Only the page can do that.' });
   try {
     if (route && request.method === 'POST' && path.startsWith('/agent/')) {
-      lastSign = { at: Date.now(), session: Number(request.headers['grill-board-session']) || null };
+      lastSigns.set(sessionOf(request), Date.now());
       watchAgent();
     }
     if (route) return await route(request, response);

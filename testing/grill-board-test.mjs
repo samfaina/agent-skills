@@ -151,9 +151,9 @@ test('start opens the page by itself, with the first round', async () => {
 
 
 // Starts the returns grilling and gives the agent's side and the page's.
-async function begin(input = returns) {
-  const agent = machine(), started = await agent.ok(['start'], input);
-  return { ...agent, ...started, page: await openPage(started.url) };
+async function begin(input = returns, { inSession = false } = {}) {
+  const agent = machine(), first = inSession && session(agent.env), started = await agent.ok(['start'], input);
+  return { ...agent, ...started, first, page: await openPage(started.url) };
 }
 
 test('a send of part of the round wakes the agent, and only what was sent is decided', async () => {
@@ -319,7 +319,7 @@ test('the page is told at once that the agent stopped listening, and nothing can
 });
 
 test("a send the agent didn't finish is kept for it, apart from what is prepared later", async () => {
-  const { env, ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, name] }), first = session(env);
+  const { env, ok, first, grilling, page } = await begin({ ...returns, questions: [...returns.questions, name] }, { inSession: true });
   await page.send([{ question: 'when', option: 'B' }], ['Speed']);
   const send = await ok(['wait', grilling]);
   await page.send([{ question: 'who', option: 'A' }]);
@@ -346,11 +346,50 @@ test("a send the agent didn't finish is kept for it, apart from what is prepared
   assert.equal(await ok(['wait', grilling, '1']), null);
 });
 
+test('a send left half done is not taken for the work of the agent that resumes', async () => {
+  for (const known of [true, false]) {
+    const { env, ok, first, grilling, page } = await begin(returns, { inSession: known });
+    await page.send([{ question: 'when', option: 'B' }]);
+    const send = await ok(['wait', grilling]);
+    await ok(['report', grilling], 'The old job');
+    await page.until(b => b.working);
+    if (known) {
+      first.close();
+      await page.until(b => !b.connected);
+      session(env);
+      // It asks about what changed in the repo before it opens the page.
+      await ok(['publish', grilling], { questions: [name] });
+      await page.until(b => b.connected);
+      assert.deepEqual([page.board.working, page.question('when').progress], [null, 'saved']);
+    }
+    await ok(['open', grilling]);
+    await page.until(b => b.connected && !b.working);
+    assert.equal(page.question('when').progress, 'saved');
+    assert.deepEqual(await ok(['wait', grilling]), send);
+    await page.until(b => b.working);
+    assert.deepEqual([page.board.working.text, page.question('when').progress], [null, 'working']);
+  }
+});
+
+test('an older session that closes leaves the one that works connected', async () => {
+  const { env, run, ok, grilling, page } = await begin(returns, { inSession: true });
+  const working = ok(['wait', grilling]);
+  await sleep(700);
+  // The older one was left open, and is the last to ask.
+  const older = session(env), left = await listen(run, grilling);
+  await page.send([{ question: 'when', option: 'B' }]);
+  await Promise.all([working, left.done]);
+  older.close();
+  await sleep(1500);
+  assert.equal(page.board.connected, true);
+  assert.equal((await page.send([{ question: 'who', option: 'A' }])).status, 200);
+});
+
 test('closing the session is noticed even if its last command stays behind, and the server goes on', async () => {
-  const { env, run, ok, url, grilling, page } = await begin(), closed = session(env);
+  const { run, ok, first, url, grilling, page } = await begin(returns, { inSession: true });
   const orphan = await listen(run, grilling);
   await ok(['publish', grilling], { questions: [name] });
-  closed.close();
+  first.close();
   await page.until(b => !b.connected);
   // The command that stayed doesn't take what the user sends to the next session.
   const { code, stderr } = await orphan.done;
