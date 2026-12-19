@@ -1,6 +1,6 @@
 ---
 name: grill-board
-description: Grill the user about an idea on the board, a local page where they answer each round of questions by picking an option or writing their own answer, or resume a grilling saved by another session.
+description: Grill the user about an idea on the board, a local page where they answer each round of questions and discuss any of them in its thread, or resume a grilling saved by another session.
 argument-hint: "[<idea> | <name of a saved grilling>] (default: list the unfinished ones)"
 disable-model-invocation: true
 ---
@@ -103,27 +103,46 @@ It is one line of up to 80 characters, in the language of the board, about what 
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`, and in `unrated` the questions you have to rate on them. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `comments` what the user wrote in the threads, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`, and in `unrated` the questions you have to rate on them. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
-{ "send": "s1", "questions": [], "drop": [] }
+{ "send": "s1", "replies": [], "questions": [], "drop": [] }
 EOF
 ```
 
 - `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
+- `replies` answers the comments, as [Threads](#threads) says.
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
-- `drop` lists the ids of foreseen questions the answers made pointless.
+- `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
-- An answer in the user's own words may leave something unsettled, or ask you something. Reply or ask what is missing in a new question that depends on it.
+- An answer in the user's own words may leave something unsettled, or ask you something. Reply in its thread, and ask what is missing in a new question that depends on it.
 
 A question the user was already asked stays as it is, apart from its ratings when the axes change, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
 Then wait for the next send, as in step 4. Repeat until nothing is open or foreseen.
 
+### Threads
+
+Every question has a thread, where the user asks and comments without deciding anything. They can send one thread alone, so a send may have only comments: look up what they ask and publish the replies, without waiting for the rest of the round.
+
+```json
+"replies": [
+  { "question": "refund-moment", "text": "The carrier pays for a parcel it loses. This is the way a return goes:",
+    "drawing": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 160'>…</svg>" }
+]
+```
+
+- Give each question in `comments` one reply, which covers everything said there, in plain text. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
+- **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
+- When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and say so in the reply.
+- **Drawings:** when the user asks for one, put it in `drawing`. When words fall short, such as for a flow, a layout or how parts relate, offer one in the reply and draw it once they ask. It is an SVG with `xmlns` and `viewBox`, shown as an image over white: about 400 wide, with text of 14 or more, everything inside the `viewBox`, and no scripts, links or outside files. Use single quotes for its attributes, so that they need no escaping in JSON, and write `&amp;` and `&lt;` in its texts.
+
 ## 6. Close
 
 Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing in the repo until they do.
+
+They can still comment on a decision meanwhile. In Claude Code, leave a `wait` running while you ask, handle what comes, and stop it once they confirm.
 
 ## Resume a grilling
 
@@ -140,4 +159,4 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open or foreseen. What the user had prepared and not sent is still on the page. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
+Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open or foreseen and every comment has its reply: one that doesn't has a `progress` in its thread. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.

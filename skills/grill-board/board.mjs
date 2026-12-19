@@ -17,7 +17,7 @@ import { text } from 'node:stream/consumers';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { isAlive } from './alive.mjs';
-import { create, listed, Refused, view } from './record.mjs';
+import { create, listed, load, Refused, view } from './record.mjs';
 
 const print = value => console.log(JSON.stringify(value, null, 2));
 
@@ -117,7 +117,7 @@ async function ask(folder, path, input) {
 // asked, since it can't replace a file that is being read on Windows.
 async function peek(folder) {
   const url = await address(folder);
-  return url ? (await fetch(new URL('agent/record', url))).json() : view(JSON.parse(readFileSync(recordOf(folder), 'utf8')));
+  return url ? (await fetch(new URL('agent/record', url))).json() : view(load(readFileSync(recordOf(folder), 'utf8')));
 }
 
 // BROWSER, when set, is the command that opens an address.

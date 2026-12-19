@@ -100,6 +100,10 @@ _Avoid_: UI, dashboard, canvas
 What the user hands the agent from the board, handled as one: answers, comments, other axes, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
 _Avoid_: submission, batch, message
 
+**Thread**:
+What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question.
+_Avoid_: chat, conversation, discussion
+
 **Foreseen question**:
 A question the agent expects to ask but can't yet, because it depends on one still open. It may never be asked, and answers can open questions nobody foresaw.
 _Avoid_: upcoming question, blocked question, pending question

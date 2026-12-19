@@ -1,17 +1,22 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
+import { merge } from './drafts.mjs';
+
 let board = null, selected = null, reviewing = false, failed = false;
 // What is prepared, by question: { option } or { text }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
 let prepared = Object.create(null);
+// The comments not sent, by question and id: { text, added }. One that wasn't
+// added to the thread yet is in the box.
+let comments = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
 // The changes to it that the server may lack, as it takes them, or null; and
 // whether it is being told.
 let untold = null, telling = false;
-// The questions of the send on its way to the server, if any. Until it gets
-// there, or fails to, they can't be edited.
+// The questions whose answer, and those whose thread, are on their way to the
+// server, if any. Until they get there, or fail to, they can't be edited.
 let sending = null;
 // The blocks of the list the user folded or unfolded, and whether they hid it all.
 const unfolded = new Map();
@@ -24,9 +29,17 @@ const question = id => board.questions.find(q => q.id === id);
 const open = () => board.questions.filter(q => q.state === 'open');
 const answerable = q => q.state === 'open' && !q.sent;
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
-const toSend = () => Object.keys(prepared).length + (preparedAxes ? 1 : 0);
+const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
+const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
+// Another browser can have left one in its box, which isn't in this one.
+const added = id => { const box = inBox(id); return unsent(id).filter(c => c.id !== box.id); };
+const written = id => unsent(id).filter(c => c.text.trim());
+const commented = () => board.questions.filter(q => written(q.id).length);
+const toSend = () => Object.keys(prepared).length + commented().flatMap(q => written(q.id)).length + (preparedAxes ? 1 : 0);
+const canSend = () => board.connected && !sending;
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
 const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided');
+const unhandled = q => q.thread.filter(m => m.progress);
 const words = (q, answer) => answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
 
 // Everything the agent or the user writes goes in as text, never as HTML.
@@ -47,6 +60,8 @@ const ICONS = {
   queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
   lost: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M3.6 3.6l8.8 8.8',
+  comment: 'M2.5 3.5h11V11H8l-3 2.6V11H2.5z',
+  replied: 'M11.6 8a3.6 3.6 0 11-7.2 0 3.6 3.6 0 017.2 0',
   undo: 'M4 4l8 8M12 4l-8 8',
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
@@ -65,8 +80,11 @@ function icon(name, label = '') {
 }
 // How much a question matters. A normal one has no pill.
 const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.importance}`, title: t(`${q.importance}Hint`) }, t(q.importance));
+// The state of a question in the list. What is new in its thread goes first.
 function stateIcon(q) {
-  const name = q.progress ?? (q.state === 'decided' ? 'decided' : prepared[q.id] ? 'prepared' : null);
+  const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
+  const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
+    ?? (prepared[q.id] ? 'prepared' : written(q.id).length ? 'comment' : q.state === 'decided' ? 'decided' : null);
   return name && icon(name, t(name));
 }
 
@@ -84,7 +102,7 @@ function block(key, title, questions, { mark = null, byDefault, hint = null }, i
   const isOpen = unfolded.get(key) ?? byDefault;
   return h('section', { class: `block${isOpen ? ' unfolded' : ''}`, 'data-block': key },
     h('h2', {}, h('button', { class: 'fold', 'data-key': `fold-${key}`, 'aria-expanded': String(isOpen), 'aria-controls': `block-${key}`, onclick: () => { unfolded.set(key, !isOpen); showList(); } },
-      icon('fold'), h('span', {}, title), h('small', {}, questions.length), mark)),
+      icon('fold'), h('span', {}, title), h('small', {}, questions.length), questions.some(q => q.newReply) ? icon('replied', t('replied')) : mark)),
     h('div', { class: 'body', id: `block-${key}` }, h('div', {}, hint, questions.map(item))));
 }
 
@@ -149,7 +167,7 @@ function showQuestion() {
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
   fill('answers',
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
-      : [given && h('p', { class: `given ${q.state}` }, stateIcon(q), words(q, given)),
+      : [given && h('p', { class: `given ${q.state}` }, icon(q.progress ?? 'decided', t(q.progress ?? 'decided')), words(q, given)),
         q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
         h('div', { class: 'options' }, q.options.map(option))]);
   // The box the user types in stays the same one while they can type in it. A new
@@ -171,7 +189,7 @@ function showAnswer() {
   const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option;
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
-  if ($('own')) $('own').readOnly = Boolean(sending?.includes(q.id));
+  if ($('own')) $('own').readOnly = Boolean(sending?.answers.includes(q.id));
   fill('next', nextLink());
 }
 
@@ -197,12 +215,64 @@ function editAxes() {
 
 // An update of the board fills the question again only if it changes it.
 let shown = null;
-const signature = () => JSON.stringify([selected, question(selected), ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
+const signature = () => JSON.stringify([selected, { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
+
+// ── The thread ── What was said about the question, what the user adds before
+// sending it, and the box they write in, which stays the same one.
+let talk = { question: null, shows: null, ids: [] };
+function showThread() {
+  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked]);
+  const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
+  $('thread-title').textContent = t('thread');
+  if (another) {
+    $('comment').dataset.key = 'comment';
+    for (const name of ['placeholder', 'aria-label']) $('comment').setAttribute(name, t('commentBox'));
+  }
+  // Filling the box moves the cursor, even with the same text.
+  if ($('comment').value !== inBox(q.id).text) $('comment').value = inBox(q.id).text;
+  $('comment').readOnly = locked;
+  if (another || talk.shows !== shows) {
+    fill('thread', !ids.length && h('p', {}, t('threadHint')), q.thread.map(message), added(q.id).map(c => pending(q.id, c, locked)));
+    // What is new comes into view: the reply, or else the last thing said.
+    const last = q.newReply ? q.thread.findLast(m => m.from === 'agent').id : ids.at(-1);
+    if (another || ids.some(id => !talk.ids.includes(id))) $('thread').querySelector(`[data-message="${last}"]`)?.scrollIntoView({ block: 'nearest' });
+    talk = { question: q.id, shows, ids };
+  }
+  const n = written(q.id).length, ready = canSend() && n > 0, canAdd = !locked && Boolean(inBox(q.id).text.trim());
+  fill('thread-actions',
+    h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
+    h('button', { class: 'link', 'data-key': 'draw', 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('drawIt'), added: true } }) }, t('askDrawing')),
+    h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : t('noAgent'), board.connected && n > 1 && ` (${n})`));
+}
+
+const message = m => h('div', { class: `message by-${m.from}`, 'data-message': m.id },
+  h('b', {}, t(m.from), m.progress && icon(m.progress, t(m.progress))), h('p', {}, m.text), m.drawing ? picture(m.drawing) : null);
+const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
+  h('p', {}, c.text), !locked && h('button', { class: 'undo', 'data-key': `remove-${c.id}`, onclick: () => { removeComment(id, c); $('comment').focus(); } }, icon('undo', t('undo'))));
+
+// A drawing is the agent's SVG as an image: its code doesn't run, and it loads nothing.
+function picture(svg) {
+  const [, , width, height] = svg.match(/\sviewBox=["']([^"']*)/)[1].trim().split(/[\s,]+/).map(Number);
+  const image = () => h('img', { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, alt: t('drawing'), style: `aspect-ratio:${width}/${height}` });
+  const small = image(), button = h('button', { class: 'drawing', title: t('enlarge'), onclick: () => {
+    fill('drawing', image(), h('form', { method: 'dialog' }, h('button', { class: 'link' }, t('close'))));
+    $('drawing').setAttribute('aria-label', t('drawing'));
+    $('drawing').showModal();
+  } }, small);
+  small.addEventListener('error', () => button.replaceWith(h('p', { class: 'failed' }, t('drawingFailed'))));
+  return button;
+}
+
+// What is new in a thread is read once its question is on screen.
+function markRead() {
+  if (question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
+}
+document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 
 // ── What the agent is doing ──
 function showAgent() {
-  const { working } = board, unread = board.sentAxes || open().some(q => q.sent);
-  const status = !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(unread ? 'unread' : 'waiting');
+  const { working } = board, waits = board.sentAxes || board.questions.some(q => q.sent || unhandled(q).length);
+  const status = !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(waits ? 'unread' : 'waiting');
   document.body.classList.toggle('working', Boolean(working));
   // Screen readers say it each time it is filled, so only when it changes.
   if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
@@ -215,12 +285,12 @@ function showClock() {
 setInterval(showClock, 1000);
 
 // With no agent, what happened, what becomes of the user's work and how to go
-// on. With nothing left to decide, an agent that goes isn't missed.
+// on. With nothing left to decide or to say, an agent that goes isn't missed.
 function showLost() {
-  const lost = !board.connected && board.questions.some(q => ['open', 'foreseen'].includes(q.state)), appears = lost && $('lost').hidden;
+  const lost = !board.connected && (toSend() > 0 || board.questions.some(q => ['open', 'foreseen'].includes(q.state) || unhandled(q).length)), appears = lost && $('lost').hidden;
   $('lost').hidden = !lost;
   if (!lost) return;
-  const sent = open().filter(q => q.sent).length + (board.sentAxes ? 1 : 0), n = toSend();
+  const sent = open().filter(q => q.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0), n = toSend();
   fill('lost-work', sent > 0 && h('p', {}, icon('saved'), t('sentSaved', { n: sent })), n > 0 && h('p', {}, icon('prepared'), t('notSent', { n })));
   // Screen readers say the warning each time it is filled, so only when it appears.
   if (!appears) return;
@@ -236,7 +306,7 @@ function showLost() {
 
 // ── The footer and the review ──
 function showSend() {
-  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = board.connected && !sending && n > 0;
+  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = canSend() && n > 0;
   reviewing &&= n > 0;
   showLost();
   fill('footer',
@@ -251,6 +321,7 @@ function showSend() {
     h('button', { class: 'undo', 'data-key': `undo-${key}`, onclick: undo }, icon('undo', t('undo'))));
   fill('review', h('h2', {}, t('review')),
     rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
+    commented().sort((a, b) => a.number - b.number).flatMap(q => written(q.id).map(c => row(`c-${c.id}`, t('commentOn', { question: `Q${q.number} ${q.title}` }), c.text, () => select(q.id), () => removeComment(q.id, c)))),
     preparedAxes && row('axes', t('axes'), preparedAxes.join(', '), editAxes, () => prepareAxes(board.axes)));
 }
 
@@ -258,18 +329,22 @@ function showSend() {
 function select(id) {
   selected = id;
   showQuestion();
+  showThread();
   showList();
+  markRead();
 }
 
 const storeKey = () => `grill-board ${board.id}`;
-const keepHere = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes, untold }));
+const keepHere = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes, comments, untold }));
 const keptHere = () => JSON.parse(localStorage.getItem(storeKey()));
 
 function keep(change) {
-  untold = { ...untold, ...change, answers: { ...untold?.answers, ...change.answers } };
+  untold = merge(untold, change);
   keepHere();
   tellServer();
 }
+
+const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
 
 // One request at a time, so that an old text never arrives after a newer one.
 // What the server can't be told now goes with the next change or the next
@@ -279,7 +354,7 @@ async function tellServer() {
   telling = true;
   while (untold) {
     const told = untold;
-    const response = await fetch('drafts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(told) }).catch(() => null);
+    const response = await post('drafts', told);
     if (!response?.ok) break;
     if (untold !== told) continue;
     untold = null;
@@ -289,14 +364,16 @@ async function tellServer() {
   telling = false;
 }
 
-function usePrepared({ answers, axes }) {
+function usePrepared({ answers, axes, comments: kept }) {
+  comments = Object.assign(Object.create(null), kept);
+  for (const id of Object.keys(comments)) leaveComments(id, (commentId, comment) => comment);
   prepared = Object.assign(Object.create(null), answers);
   for (const id of Object.keys(prepared)) if (!prepared[id]) delete prepared[id];
   preparedAxes = axes;
 }
 
 function prepare(id, answer, typing = false) {
-  if (sending?.includes(id)) return;
+  if (sending?.answers.includes(id)) return;
   if (answer) prepared[id] = answer; else delete prepared[id];
   failed = false;
   keep({ answers: { [id]: answer } });
@@ -305,6 +382,33 @@ function prepare(id, answer, typing = false) {
   showList();
   showSend();
 }
+
+// Leaves only some of the comments on a question.
+function leaveComments(id, stays) {
+  comments[id] = Object.fromEntries(Object.entries(comments[id]).filter(([commentId, comment]) => stays(commentId, comment)));
+  if (!Object.keys(comments[id]).length) delete comments[id];
+}
+
+// Takes the comments that change, by id, with null for one taken away.
+function prepareComments(id, change) {
+  if (sending?.threads.includes(id)) return;
+  comments[id] = { ...comments[id], ...change };
+  leaveComments(id, (commentId, comment) => comment);
+  failed = false;
+  keep({ comments: { [id]: change } });
+  showThread();
+  showList();
+  showSend();
+}
+$('comment').addEventListener('input', e => prepareComments(selected, { [inBox(selected).id]: e.target.value ? { text: e.target.value } : null }));
+// What was in the box goes up to the thread, before any other, and the box is
+// ready for the next one.
+function addComment(id, others) {
+  const { id: box, text } = inBox(id);
+  prepareComments(id, { [box]: text.trim() ? { text, added: true } : null, ...others });
+  $('comment').focus();
+}
+const removeComment = (id, comment) => prepareComments(id, { [comment.id]: null });
 
 const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 
@@ -317,18 +421,19 @@ function prepareAxes(names) {
   showSend();
 }
 
-async function send() {
-  const answers = Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer }));
-  sending = Object.keys(prepared);
-  showAnswer();
-  showSend();
-  const response = await fetch('sends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers, axes: preparedAxes ?? undefined }) }).catch(() => null);
-  // Once sent, the board comes back with these answers in it, which is what
-  // takes them out of what is prepared.
+// Everything prepared, or only the thread of one question.
+async function send(only) {
+  const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer })), threads = only ? [only] : commented().map(q => q.id);
+  const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text })));
+  const show = () => { showAnswer(); showThread(); showSend(); };
+  sending = { answers: answers.map(a => a.question), threads };
+  show();
+  const response = await post('sends', { answers, comments: toSay, axes: (!only && preparedAxes) || undefined });
+  // Once sent, the board comes back with all of it, which is what takes it out
+  // of what is prepared.
   sending = null;
   failed = !response?.ok;
-  showAnswer();
-  showSend();
+  show();
 }
 
 function update(next) {
@@ -342,20 +447,25 @@ function update(next) {
     const here = keptHere();
     untold = here?.untold ?? null;
     // What the server has, with the changes it never got. Without its answer, what is here.
-    if (drafts) usePrepared({ ...drafts, ...untold, answers: { ...drafts.answers, ...untold?.answers } });
+    if (drafts) usePrepared(merge(drafts, untold));
     else if (here) usePrepared(here);
   }
   // The server takes out what was sent by itself.
   if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
   for (const id of Object.keys(prepared)) if (!question(id) || !answerable(question(id))) delete prepared[id];
+  for (const id of Object.keys(comments)) leaveComments(id, commentId => question(id) && !question(id).thread.some(m => m.id === commentId));
   tellServer();
-  // Once the question on screen is decided, the next one to answer takes its place.
-  if (!question(selected) || (was === 'open' && question(selected).state !== 'open')) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
+  // Once the question on screen is decided, the next one to answer takes its
+  // place, unless the user is in its thread.
+  const talking = () => question(selected).newReply || inBox(selected).text || document.activeElement === $('comment');
+  if (!question(selected) || (was === 'open' && question(selected).state !== 'open' && !talking())) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
   if (signature() === shown) showAnswer(); else showQuestion();
+  showThread();
   showToggle();
   showAgent();
   showList();
   showSend();
+  markRead();
 }
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && reviewing) { reviewing = false; showSend(); } });
@@ -371,6 +481,7 @@ addEventListener('storage', e => {
   // Filling the box moves the cursor, even with the same text.
   if ($('own') && $('own').value !== text) $('own').value = text;
   showAnswer();
+  showThread();
   showList();
   showSend();
 });
@@ -383,5 +494,5 @@ events.addEventListener('message', e => update(JSON.parse(e.data)));
 // same address. The browser goes on trying by itself.
 events.addEventListener('error', () => {
   const saved = progress => progress && 'saved';
-  if (board?.connected) update({ ...board, connected: false, working: null, axesProgress: saved(board.axesProgress), questions: board.questions.map(q => ({ ...q, progress: saved(q.progress) })) });
+  if (board?.connected) update({ ...board, connected: false, working: null, axesProgress: saved(board.axesProgress), questions: board.questions.map(q => ({ ...q, progress: saved(q.progress), thread: q.thread.map(m => ({ ...m, progress: saved(m.progress) })) })) });
 });

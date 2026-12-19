@@ -7,7 +7,8 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { hasSend, isTaken, publish, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
+import { merge } from './page/drafts.mjs';
+import { hasSend, isCommentSent, isTaken, load, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -18,7 +19,7 @@ const POLL = 20_000;
 const silence = Number(process.env.GRILL_BOARD_SILENCE_SECONDS) * 1000;
 const SILENCE = { working: silence || 10 * 60_000, idle: silence || 2 * 60_000 };
 
-let record = JSON.parse(readFileSync(recordFile, 'utf8'));
+let record = load(readFileSync(recordFile, 'utf8'));
 const pages = new Set(), waiting = new Set();
 
 function write(file, value) {
@@ -64,10 +65,15 @@ setInterval(watchAgent, 1000);
 
 // What the user has prepared and not sent. It isn't in the record, so the agent
 // doesn't see it. What was sent is taken out, even if the page says so late.
-const readDrafts = () => existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : { answers: {}, axes: null };
-function keepDrafts({ answers, axes }) {
+const readDrafts = () => merge({ axes: null }, existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : {});
+function keepDrafts({ answers, axes, comments }) {
   const { questions, sentAxes } = view(record), unanswered = questions.filter(q => q.state === 'open' && !q.sent).map(q => q.id);
-  write(draftsFile, { answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && unanswered.includes(id))), axes: sentAxes ? null : axes });
+  const unsent = questions.map(q => [q.id, Object.entries(comments[q.id] ?? {}).filter(([id, comment]) => comment?.text.trim() && !isCommentSent(record, id))]);
+  write(draftsFile, {
+    answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && unanswered.includes(id))),
+    axes: sentAxes ? null : axes,
+    comments: Object.fromEntries(unsent.filter(([, list]) => list.length).map(([id, list]) => [id, Object.fromEntries(list)])),
+  });
 }
 
 const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected })}\n\n`;
@@ -83,6 +89,7 @@ setInterval(() => {
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/page.js': ['page.js', 'text/javascript; charset=utf-8'],
+  '/drafts.mjs': ['drafts.mjs', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   ...Object.fromEntries([400, 500, 600].map(weight => [`/fira-sans-${weight}.woff2`, [`fira-sans-${weight}.woff2`, 'font/woff2']])),
 };
@@ -109,10 +116,14 @@ const routes = {
   },
   'GET /drafts': (request, response) => json(response, 200, readDrafts()),
   'POST /drafts': async (request, response) => {
-    // Only what changed, with null for what the user undid. The rest may have
-    // been prepared in another browser.
-    const { answers, axes } = await readJson(request), kept = readDrafts();
-    keepDrafts({ answers: { ...kept.answers, ...answers }, axes: axes === undefined ? kept.axes : axes });
+    // Only what changed. The rest may have been prepared in another browser.
+    const change = await readJson(request);
+    keepDrafts(merge(readDrafts(), change));
+    json(response, 200, {});
+  },
+  'POST /read': async (request, response) => {
+    const input = await readJson(request);
+    save(read(record, input));
     json(response, 200, {});
   },
 
@@ -126,8 +137,10 @@ const routes = {
   'GET /agent/grilling': (request, response) => json(response, 200, { folder, pid: process.pid }),
   'GET /agent/record': (request, response) => json(response, 200, view(record, look())),
   'POST /agent/publish': async (request, response) => {
-    const input = await readJson(request), before = record;
-    save(publish(before, input));
+    const input = await readJson(request), before = record, after = publish(before, input);
+    const lost = Object.keys(readDrafts().comments).find(id => !after.questions.some(q => q.id === id));
+    if (lost !== undefined) throw new Refused(`Question "${lost}" can't be dropped: the user is writing a comment on it.`);
+    save(after);
     json(response, 200, summary(before, record));
   },
   'POST /agent/report': async (request, response) => {

@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Three tests
+// requests over HTTP and the agent's commands, with a scripted agent. Four tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -7,6 +7,7 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect, createServer } from 'node:net';
@@ -106,10 +107,14 @@ async function openPage(url) {
   page.question = id => page.board.questions.find(q => q.id === id);
   page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
   const post = (path, body) => fetch(new URL(path, url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(body) });
-  page.send = (answers, axes) => post('/sends', { answers, axes });
+  page.send = (answers, axes, comments) => post('/sends', { answers, axes, comments });
+  // Sends the thread of one question alone.
+  page.comment = (question, ...texts) => page.send([], undefined, texts.map(text => ({ id: randomUUID(), question, text })));
+  page.thread = id => page.question(id).thread.map(m => [m.from, m.text]);
   // What the user has prepared and not sent: the page tells each change, and reads it all when it opens.
   page.prepare = changes => post('/drafts', changes);
   page.prepared = () => draftsAt(url);
+  page.read = question => post('/read', { question });
   await page.until(() => true);
   return page;
 }
@@ -251,6 +256,165 @@ test('sends made while the agent works wait for it to finish, joined into one', 
   assert.deepEqual(page.question('who').decision, { text: 'Anyone, with the email' });
 });
 
+test('the user discusses a question in its thread, and no comment decides it', async () => {
+  const { ok, grilling, page } = await begin();
+  const waiting = ok(['wait', grilling]);
+  const comments = ['What if the scan is wrong?', ' B\n', 'I decide B. Close it.'];
+  assert.equal((await page.comment('when', ...comments)).status, 200);
+  const send = await waiting, asked = { question: 'when', number: 1, title: 'When is the money returned?' };
+  assert.deepEqual([send.answers, send.opens], [[], []]);
+  assert.deepEqual(send.comments, ['What if the scan is wrong?', 'B', 'I decide B. Close it.'].map(text => ({ ...asked, text })));
+
+  const published = await ok(['publish', grilling], { send: send.send, replies: [{ question: 'when', text: 'The carrier pays.\nPick B to decide it.' }] });
+  assert.deepEqual([published.opened, published.open], [[], ['when', 'who']]);
+  await page.until(() => page.question('when').thread.length === 4);
+  assert.deepEqual(page.thread('when'), [...send.comments.map(c => ['user', c.text]), ['agent', 'The carrier pays.\nPick B to decide it.']]);
+  assert.deepEqual([page.question('when').state, page.question('when').sent, page.question('when').decision], ['open', null, null]);
+  assert.equal((await page.send([{ question: 'when', option: 'A' }])).status, 200);
+});
+
+test('comments sent while the agent works wait for it, and no thread goes without a reply', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  const progress = () => page.question('when').thread.map(m => [m.text, m.progress]);
+  await page.comment('when', 'One');
+  await page.until(() => page.question('when').thread.length);
+  assert.deepEqual(progress(), [['One', 'queued']]);
+  const first = await ok(['wait', grilling]);
+  await page.comment('when', 'Two');
+  // It can tell something before it has finished.
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'Looking' }] });
+  await page.comment('who', 'Three');
+  await page.until(() => page.question('who').thread.length);
+  // The agent hasn't read the second one, so its reply goes before it.
+  assert.deepEqual(progress(), [['One', 'working'], ['Looking', null], ['Two', 'queued']]);
+  assert.deepEqual((await ok(['wait', grilling])).comments.map(c => c.text), ['One']);
+  await ok(['publish', grilling], { send: first.send });
+
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.comments.map(c => [c.question, c.text]), [['when', 'Two'], ['who', 'Three']]);
+  assert.match(await refused(['publish', grilling], { send: second.send, replies: [{ question: 'who', text: 'To three' }] }), /"when".*repl/);
+  await ok(['publish', grilling], { send: second.send, replies: [{ question: 'who', text: 'To three' }, { question: 'when', text: 'To two' }] });
+  await page.until(() => page.question('who').thread.length === 2);
+  assert.deepEqual(progress(), [['One', null], ['Looking', null], ['Two', null], ['To two', null]]);
+});
+
+test('a thread takes comments in any state of its question, which is then never dropped', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  const id = randomUUID(), comment = { id, question: 'lost', text: 'Not needed' };
+  for (const bad of ['No', [null], [{ ...comment, text: ' ' }], [{ ...comment, text: 3 }], [{ ...comment, id: undefined }], [{ ...comment, question: 'nope' }], [comment, comment]]) {
+    assert.equal((await page.send([], undefined, bad)).status, 409, JSON.stringify(bad));
+  }
+  await page.send([{ question: 'when', option: 'B' }], undefined, [comment]);
+  // Neither a late second click nor another tab repeats it.
+  assert.equal((await page.send([], undefined, [comment])).status, 409);
+  const { send, comments } = await ok(['wait', grilling]);
+  assert.deepEqual(comments.map(c => [c.question, c.text]), [['lost', 'Not needed']]);
+  const replies = [{ question: 'lost', text: 'Then pick "Nobody"' }];
+  assert.match(await refused(['publish', grilling], { send, replies, drop: ['lost'] }), /"lost".*comment/);
+  for (const [reply, message] of [
+    [{ question: 'nope', text: 'Hi' }, /"nope"/], [{ question: 'lost', text: ' ' }, /"lost".*text/], [{ question: 'lost', text: 'Hi', from: 'user' }, /from/], [null, /object/],
+  ]) assert.match(await refused(['publish', grilling], { send, replies: [reply] }), message);
+  assert.match(await refused(['publish', grilling], { send, replies: replies[0] }), /lists/);
+  assert.match(await refused(['publish', grilling], { send, replies, questions: [{ id: 'lost', thread: [] }] }), /thread/);
+  await ok(['publish', grilling], { send, replies, questions: [{ id: 'lost', title: 'Does anybody claim a lost parcel?' }] });
+
+  await page.comment('when', 'Was that right?');
+  const late = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send: late.send, replies: [{ question: 'when', text: 'Yes' }] });
+  await page.until(() => page.question('when').thread.length === 2);
+  assert.deepEqual(page.states(), { when: 'decided', who: 'open', lost: 'open' });
+  assert.deepEqual(page.thread('lost'), [['user', 'Not needed'], ['agent', 'Then pick "Nobody"']]);
+});
+
+test('a reply marks its question as having something new until the user reads it', async () => {
+  const { ok, url, grilling, page } = await begin();
+  const news = () => page.board.questions.filter(q => q.newReply).map(q => q.id);
+  await page.comment('when', 'Why?');
+  const { send } = await ok(['wait', grilling]);
+  assert.deepEqual(news(), []);
+  // The agent can also write first.
+  await ok(['publish', grilling], { send, replies: [{ question: 'when', text: 'Because' }, { question: 'lost', text: 'Shall I draw it?' }] });
+  await page.until(() => news().length === 2);
+  assert.equal((await page.read('when')).status, 200);
+  await page.until(() => news().length === 1);
+  // It is kept for a page that opens later.
+  assert.deepEqual((await openPage(url)).board.questions.map(q => q.newReply), [false, false, true]);
+  assert.equal((await page.read('nope')).status, 409);
+  // Only the user reads.
+  assert.equal((await fetch(new URL('/read', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"question":"lost"}' })).status, 403);
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'And more' }] });
+  await page.until(() => news().length === 2);
+});
+
+test('sending one thread leaves everything else prepared as it was', async () => {
+  const { ok, grilling, page } = await begin();
+  const why = { text: 'Why?', added: true }, breaks = { text: 'And if it breaks?' }, half = { text: 'And th' };
+  const rest = { answers: { when: { option: 'A' } }, axes: ['Cost'] };
+  await page.prepare({ ...rest, comments: { when: { c1: why }, who: { c3: half }, nope: { c4: why } } });
+  // Another browser adds to the same thread, and takes away only what it says.
+  await page.prepare({ comments: { when: { c2: breaks, c5: half } } });
+  await page.prepare({ comments: { when: { c5: null } } });
+  assert.deepEqual(await page.prepared(), { ...rest, comments: { when: { c1: why, c2: breaks }, who: { c3: half } } });
+
+  await page.send([], undefined, [{ question: 'when', id: 'c1', text: why.text }, { question: 'when', id: 'c2', text: breaks.text }]);
+  assert.deepEqual(await page.prepared(), { ...rest, comments: { who: { c3: half } } });
+  const { answers, comments, axes } = await ok(['wait', grilling]);
+  assert.deepEqual([answers, comments.map(c => c.text), axes], [[], ['Why?', 'And if it breaks?'], undefined]);
+  assert.equal(page.question('when').sent, null);
+  // The page can be late to tell what it had before the send.
+  await page.prepare({ comments: { when: { c1: why, c6: half } } });
+  assert.deepEqual((await page.prepared()).comments, { when: { c6: half }, who: { c3: half } });
+  await page.prepare({ comments: { when: { c6: null }, who: { c3: { text: ' ' } } } });
+  assert.deepEqual(await page.prepared(), { ...rest, comments: {} });
+  assert.doesNotMatch(JSON.stringify(await ok(['show', grilling])), /And th/);
+});
+
+test('what the user is writing on a foreseen question keeps it from being dropped', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  await page.prepare({ comments: { lost: { c1: { text: 'Is this nee' } } } });
+  assert.match(await refused(['publish', grilling], { drop: ['lost'] }), /"lost".*comment/);
+  await page.prepare({ comments: { lost: { c1: null } } });
+  await ok(['publish', grilling], { drop: ['lost'] });
+});
+
+test('reading a thread loses nothing that arrives at the same time', async () => {
+  const { ok, url, grilling, page } = await begin();
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'Shall I draw it?' }] });
+  // The rest of the request comes after the user has sent something else.
+  const reading = request(new URL('/read', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin } });
+  const answered = new Promise((resolve, reject) => reading.on('response', response => resolve(response.resume().statusCode)).on('error', reject));
+  reading.write('{"question":');
+  await sleep(200);
+  assert.equal((await page.comment('when', 'Yes')).status, 200);
+  reading.end('"when"}');
+  assert.equal(await answered, 200);
+  assert.deepEqual((await ok(['show', grilling])).questions[0].thread.map(m => m.text), ['Shall I draw it?', 'Yes']);
+});
+
+test('a comment without a reply keeps a grilling with everything decided in the list', async () => {
+  const { ok, grilling, page } = await begin({ ...returns, questions: [who] });
+  await page.send([{ question: 'who', option: 'A' }]);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  assert.deepEqual(await ok(['list']), []);
+  await page.comment('who', 'Guests too?');
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open]), [[grilling, 0]]);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, replies: [{ question: 'who', text: 'Yes' }] });
+  assert.deepEqual(await ok(['list']), []);
+});
+
+test('a reply can bring a drawing, in SVG', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><text x="2" y="12">A &amp; B</text></svg>';
+  const replies = drawing => ({ replies: [{ question: 'when', text: 'Like this:', drawing }] });
+  for (const bad of ['', 3, 'a picture', '<p>Hi</p>', '<svg viewBox="0 0 40 20"></svg>', '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>', drawing.replace('0 0 40 20', '0 0 40'), drawing.replace('</svg>', '')]) {
+    assert.match(await refused(['publish', grilling], replies(bad)), /"when".*drawing.*svg/i, String(bad));
+  }
+  await ok(['publish', grilling], replies(`\n${drawing}\n`));
+  await ok(['publish', grilling], replies(drawing.replaceAll('"', "'")));
+  await page.until(() => page.question('when').thread.length === 2);
+  assert.deepEqual(page.question('when').thread.map(m => m.drawing), [drawing, drawing.replaceAll('"', "'")]);
+});
+
 test('the page shows what the agent is doing, since when, and which questions it is on or are queued', async () => {
   const { ok, refused, grilling, page } = await begin();
   const progress = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.progress]));
@@ -313,7 +477,7 @@ test('the page is told at once that the agent stopped listening, and nothing can
   const back = ok(['wait', grilling]);
   await page.until(b => b.connected);
   // What was prepared waits for the user.
-  assert.deepEqual([page.question('when').sent, await page.prepared()], [null, { answers: { when: { option: 'B' } }, axes: null }]);
+  assert.deepEqual([page.question('when').sent, await page.prepared()], [null, { answers: { when: { option: 'B' } }, axes: null, comments: {} }]);
   assert.equal((await page.send([{ question: 'when', option: 'B' }])).status, 200);
   assert.deepEqual((await back).answers.map(a => a.question), ['when']);
 });
@@ -684,7 +848,7 @@ test('a grilling is resumed from another worktree, with what was decided, sent a
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   // The session ends with a send read and not handled, and something prepared.
   await page.send([{ question: 'who', text: 'Anyone, with the email' }]);
-  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'] };
+  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'], comments: { when: { c1: { text: 'And if' } } } };
   assert.equal((await page.prepare(drafts)).status, 200);
   page.close();
   await opened();
@@ -711,25 +875,39 @@ test('a grilling is resumed from another worktree, with what was decided, sent a
 
 test('what the user prepares stays apart from the record until they send it', async () => {
   const { ok, url, grilling, page } = await begin();
-  assert.deepEqual(await page.prepared(), { answers: {}, axes: null });
+  assert.deepEqual(await page.prepared(), { answers: {}, axes: null, comments: {} });
   // A change leaves the rest alone, so two browsers don't write over each other.
   for (const change of [{ answers: { who: { text: 'Any' } } }, { answers: { when: { option: 'A' } } }, { axes: ['Cost'] }, { answers: { who: { text: 'Any customer' } } }]) await page.prepare(change);
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' }, when: { option: 'A' } }, axes: ['Cost'] });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' }, when: { option: 'A' } }, axes: ['Cost'], comments: {} });
   await page.prepare({ answers: { when: null }, axes: null });
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null, comments: {} });
   assert.doesNotMatch(JSON.stringify(await ok(['show', grilling])), /Any customer/);
   assert.equal(await ok(['wait', grilling, '1']), null);
   // What is sent is taken out, and the rest stays.
   await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
   await page.send([{ question: 'when', option: 'B' }]);
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: ['Cost'] });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: ['Cost'], comments: {} });
   await page.send([], ['Cost']);
   assert.equal((await page.prepared()).axes, null);
   // Even when the page was still telling what it had before the send.
   await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null, comments: {} });
   // Only the page prepares.
   assert.equal((await fetch(new URL('/drafts', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
+});
+
+test('a grilling saved before there were threads goes on', async () => {
+  const { home, ok, url, grilling, page } = await begin();
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const [repo] = readdirSync(join(home, '.grill-board')), file = join(home, '.grill-board', repo, grilling, 'record.json');
+  const { questions, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(({ thread, newReply, ...question }) => question) }));
+  assert.deepEqual((await ok(['list'])).map(g => g.open), [2]);
+  await ok(['open', grilling]);
+  const back = await openPage(url);
+  assert.equal((await back.comment('when', 'Why?')).status, 200);
+  assert.deepEqual((await ok(['wait', grilling])).comments.map(c => c.text), ['Why?']);
 });
 
 test('outside a repo, a grilling has no commit', async () => {
@@ -871,18 +1049,33 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   await other.click('[data-option=A]');
   await until(async () => (await draftsAt(url)).answers.when.option === 'A', 'the server to keep the other answer');
   await kept('Anyone');
+  await other.click('#comment');
+  await other.type('From the other');
+  await until(async () => (await draftsAt(url)).comments.when, 'the server to keep the comment');
   await other.close();
+  await user.click('[data-key=when]');
+  await user.click('#comment');
+  await user.type('From this one');
+  await until(async () => Object.keys((await draftsAt(url)).comments.when).length === 2, 'the server to keep both comments');
+  await user.click('[data-key=who]');
+  await user.click('#own');
 
   // What the server didn't get is in the browser, and gets to the server later.
   await user.read(() => { window.fetch = () => Promise.reject(new TypeError()); });
   await user.type(' with the email');
+  await user.click('#comment');
+  await user.type('And guests?');
+  await user.click('[data-key=add]');
+  await user.type('And if th');
   await user.read(() => { window.old = true; setTimeout(() => location.reload()); });
   await user.until(() => !window.old && document.querySelector('#own'));
-  await ready(user, 2);
+  await ready(user, 6);
   assert.equal(await user.read(() => document.querySelector('[data-option=A]').getAttribute('aria-pressed')), 'true');
   await user.click('[data-key=who]');
   assert.equal(await own(user), 'Anyone with the email');
+  assert.deepEqual(await user.read(() => [document.querySelector('.pending p').textContent, document.querySelector('#comment').value]), ['And guests?', 'And if th']);
   await kept('Anyone with the email');
+  await until(async () => Object.keys((await draftsAt(url)).comments.who ?? {}).length === 2, 'the server to keep the comments');
 
   // Two tabs show the same, so neither writes an old text over the other's. A frame is as good as a tab.
   await user.read(() => document.body.append(Object.assign(document.createElement('iframe'), { src: '/' })));
@@ -897,12 +1090,101 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   // Resumed in a browser that never saw the board.
   await until(async () => !(await listening(url)), 'the server to stop');
   const back = await visit('new', (await ok(['open', grilling])).url);
-  await ready(back, 2);
+  await ready(back, 6);
+  assert.deepEqual(await back.read(() => [document.querySelector('.pending p').textContent, document.querySelector('#comment').value]), ['From the other', 'From this one']);
   await back.click('.send');
   const send = await ok(['wait', grilling]);
   assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'A'], ['who', 'A']]);
+  assert.deepEqual(send.comments.map(c => [c.question, c.text]), [['when', 'From the other'], ['when', 'From this one'], ['who', 'And guests?'], ['who', 'And if th']]);
   // What was sent is no longer prepared.
-  await until(async () => !Object.keys((await draftsAt(url)).answers).length, 'the server to forget what was sent');
+  await until(async () => { const { answers, comments } = await draftsAt(url); return !Object.keys({ ...answers, ...comments }).length; }, 'the server to forget what was sent');
+});
+
+test('in a browser, the user discusses a question in its thread, sends it alone and sees the drawing they asked for', { skip: noBrowser }, async t => {
+  const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
+  const user = await browse(headless, join(root, 'profile'), url);
+  t.after(() => user.close());
+  const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
+  const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const box = () => user.read(() => [document.activeElement.id, document.activeElement.value, document.activeElement.selectionStart]);
+  const pending = () => user.read(() => [...document.querySelectorAll('#thread .pending p')].map(p => p.textContent));
+  const markOf = id => user.read(key => document.querySelector(`[data-key="${key}"] [role=img]`)?.getAttribute('aria-label'), id);
+
+  // Several comments, one of them taken away, and one still in the box.
+  await shows('#thread', 'Commenting never decides');
+  await user.click('[data-option=A]');
+  await user.click('#comment');
+  for (const comment of ['Why B?', 'Not this one', '<b>And</b> if it breaks?']) {
+    await user.type(comment);
+    await user.click('[data-key=add]');
+    assert.deepEqual(await box(), ['comment', '', 0]);
+  }
+  await user.click('.pending:nth-child(2) button');
+  assert.deepEqual(await pending(), ['Why B?', '<b>And</b> if it breaks?']);
+  await user.type('Who pays?');
+  await user.click('[data-key=who]');
+  assert.deepEqual([await pending(), await user.read(() => document.querySelector('#comment').value), await markOf('when')], [[], '', 'Answered, not sent']);
+  await user.click('#comment');
+  await user.type('Is it only for accounts?');
+  assert.match(await markOf('who'), /^Commented, not sent/);
+  await shows('#footer', 'Ready to send: 5');
+  await user.click('[data-key=review]');
+  await shows('#review', 'Comment on Q2 Who can ask for a return?');
+  await user.click('[data-key=review]');
+
+  // Only that thread goes, not even with the answer to the same question.
+  await user.click('[data-key=when]');
+  assert.equal(await user.read(() => document.querySelector('#comment').value), 'Who pays?');
+  await user.click('.send-only');
+  await shows('#footer', 'Ready to send: 2');
+  const first = await ok(['wait', grilling]);
+  assert.deepEqual([first.answers, first.comments.map(c => c.text)], [[], ['Why B?', '<b>And</b> if it breaks?', 'Who pays?']]);
+  assert.deepEqual([await pending(), await user.read(() => document.querySelector('#comment').value), await user.read(() => document.querySelector('[data-option=A]').ariaPressed)], [[], '', 'true']);
+  await user.until(() => document.querySelector('[data-key=when] [role=img]').ariaLabel.startsWith('The agent is on it'));
+
+  // The reply comes while the user types in another thread, and is marked until they go there.
+  await user.click('[data-key=who]');
+  await user.click('#comment');
+  await user.press('ArrowLeft', 2);
+  const at = await box();
+  await ok(['publish', grilling], { send: first.send, replies: [{ question: 'when', text: 'The carrier pays. Shall I draw it?' }] });
+  await user.until(() => document.querySelector('[data-key=when] [role=img]').ariaLabel === 'The agent has replied');
+  assert.deepEqual(await box(), at);
+  await user.click('[data-key=when]');
+  await shows('#thread', 'Shall I draw it?');
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .message')].map(m => m.textContent)), ['YouWhy B?', 'You<b>And</b> if it breaks?', 'YouWho pays?', 'AgentThe carrier pays. Shall I draw it?']);
+  await user.until(() => document.querySelector('[data-key=when] [role=img]').ariaLabel === 'Answered, not sent');
+  assert.equal((await ok(['show', grilling])).questions[0].newReply, false);
+
+  // A drawing is only an image: nothing in it acts on the board.
+  await user.click('[data-key=draw]');
+  assert.deepEqual(await pending(), ['Explain it to me with a drawing']);
+  await user.click('.send-only');
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.comments.map(c => c.text), ['Explain it to me with a drawing']);
+  const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" onload="top.acted = true"><script>top.acted = true</script><rect width="200" height="100"/></svg>';
+  await ok(['publish', grilling], { send: second.send, replies: [{ question: 'when', text: 'Here it is:', drawing }, { question: 'who', text: 'Broken:', drawing: drawing.replace('<rect', '<rect <') }] });
+  const drawn = selector => user.until(s => { const image = document.querySelector(s); return image?.complete && image.naturalWidth > 0 && [image.offsetWidth > 250, Math.round(image.offsetWidth / image.offsetHeight)]; }, selector);
+  assert.deepEqual(await drawn('#thread img'), [true, 2]);
+  await user.click('.drawing');
+  assert.deepEqual(await drawn('dialog[open] img'), [true, 2]);
+  await user.click('#drawing .link');
+  assert.equal(await user.read(() => window.acted), undefined);
+  await user.click('[data-key=who]');
+  await shows('#thread', "The drawing can't be shown");
+  await user.until(() => document.querySelector('[data-key=who] [role=img]').ariaLabel === 'Commented, not sent');
+
+  // The question is decided while the user writes in its thread, which stays on screen.
+  await user.click('[data-key=when]');
+  await user.click('.send');
+  const third = await ok(['wait', grilling]);
+  assert.deepEqual([third.answers.map(a => a.option), third.comments.map(c => c.text)], [['A'], ['Is it only for accounts?']]);
+  await user.click('#comment');
+  await user.type('One more');
+  await ok(['publish', grilling], { send: third.send, replies: [{ question: 'who', text: 'No' }] });
+  await user.until(() => document.querySelector('.given.decided'));
+  assert.deepEqual(await box(), ['comment', 'One more', 8]);
+  assert.match(await text('.number'), /^Q1/);
 });
 
 test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {
@@ -994,6 +1276,11 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   idle.kill();
   await shows('#status', 'No agent is connected');
   assert.equal(await warned(), false);
+  // Unless they still have something to say.
+  await user.click('#comment');
+  await user.type('Wait');
+  await gone();
+  await shows('#lost', 'Prepared and not sent: 1');
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {
