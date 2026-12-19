@@ -92,16 +92,25 @@ async function openPage(url) {
   page.until = check => until(() => page.board && check(page.board) && page.board, `the page to show ${check}`);
   page.question = id => page.board.questions.find(q => q.id === id);
   page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
-  page.send = answers => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify({ answers }) });
+  page.send = (answers, axes) => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify({ answers, axes }) });
   await page.until(() => true);
   return page;
 }
 
-const options = (...titles) => titles.map((title, i) => ({ key: 'ABC'[i], title, detail: `About ${title}.` }));
-const when = { id: 'when', title: 'When is the money returned?', body: 'It takes days today.', options: options('On inspection', 'On the carrier scan'), recommended: 'B' };
-const who = { id: 'who', title: 'Who can ask for a return?', options: options('Anyone with an order', 'Only accounts'), recommended: 'A' };
-const lost = { id: 'lost', title: 'Who claims a lost parcel?', options: options('The team', 'Nobody'), recommended: 'A', dependsOn: ['when'] };
-const returns = { title: 'Returns in the shop', language: 'en', questions: [when, who, lost] };
+// The options of a question with the one recommended, justified as the board asks.
+const choice = (recommended, ...titles) => ({
+  options: titles.map((title, i) => ({ key: 'ABC'[i], title, detail: `About ${title}.`, ratings: { Speed: 'good', Risk: 'fair' }, ...('ABC'[i] !== recommended && { whyNot: `${title} costs more.` }) })),
+  recommended, why: 'It ends most complaints.', weakPoint: 'Some parcels arrive broken.',
+});
+const when = { id: 'when', title: 'When is the money returned?', body: 'It takes days today.', ...choice('B', 'On inspection', 'On the carrier scan') };
+const who = { id: 'who', title: 'Who can ask for a return?', ...choice('A', 'Anyone with an order', 'Only accounts') };
+const lost = { id: 'lost', title: 'Who claims a lost parcel?', ...choice('A', 'The team', 'Nobody'), dependsOn: ['when'] };
+// A taste question: its options carry no ratings.
+const name = {
+  id: 'name', title: 'What is it called?', importance: 'taste', recommended: 'A', why: 'It says what it does.', weakPoint: 'It is long.',
+  options: [{ key: 'A', title: 'Return a product' }, { key: 'B', title: 'Returns', whyNot: 'It could be a report.' }],
+};
+const returns = { title: 'Returns in the shop', language: 'en', axes: ['Speed', 'Risk'], questions: [when, who, lost] };
 
 describe('the board', { concurrency: 6 }, () => {
 
@@ -167,7 +176,7 @@ test('the agent adds questions nobody foresaw, and rewrites or drops the foresee
   const { send } = await ok(['wait', grilling]);
   const published = await ok(['publish', grilling], {
     send, drop: ['mails'],
-    questions: [{ ...lost, title: 'Who claims a parcel lost after the scan?' }, { id: 'cents', title: 'Who keeps the odd cent?', options: options('The customer'), recommended: 'A', dependsOn: ['when'] }],
+    questions: [{ ...lost, title: 'Who claims a parcel lost after the scan?' }, { id: 'cents', title: 'Who keeps the odd cent?', ...choice('A', 'The customer'), dependsOn: ['when'] }],
   });
   assert.deepEqual(published.opened, ['lost', 'cents']);
   await page.until(() => page.question('cents'));
@@ -179,13 +188,13 @@ test('rewriting a foreseen question keeps what it leaves out', async () => {
   const { ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, { id: 'mails', title: 'Which emails?', body: 'Today, none.', dependsOn: ['lost'] }] });
   await page.send([{ question: 'when', option: 'B' }]);
   const { send } = await ok(['wait', grilling]);
-  const published = await ok(['publish', grilling], { send, questions: [{ id: 'lost', title: 'Who claims it?' }, { id: 'mails', options: options('Two', 'One'), recommended: 'A' }] });
+  const published = await ok(['publish', grilling], { send, questions: [{ id: 'lost', title: 'Who claims it?' }, { id: 'mails', ...choice('A', 'Two', 'One') }] });
   assert.deepEqual([published.opened, published.foreseen], [['lost'], ['mails']]);
   await page.until(() => page.question('lost').state === 'open');
   assert.deepEqual([page.question('lost').title, page.question('lost').options, page.question('lost').dependsOn], ['Who claims it?', lost.options, ['when']]);
   assert.deepEqual([page.question('mails').title, page.question('mails').body, page.question('mails').dependsOn], ['Which emails?', 'Today, none.', ['lost']]);
   // New options need their own recommendation.
-  assert.match(await refused(['publish', grilling], { questions: [{ id: 'mails', options: options('Three') }] }), /recommended/);
+  assert.match(await refused(['publish', grilling], { questions: [{ id: 'mails', options: choice('A', 'Three').options }] }), /recommended/);
 });
 
 test('only what the user sent decides a question', async () => {
@@ -229,10 +238,10 @@ test('the page can only answer open questions, once, with something', async () =
 
 test('the agent is told what is wrong with a question, and nothing is published', async () => {
   const { ok, refused, grilling, page } = await begin();
-  const late = { id: 'late', title: 'What if it is late?', options: options('Refuse it'), recommended: 'A' };
+  const late = { id: 'late', title: 'What if it is late?', ...choice('A', 'Refuse it') };
   for (const [question, message] of [
     [{ ...late, id: '' }, /id/], [{ ...late, title: ' ' }, /"late" needs a title/], [{ ...late, options: [] }, /"late".*options/], [{ ...late, recommended: 'C' }, /"late".*recommended/],
-    [{ ...late, options: [{ key: 'A' }] }, /"late".*option/], [{ ...late, options: [...options('One'), ...options('Two')] }, /"late".*option/], [{ ...late, options: 'A' }, /"late".*option/], [{ ...late, options: [{ key: 'A', title: 'Refuse it', detail: 3 }] }, /"late".*detail/],
+    [{ ...late, options: [{ key: 'A' }] }, /"late".*option/], [{ ...late, options: [...choice('A', 'One').options, ...choice('A', 'Two').options] }, /"late".*option/], [{ ...late, options: 'A' }, /"late".*option/], [{ ...late, options: [{ key: 'A', title: 'Refuse it', detail: 3 }] }, /"late".*detail/],
     [{ ...late, body: 3 }, /"late".*body/], [{ ...late, dependsOn: ['nope'] }, /"late".*"nope"/], [{ ...late, dependsOn: 'who' }, /"late".*dependsOn/], [{ ...late, dependsOn: ['late'] }, /wait for each other/],
   ]) assert.match(await refused(['publish', grilling], { questions: [question] }), message);
   assert.match(await refused(['publish', grilling], { questions: [{ ...late, dependsOn: ['lost'] }, { ...lost, dependsOn: ['late'] }] }), /wait for each other/);
@@ -243,13 +252,125 @@ test('the agent is told what is wrong with a question, and nothing is published'
   // A foreseen question can go without options until it opens.
   await ok(['publish', grilling], { questions: [{ id: 'mails', title: 'Which emails?', dependsOn: ['when'] }] });
   // Nor does an option need a detail.
-  await ok(['publish', grilling], { questions: [{ ...late, options: [{ key: 'A', title: 'Refuse it' }] }] });
+  await ok(['publish', grilling], { questions: [{ ...late, options: [{ key: 'A', title: 'Refuse it', ratings: { Speed: 'good', Risk: 'poor' } }] }] });
   await page.until(() => page.question('late'));
-  assert.deepEqual(page.question('late').options, [{ key: 'A', title: 'Refuse it', detail: '' }]);
+  assert.deepEqual(page.question('late').options, [{ key: 'A', title: 'Refuse it', detail: '', ratings: { Speed: 'good', Risk: 'poor' } }]);
   await page.send([{ question: 'when', option: 'B' }]);
   const { send } = await ok(['wait', grilling]);
   assert.match(await refused(['publish', grilling], { send }), /"mails".*options/);
-  assert.deepEqual((await ok(['publish', grilling], { send, questions: [{ id: 'mails', options: options('Two'), recommended: 'A' }] })).opened, ['lost', 'mails']);
+  assert.deepEqual((await ok(['publish', grilling], { send, questions: [{ id: 'mails', ...choice('A', 'Two') }] })).opened, ['lost', 'mails']);
+});
+
+test('a recommendation says why and its weak point, and every other option why not', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  const asked = page.question('when');
+  assert.deepEqual([asked.why, asked.weakPoint], ['It ends most complaints.', 'Some parcels arrive broken.']);
+  assert.deepEqual(asked.options.map(o => o.whyNot), ['On inspection costs more.', undefined]);
+
+  const late = { id: 'late', title: 'What if it is late?', ...choice('A', 'Refuse it', 'Take it') };
+  const [refuse, take] = late.options;
+  for (const [question, message] of [
+    [{ ...late, why: undefined }, /"late".*"why"/], [{ ...late, why: 3 }, /"late".*"why"/], [{ ...late, weakPoint: ' ' }, /"late".*"weakPoint"/],
+    [{ ...late, options: [refuse, { ...take, whyNot: undefined }] }, /"late".*"B".*"whyNot"/],
+    [{ ...late, options: [refuse, { ...take, whyNot: ' about take it. ' }] }, /"late".*"B".*repeats/],
+    [{ ...late, options: [{ ...refuse, whyNot: 'No.' }, take] }, /"late".*"A".*"whyNot"/],
+  ]) assert.match(await refused(['publish', grilling], { questions: [question] }), message);
+
+  // The reasons go with the options they are about.
+  assert.match(await refused(['publish', grilling], { questions: [{ id: 'lost', recommended: 'B' }] }), /"lost".*"A".*"whyNot"/);
+  const { options, recommended } = choice('A', 'The carrier', 'Nobody');
+  assert.match(await refused(['publish', grilling], { questions: [{ id: 'lost', options, recommended }] }), /"lost".*"why"/);
+  await ok(['publish', grilling], { questions: [late] });
+});
+
+test('a question says how much it matters, and a key one what would change the recommendation', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  assert.equal(page.question('when').importance, 'normal');
+  const late = { id: 'late', title: 'What if it is late?', ...choice('A', 'Refuse it'), importance: 'key' };
+  assert.match(await refused(['publish', grilling], { questions: [{ ...late, importance: 'huge' }] }), /"late".*importance.*key, taste, minor, normal/);
+  assert.match(await refused(['publish', grilling], { questions: [late] }), /"late".*"wouldChange"/);
+  await ok(['publish', grilling], { questions: [
+    { ...late, wouldChange: 'One parcel in ten being late.' },
+    name,
+    // A foreseen one may not have its options yet.
+    { id: 'mails', title: 'Which emails?', importance: 'key', dependsOn: ['when'] },
+  ] });
+  await page.until(() => page.question('mails'));
+  assert.deepEqual(['late', 'name', 'mails'].map(id => page.question(id).importance), ['key', 'taste', 'key']);
+  assert.equal(page.question('late').wouldChange, 'One parcel in ten being late.');
+});
+
+test("options are rated on the grilling's axes, except in taste questions", async () => {
+  const { ok, refused, grilling, page } = await begin();
+  assert.deepEqual(page.board.axes, ['Speed', 'Risk']);
+  assert.deepEqual(page.question('when').options[0].ratings, { Speed: 'good', Risk: 'fair' });
+
+  const late = { id: 'late', title: 'What if it is late?', ...choice('A', 'Refuse it') };
+  const rated = ratings => ({ questions: [{ ...late, options: [{ ...late.options[0], ratings }] }] });
+  for (const [ratings, message] of [
+    [undefined, /"late".*"A".*Speed, Risk/], [{ Speed: 'good' }, /"late".*"A".*Risk/], [{ Speed: 'good', Risk: 'fair', Cost: 'good' }, /"late".*"A".*"Cost"/],
+    [{ Speed: 'good', Risk: 7 }, /"late".*"A".*good, fair, poor/], ['good', /"late".*ratings/],
+  ]) assert.match(await refused(['publish', grilling], rated(ratings)), message);
+  assert.match(await refused(['publish', grilling], { questions: [{ ...late, importance: 'taste' }] }), /"late".*taste/);
+  await ok(['publish', grilling], { questions: [name] });
+
+  for (const axes of [undefined, [], 'Speed', ['Speed', ' '], ['Speed', 'Speed ']]) {
+    assert.match(await refused(['start'], { ...returns, axes }), /axes/);
+  }
+});
+
+test('the user changes the axes, and the agent rates again on the new ones', async () => {
+  const { ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, name] });
+  for (const axes of [[], 'Cost', [''], ['Cost', 'Cost']]) assert.equal((await page.send([], axes)).status, 409, JSON.stringify(axes));
+  assert.equal((await page.send([{ question: 'when', option: 'B' }], [' Cost ', 'Speed'])).status, 200);
+  await page.until(b => b.sentAxes);
+  assert.deepEqual([page.board.axes, page.board.sentAxes], [['Speed', 'Risk'], ['Cost', 'Speed']]);
+  assert.equal((await page.send([], ['Effort'])).status, 409);
+
+  // What is being decided needs no new ratings, nor does a taste question.
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual([send.axes, send.unrated], [['Cost', 'Speed'], ['who', 'lost']]);
+  const who = { A: { Cost: 'poor' }, B: { Cost: 'good', Speed: 'fair' } }, lost = { A: { Cost: 'good' }, B: { Cost: 'good' } };
+  assert.match(await refused(['publish', grilling], { send: send.send }), /"who".*"A".*Cost/);
+  assert.match(await refused(['publish', grilling], { send: send.send, ratings: { who } }), /"lost".*"A".*Cost/);
+  await Promise.all([
+    [{ nope: who }, /"nope"/], [{ when: who }, /"when"/], [{ who: { Z: who.A } }, /"who".*"Z"/], [{ who: { ...who, A: { Risk: 'good' } } }, /"who".*"A".*"Risk"/],
+    [{ who: { ...who, A: 'good' } }, /"who".*"A"/], [{ who: 'good' }, /"who"/], ['good', /ratings/],
+  ].map(async ([ratings, message]) => assert.match(await refused(['publish', grilling], { send: send.send, ratings }), message)));
+  await ok(['publish', grilling], { send: send.send, ratings: { who, lost } });
+
+  await page.until(b => !b.sentAxes);
+  assert.deepEqual(page.board.axes, ['Cost', 'Speed']);
+  // A rating on an axis that stays is kept unless the agent gives another.
+  assert.deepEqual(page.question('who').options.map(o => Object.entries(o.ratings)), [[['Cost', 'poor'], ['Speed', 'good']], [['Cost', 'good'], ['Speed', 'fair']]]);
+  // What was decided shows the ratings it was decided with.
+  assert.deepEqual(page.question('when').options[0].ratings, { Speed: 'good', Risk: 'fair' });
+  assert.match(await refused(['publish', grilling], { axes: ['Speed'] }), /axes/);
+
+  // The axes can go alone, and taking one away leaves nothing to rate.
+  assert.equal((await page.send(undefined, ['Speed'])).status, 200);
+  const alone = await ok(['wait', grilling]);
+  assert.deepEqual([alone.answers, alone.axes, alone.unrated], [[], ['Speed'], []]);
+  await ok(['publish', grilling], { send: alone.send });
+  await page.until(b => b.axes.length === 1);
+  assert.deepEqual(page.question('who').options[0].ratings, { Speed: 'good' });
+});
+
+test('a round is finished once nothing in it is open', async () => {
+  const { ok, grilling, page } = await begin();
+  const rounds = () => page.board.rounds.map(r => [r.number, r.finished]);
+  assert.deepEqual(rounds(), [[1, false]]);
+  await page.send([{ question: 'when', option: 'B' }]);
+  await ok(['publish', grilling], { send: 's1' });
+  await page.until(b => b.rounds.length === 2);
+  assert.deepEqual(rounds(), [[1, false], [2, false]]);
+  await page.send([{ question: 'who', option: 'A' }]);
+  await page.until(() => page.question('who').sent);
+  // Sent isn't decided yet.
+  assert.deepEqual(rounds(), [[1, false], [2, false]]);
+  await ok(['publish', grilling], { send: 's2' });
+  await page.until(() => page.question('who').state === 'decided');
+  assert.deepEqual(rounds(), [[1, true], [2, false]]);
 });
 
 test('requests for another host or from another site are rejected', async () => {
@@ -317,7 +438,7 @@ test('commands that find the server gone at the same time end up with one', asyn
   const { ok, url, grilling, page } = await begin();
   page.close();
   await until(async () => !(await listening(url)), 'the server to stop');
-  const cents = { id: 'cents', title: 'Who keeps the odd cent?', options: options('The customer'), recommended: 'A' };
+  const cents = { id: 'cents', title: 'Who keeps the odd cent?', ...choice('A', 'The customer') };
   await Promise.all([ok(['show', grilling]), ok(['show', grilling]), ok(['publish', grilling], { questions: [cents] }), ok(['wait', grilling, '1'])]);
   assert.equal((await ok(['show', grilling])).questions.length, 4);
   assert.equal((await openPage(url)).question('cents').state, 'open');
