@@ -1,6 +1,6 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { canCorrect, canGive, canJudge, merge, wordingOf } from './drafts.mjs';
+import { canCorrect, canGive, canJudge, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // Whether the decisions are on screen, over the question and its thread.
@@ -13,7 +13,7 @@ let prepared = Object.create(null);
 // added to the thread yet is in the box.
 let comments = Object.create(null);
 // The terms the user corrected and what they said of the ADRs, by id, not sent:
-// { name, definition, avoid }, and { version, approve } or { version, discard }.
+// what changes of { name, definition, avoid }, and { version, approve } or { version, discard }.
 let corrections = Object.create(null), verdicts = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
@@ -46,7 +46,7 @@ const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0);
-const adrsToAnswer = () => board.adrs.filter(a => a.state === 'proposed' && !a.sent && !verdicts[a.id]);
+const adrsToAnswer = () => board.adrs.filter(a => a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring and reopening are prepared and sent like an answer.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : null;
 const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
@@ -305,9 +305,10 @@ document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 // glossary beside them. They take the place of the question and its thread.
 const term = id => board.terms.find(one => one.id === id);
 const adr = id => board.adrs.find(one => one.id === id);
+const asCorrected = id => ({ ...term(id), ...(term(id).sent ?? corrections[id]) });
 const verdictIn = verdict => verdict.approve ? 'willApprove' : 'willDiscard';
 
-function showView(open) {
+function reviewDecisions(open) {
   const focused = $('decisions').contains(document.activeElement);
   if (deciding === open) return;
   deciding = open;
@@ -315,7 +316,7 @@ function showView(open) {
   if (focused) $('to-decisions').focus();
   markRead();
 }
-$('to-decisions').addEventListener('click', () => { if (board) showView(!deciding); });
+$('to-decisions').addEventListener('click', () => { if (board) reviewDecisions(!deciding); });
 
 const card = (name, title, n, ...children) => h('section', { class: `card ${name}` }, h('h3', {}, title, h('small', {}, n)), ...children);
 // Filled again only when it changes, so that a text being selected stays so.
@@ -326,7 +327,7 @@ function showDecisions() {
   $('decisions').hidden = !deciding;
   $('to-decisions').setAttribute('aria-expanded', String(deciding));
   $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('replied', t('adrWaits'))] : []));
-  const shows = JSON.stringify([questions, board.terms, board.adrs, corrections, verdicts, questions.map(q => prepared[q.id])]);
+  const shows = JSON.stringify([board.questions.map(q => [q.id, q.state, q.progress]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, questions.map(q => prepared[q.id])]);
   if (!deciding || decided === shows) return;
   decided = shows;
   const topics = [...new Set(questions.map(q => q.topic))].sort((a, b) => !a - !b);
@@ -334,7 +335,7 @@ function showDecisions() {
   const adrs = [...board.adrs].sort((a, b) => (b.state === 'proposed') - (a.state === 'proposed'));
   $('decisions').setAttribute('aria-label', t('decisions'));
   fill('decisions',
-    h('header', {}, h('h2', {}, t('decisions')), h('p', {}, t(board.writes ? 'written' : 'notWritten')), h('button', { class: 'link', 'data-key': 'back', onclick: () => showView(false) }, t('back'))),
+    h('header', {}, h('h2', {}, t('decisions')), h('p', {}, t(board.writes ? 'written' : 'notWritten')), h('button', { class: 'link', 'data-key': 'back', onclick: () => reviewDecisions(false) }, t('back'))),
     h('div', { class: 'topics' }, !questions.length && h('p', {}, t('nothingDecided')),
       topics.map(topic => { const some = questions.filter(q => q.topic === topic); return card('topic', topic || t('otherTopics'), some.length, some.map(decision)); })),
     h('div', { class: 'papers' },
@@ -361,12 +362,13 @@ function showAdr(a) {
     // Once written, it is in its file.
     a.state !== 'written' && [h('p', { class: 'text' }, a.text), h('p', {}, h('strong', {}, t('adrWhy')), ' ', a.why)],
     source(a.from), file(a),
+    a.onHold && h('p', {}, `${t('missing')} `, spaced(a.from.map(question).filter(q => q.state !== 'decided').map(link), ' · ')),
     verdict ? h('div', { class: 'moves' }, said(a, t(verdictIn(verdict)), () => prepareVerdict(a.id, null)))
-      : ['proposed', 'discarded'].includes(a.state) && h('div', { class: 'moves' }, answer('approve', { approve: true }), a.state === 'proposed' && answer('discard', { discard: true })));
+      : ['proposed', 'discarded'].includes(a.state) && h('div', { class: 'moves' }, !a.onHold && answer('approve', { approve: true }), a.state === 'proposed' && answer('discard', { discard: true })));
 }
 
 function showTerm(one) {
-  const changed = one.sent ?? corrections[one.id], { name, definition, avoid } = changed ?? one;
+  const changed = one.sent ?? corrections[one.id], { name, definition, avoid } = asCorrected(one.id);
   return h('article', { class: 'term' }, h('h4', {}, name), h('p', { class: 'text' }, definition),
     avoid.length > 0 && h('p', { class: 'avoid' }, t('avoid'), avoid.map(word => h('s', {}, word))),
     source(one.from), file(one),
@@ -375,13 +377,16 @@ function showTerm(one) {
 }
 
 function editTerm(id) {
-  const { name, definition, avoid } = corrections[id] ?? term(id);
-  const input = h('input', { required: true, pattern: '.*\\S.*', 'data-key': 'name' }), box = h('textarea', { rows: 3, required: true }), words = h('input');
-  Object.assign(input, { value: name }), Object.assign(box, { value: definition }), Object.assign(words, { value: avoid.join(', ') });
+  const was = term(id), { name, definition, avoid } = asCorrected(id);
+  const input = h('input', { required: true, pattern: '.*\\S.*', 'data-key': 'name' }), box = h('textarea', { rows: 3, required: true }), avoided = h('input');
+  Object.assign(input, { value: name }), Object.assign(box, { value: definition }), Object.assign(avoided, { value: avoid.join(', ') });
   // A name or a definition left blank changes nothing of it.
-  const use = () => prepareCorrection(id, { name: input.value.trim() || name, definition: box.value.trim() || definition, avoid: words.value.split(',').map(word => word.trim()).filter(Boolean) });
+  const use = () => {
+    const given = { name: input.value.trim() || name, definition: box.value.trim() || definition, avoid: avoided.value.split(',').map(word => word.trim()).filter(Boolean) };
+    prepareCorrection(id, Object.fromEntries(Object.entries(given).filter(([part, value]) => !same(value, was[part]))));
+  };
   const field = (label, control) => h('label', {}, t(label), control);
-  fill('term', h('form', { method: 'dialog', onsubmit: use }, h('h2', {}, t('correctionOf', { term: term(id).name })), field('termName', input), field('termDefinition', box), field('termAvoid', words),
+  fill('term', h('form', { method: 'dialog', onsubmit: use }, h('h2', {}, t('correctionOf', { term: term(id).name })), field('termName', input), field('termDefinition', box), field('termAvoid', avoided),
     h('div', {}, h('button', { class: 'link', type: 'button', onclick: () => $('term').close() }, t('cancel')), h('button', { class: 'send' }, t('useTerm')))));
   $('term').setAttribute('aria-label', t('correct'));
   $('term').showModal();
@@ -440,15 +445,15 @@ function showSend() {
   fill('review', h('h2', {}, t('review')),
     rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
     commented().sort((a, b) => a.number - b.number).flatMap(q => written(q.id).map(c => row(`c-${c.id}`, t('commentOn', { question: `Q${q.number} ${q.title}` }), c.text, () => select(q.id), () => removeComment(q.id, c)))),
-    Object.entries(corrections).map(([id, wording]) => row(`t-${id}`, t('correctionOf', { term: term(id).name }), `${wording.name}: ${wording.definition}`, () => showView(true), () => prepareCorrection(id, null))),
-    Object.entries(verdicts).map(([id, verdict]) => row(`a-${id}`, t('adrNamed', { title: adr(id).title }), t(verdictIn(verdict)), () => showView(true), () => prepareVerdict(id, null))),
+    Object.keys(corrections).map(id => ({ id, ...asCorrected(id) })).map(({ id, name, definition }) => row(`t-${id}`, t('correctionOf', { term: term(id).name }), `${name}: ${definition}`, () => reviewDecisions(true), () => prepareCorrection(id, null))),
+    Object.entries(verdicts).map(([id, verdict]) => row(`a-${id}`, t('adrNamed', { title: adr(id).title }), t(verdictIn(verdict)), () => reviewDecisions(true), () => prepareVerdict(id, null))),
     preparedAxes && row('axes', t('axes'), preparedAxes.join(', '), editAxes, () => prepareAxes(board.axes)));
 }
 
 // ── What the user does ──
 function select(id) {
   selected = id;
-  showView(false);
+  reviewDecisions(false);
   showQuestion();
   showThread();
   showList();
@@ -543,31 +548,25 @@ function prepareAxes(names) {
   showSend();
 }
 
-function prepareCorrection(id, wording) {
-  if (sending?.terms.includes(id)) return;
-  if (wording && canCorrect(term(id), wording)) corrections[id] = wording; else delete corrections[id];
+// What the user says of a term or an ADR, or null to take it back.
+function prepareOn(kind, kept, id, given) {
+  if (sending?.[kind].includes(id)) return;
+  if (given) kept[id] = given; else delete kept[id];
   failed = false;
-  keep({ corrections: { [id]: corrections[id] ?? null } });
+  keep({ [kind]: { [id]: given } });
   showDecisions();
   showSend();
 }
-
-function prepareVerdict(id, verdict) {
-  if (sending?.adrs.includes(id)) return;
-  if (verdict) verdicts[id] = verdict; else delete verdicts[id];
-  failed = false;
-  keep({ adrs: { [id]: verdict } });
-  showDecisions();
-  showSend();
-}
+const prepareCorrection = (id, changed) => prepareOn('corrections', corrections, id, changed && canCorrect(term(id), changed) ? changed : null);
+const prepareVerdict = (id, verdict) => prepareOn('adrs', verdicts, id, verdict);
 
 // Everything prepared, or only the thread of one question.
 async function send(only) {
   const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer })), threads = only ? [only] : commented().map(q => q.id);
   const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text })));
-  const corrected = only ? [] : Object.entries(corrections).map(([id, wording]) => ({ term: id, ...wording })), judged = only ? [] : Object.entries(verdicts).map(([id, verdict]) => ({ adr: id, ...verdict }));
+  const corrected = only ? [] : Object.entries(corrections).map(([id, changed]) => ({ term: id, ...changed })), judged = only ? [] : Object.entries(verdicts).map(([id, verdict]) => ({ adr: id, ...verdict }));
   const show = () => { showAnswer(); showThread(); showSend(); };
-  sending = { answers: answers.map(a => a.question), threads, terms: corrected.map(c => c.term), adrs: judged.map(a => a.adr) };
+  sending = { answers: answers.map(a => a.question), threads, corrections: corrected.map(c => c.term), adrs: judged.map(a => a.adr) };
   show();
   const response = await post('sends', { answers, comments: toSay, corrections: corrected, adrs: judged, axes: (!only && preparedAxes) || undefined });
   // Once sent, the board comes back with all of it, which is what takes it out
@@ -614,7 +613,7 @@ function update(next) {
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (reviewing) { reviewing = false; showSend(); } else if (deciding) showView(false);
+  if (reviewing) { reviewing = false; showSend(); } else if (deciding) reviewDecisions(false);
 });
 document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes, #term')) { reviewing = false; showSend(); } });
 

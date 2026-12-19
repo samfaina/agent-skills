@@ -165,7 +165,8 @@ function apply(question, answer) {
 }
 
 // What a question depends on that has no answer, or no longer has one.
-const undecidedBase = (record, id) => find(record, id).dependsOn.map(other => find(record, other)).filter(q => stateOf(q) !== 'decided');
+const undecidedIn = (record, ids) => ids.map(id => find(record, id)).filter(q => stateOf(q) !== 'decided');
+const undecidedBase = (record, id) => undecidedIn(record, find(record, id).dependsOn);
 
 // The decisions that depend on a question, directly or through others. They were
 // taken with the answer it had, so they are in doubt when it changes.
@@ -193,6 +194,8 @@ function handle(record) {
   for (const answer of next.answers) apply(find(record, answer.question), answer);
   for (const { term, ...wording } of next.corrections) Object.assign(findTerm(record, term), wording);
   for (const { adr, approve } of next.adrs) findAdr(record, adr).state = approve ? 'approved' : 'discarded';
+  // What was approved is no longer what is decided, so it is up to the user again.
+  for (const adr of record.adrs) if (adr.state === 'approved' && isAdrOnHold(record, adr)) adr.state = 'proposed';
   if (next.axes) record.axes = next.axes;
   // One that is reopened can have the ratings of older axes.
   for (const question of record.questions.filter(needsRatings)) for (const option of question.options) option.ratings = keepAxes(option.ratings, record.axes);
@@ -235,12 +238,12 @@ export function takenSend(before) {
   const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen).map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), answer: words(question, answer), ...history(answer) }));
   const [defers, reopens] = ['defer', 'reopen'].map(kind => given.filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));
   const comments = commentsIn(record, next).map(({ question, text }) => ({ ...about(question), text }));
-  const corrections = next.corrections.map(correction => {
-    const { name, definition, avoid, file } = findTerm(before, correction.term);
-    return { ...correction, before: { name, definition, avoid }, file };
-  });
+  const corrections = next.corrections.map(({ term: id }) => ({ term: id, ...wordingOf(findTerm(record, id)), before: wordingOf(findTerm(before, id)), file: findTerm(before, id).file }));
   const judged = next.adrs.map(({ adr, approve }) => ({ approve, adr: findAdr(record, adr) }));
-  const approves = judged.filter(j => j.approve).map(({ adr: { id, title, text } }) => ({ adr: id, title, text }));
+  const approves = judged.filter(j => j.approve).map(({ adr: { id, title, text, from } }) => {
+    const undecided = undecidedIn(record, from).map(about);
+    return { adr: id, title, text, ...(undecided.length && { undecided }) };
+  });
   const discards = judged.filter(j => !j.approve).map(({ adr: { id, title } }) => ({ adr: id, title }));
   // With other axes, or with a question reopened since they changed, also what the agent has to rate again on them.
   const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
@@ -369,6 +372,7 @@ function checkReview(record, { answers }, replies) {
 // then publishes it here with the file it is in. With `writes` false nothing is
 // written, and the terms are only here.
 const findTerm = (record, id) => record.terms.find(t => t.id === id);
+const wordingOf = ({ name, definition, avoid }) => ({ name, definition, avoid });
 
 function checkFile(record, what, file) {
   if (file !== undefined && !record.writes) refuse(`${what} can't have "file": in this grilling nothing is written, and it stays only in the record.`);
@@ -400,21 +404,27 @@ function checkWording(what, { name, definition, avoid }) {
   if (!isList(avoid) || !avoid.every(isText)) refuse(`${what}: "avoid" must be a list of words.`);
 }
 
-// The user's wording of a term, whole. It counts once the agent has handled it.
+// What the user changes in a term, which leaves alone what the agent changes
+// meanwhile in the rest. It counts once the agent has handled it.
 function addCorrection(record, sent, correction) {
-  const { term: id } = correction ?? {}, what = `The correction of term "${id}"`;
-  if (!findTerm(record, id)) refuse(`Term "${id}" isn't on the board.`);
-  onlyFields(what, correction, ['term', 'name', 'definition', 'avoid']);
-  const { name, definition, avoid } = correction;
-  checkWording(what, { name, definition, avoid });
+  const { term: id, ...changed } = correction ?? {}, what = `The correction of term "${id}"`, term = findTerm(record, id);
+  if (!term) refuse(`Term "${id}" isn't on the board.`);
+  onlyFields(what, changed, ['name', 'definition', 'avoid']);
+  if (!Object.keys(changed).length) refuse(`${what} changes nothing.`);
+  checkWording(what, { ...term, ...changed });
   if (sendOfCorrection(record, id)) refuse(`${what} was already sent.`);
-  sent.corrections.push({ term: id, name, definition, avoid });
+  sent.corrections.push({ term: id, ...changed });
 }
 
-// What the user corrected is written again in the same step, unless the term goes.
-function checkCorrections(record, { corrections }, terms) {
-  const unwritten = corrections.find(({ term: id }) => findTerm(record, id) && !terms.some(t => t.id === id));
-  if (record.writes && unwritten) refuse(`The user corrected term "${unwritten.term}", so write it again in the glossary and give it in "terms", with its "file".`);
+// What the user corrected is written again in the same step. If the term goes
+// instead, they are told why.
+function checkCorrections(before, record, { corrections }, { terms, replies }) {
+  for (const { term: id } of corrections) {
+    if (!findTerm(record, id)) {
+      const { from } = findTerm(before, id);
+      if (!replies.some(r => from.includes(r.question))) refuse(`The user corrected term "${id}", so before dropping it say why in a reply to a question it comes from, in "replies".`);
+    } else if (record.writes && !terms.some(t => t.id === id)) refuse(`The user corrected term "${id}", so write it again in the glossary and give it in "terms", with its "file".`);
+  }
 }
 
 function dropTerm(record, id) {
@@ -426,8 +436,11 @@ function dropTerm(record, id) {
 // ── The ADRs ── The agent proposes each one with the text it will have, and writes
 // it in the repo only once the user approves it: `proposed`, `approved` and then
 // `written`, or `discarded`. Its version changes with its text, so that what the
-// user approves is what they read.
+// user approves is what they read. While a question it comes from has no answer
+// it is on hold: it can't be approved, and an approval not yet written is lost.
 const findAdr = (record, id) => record.adrs.find(a => a.id === id);
+const isAdrOnHold = (record, { state, from }) => state !== 'written' && undecidedIn(record, from).length > 0;
+const adrsToAnswer = record => record.adrs.filter(a => a.state === 'proposed' && !isAdrOnHold(record, a));
 
 function putAdr(record, input) {
   const what = `ADR "${input?.id}"`;
@@ -447,8 +460,7 @@ function putAdr(record, input) {
     Object.assign(adr, { state: 'proposed', version: adr.version + 1 });
   }
   Object.assign(adr, { title, text, why, from });
-  const undecided = from.find(other => stateOf(find(record, other)) !== 'decided');
-  if (adr.state === 'proposed' && undecided) refuse(`${what} can't be proposed before question "${undecided}" is decided.`);
+  if (isAdrOnHold(record, adr)) refuse(`${what} can't be proposed or written until question "${undecidedIn(record, from)[0].id}" is decided.`);
   if (file === undefined) return;
   if (!['approved', 'written'].includes(adr.state)) refuse(`${what} can't be written: the user has to approve it first, as it is now.`);
   Object.assign(adr, { state: 'written', file });
@@ -457,15 +469,15 @@ function putAdr(record, input) {
 function addVerdict(record, sent, verdict) {
   const { adr: id, approve, discard } = verdict ?? {}, adr = findAdr(record, id) ?? refuse(`ADR "${id}" isn't on the board.`);
   if ([approve, discard].filter(given => given !== undefined).length !== 1 || (approve ?? discard) !== true) refuse(`ADR "${id}" needs to be approved or discarded.`);
-  if (!isAbout(verdict, adr)) refuse(`ADR "${id}" is ${adr.state}, or its text has changed.`);
+  const onHold = isAdrOnHold(record, adr);
+  if (!isAbout(verdict, { ...adr, onHold })) refuse(approve && onHold ? `ADR "${id}" can't be approved until every question it comes from is decided.` : `ADR "${id}" is ${adr.state}, or its text has changed.`);
   if (sendOfAdr(record, id)) refuse(`An answer to ADR "${id}" was already sent.`);
   sent.adrs.push({ adr: id, ...(approve ? { approve } : { discard }) });
 }
 
-// One that is approved is written in the same step. If a question it comes from
-// was reopened meanwhile, it waits until that one is decided again.
+// One that is approved is written in the same step.
 function checkAdrs(record) {
-  const unwritten = record.adrs.find(({ state, from }) => state === 'approved' && from.every(id => stateOf(find(record, id)) === 'decided'));
+  const unwritten = record.adrs.find(a => a.state === 'approved');
   if (record.writes && unwritten) refuse(`The user approved ADR "${unwritten.id}", so write it and give it in "adrs", with its "file". If it no longer fits, give it another "text" and the user will have to approve it again.`);
 }
 
@@ -503,7 +515,7 @@ export function publish(before, input) {
   if (next) {
     checkReplies(record, next.id);
     checkReview(record, next, replies);
-    checkCorrections(record, next, terms);
+    checkCorrections(before, record, next, { terms, replies });
   }
   // What opens without a send joins the round the user is answering, if any.
   const last = Math.max(0, ...record.questions.map(q => q.round));
@@ -529,17 +541,17 @@ export function summary(before, after) {
   const asked = before.questions.filter(q => q.round).map(q => q.id);
   const opened = after.questions.filter(q => q.round && !asked.includes(q.id)).map(q => q.id);
   const foreseen = idsIn(after, 'foreseen'), onHold = foreseen.filter(id => isOnHold(after, find(after, id)));
-  return { opened, open: idsIn(after, 'open'), foreseen: foreseen.filter(id => !onHold.includes(id)), onHold, proposed: after.adrs.filter(a => a.state === 'proposed').map(a => a.id), nextSend: firstUnhandled(after)?.id ?? null };
+  return { opened, open: idsIn(after, 'open'), foreseen: foreseen.filter(id => !onHold.includes(id)), onHold, proposed: adrsToAnswer(after).map(a => a.id), nextSend: firstUnhandled(after)?.id ?? null };
 }
 
 // Whether a grilling has something left to decide, or something sent that the
 // agent hasn't handled, from what the view says of it.
-const isUnfinished = ({ questions, terms, adrs }) => adrs.some(a => a.state === 'proposed' || a.sent) || terms.some(t => t.sent) || questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || q.thread.some(m => m.progress));
+const isUnfinished = ({ questions, terms, adrs }) => adrs.some(a => (a.state === 'proposed' && !a.onHold) || a.sent) || terms.some(t => t.sent) || questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || q.thread.some(m => m.progress));
 
 // A grilling in the list, from its view.
 export function listed({ title, questions, adrs, unfinished }) {
   const count = state => questions.filter(q => q.state === state && !q.onHold).length;
-  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), proposed: adrs.filter(a => a.state === 'proposed').length, unfinished };
+  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), proposed: adrs.filter(a => a.state === 'proposed' && !a.onHold).length, unfinished };
 }
 
 // A round is finished when nothing in it is open. One that ends with nothing
@@ -566,7 +578,7 @@ export function view(record, agent = { connected: false, working: false }) {
   });
   const adrs = record.adrs.map(adr => {
     const sent = sendOfAdr(record, adr.id), { adr: id, ...verdict } = sent?.adrs.find(a => a.adr === adr.id) ?? {};
-    return { ...adr, sent: sent ? verdict : null, progress: progressOf(sent, agent) };
+    return { ...adr, onHold: isAdrOnHold(record, adr), sent: sent ? verdict : null, progress: progressOf(sent, agent) };
   });
   return {
     id: record.id,

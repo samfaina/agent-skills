@@ -1151,6 +1151,20 @@ test('the user corrects a term, and the agent writes it again before the send is
   assert.deepEqual(page.board.terms, [{ ...writtenRefund, ...wording, sent: null, progress: null }]);
 });
 
+test('a correction changes only what the user changed', async () => {
+  const { ok, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, terms: [writtenRefund] });
+  const corrections = [{ term: 'refund', name: 'Money back' }];
+  await page.prepare({ corrections: { refund: { name: 'Money back' } } });
+  // Meanwhile the agent defines it better.
+  await ok(['publish', grilling], { terms: [{ id: 'refund', definition: 'What goes back, less the shipping.', file: 'GLOSSARY.md' }] });
+  assert.deepEqual((await page.prepared()).corrections, { refund: { name: 'Money back' } });
+  assert.equal((await page.give({ corrections: [{ term: 'refund' }] })).status, 409);
+  await page.give({ corrections });
+  const read = await ok(['wait', grilling]);
+  assert.deepEqual([read.corrections[0].name, read.corrections[0].definition, read.corrections[0].before.name], ['Money back', 'What goes back, less the shipping.', 'Refund']);
+});
+
 test('a correction that nothing is written for is in the record once its send is handled', async () => {
   const { ok, grilling, page, send } = await decidedInRepo({ writes: false });
   await ok(['publish', grilling], { send, terms: [refund] });
@@ -1172,7 +1186,9 @@ test('a term the user is correcting is not taken off the board', async () => {
   // A correction the agent hasn't handled keeps the grilling in the list.
   await page.send([{ question: 'who', option: 'A' }, { question: 'lost', option: 'A' }]);
   const read = await ok(['wait', grilling]);
-  await ok(['publish', grilling], { send: read.send, dropTerms: ['refund'] });
+  // It doesn't go without a word.
+  assert.match(await refused(['publish', grilling], { send: read.send, dropTerms: ['refund'] }), /"refund".*reply/);
+  await ok(['publish', grilling], { send: read.send, dropTerms: ['refund'], replies: [{ question: 'when', text: 'It is the same as a payment.' }] });
   await page.until(b => !b.terms.length);
   assert.deepEqual(await ok(['list']), []);
 });
@@ -1189,7 +1205,7 @@ test('an ADR is proposed on the board, and written only once the user approves i
   const published = await ok(['publish', grilling], { send, adrs: [scan] });
   assert.deepEqual(published.proposed, ['scan']);
   await page.until(b => b.adrs.length);
-  assert.deepEqual(page.board.adrs, [{ ...scan, version: 1, state: 'proposed', file: null, sent: null, progress: null }]);
+  assert.deepEqual(page.board.adrs, [{ ...scan, version: 1, state: 'proposed', file: null, onHold: false, sent: null, progress: null }]);
 
   for (const bad of ['No', [null], [approve('nope')], [approve('scan', 2)], [{ ...approve('scan'), discard: true }], [{ adr: 'scan', version: 1 }]]) assert.equal((await page.give({ adrs: bad })).status, 409, JSON.stringify(bad));
   assert.equal((await page.give({ adrs: [approve('scan')] })).status, 200);
@@ -1243,19 +1259,29 @@ test('the user approves the text they read, and a rewritten ADR waits for them a
   assert.deepEqual((await ok(['publish', grilling], { send: read.send, adrs: [{ id: 'scan', text: 'Third' }] })).proposed, ['scan']);
 });
 
-test('an approved ADR whose question is reopened is not written until it is decided again', async () => {
+test('an ADR can be approved and written only while what it comes from is decided', async () => {
   const { ok, refused, grilling, page, send } = await decidedInRepo();
   await ok(['publish', grilling], { send, terms: [writtenRefund], adrs: [scan] });
+  // The same send approves it and reopens its question.
   await page.give({ adrs: [approve('scan')], answers: [{ question: 'when', reopen: true }] });
-  const first = await ok(['wait', grilling]);
-  // The agent is told what came from the question.
-  assert.deepEqual([first.reopens[0].terms, first.reopens[0].adrs], [[{ term: 'refund', name: 'Refund' }], [{ adr: 'scan', title: scan.title, state: 'approved' }]]);
-  await ok(['publish', grilling], { send: first.send });
-  await page.until(b => b.adrs[0].state === 'approved');
+  const first = await ok(['wait', grilling]), adrs = [{ id: 'scan', file: 'docs/adr/0001-scan.md' }];
+  // The agent is told what came from the question, and that the approval doesn't count.
+  assert.deepEqual([first.reopens[0].terms, first.reopens[0].adrs], [[{ term: 'refund', name: 'Refund' }], [{ adr: 'scan', title: scan.title, state: 'proposed' }]]);
+  assert.deepEqual(first.approves.map(a => a.undecided), [[{ question: 'when', number: 1, title: when.title }]]);
+  assert.match(await refused(['publish', grilling], { send: first.send, adrs }), /written until question "when" is decided/);
+  assert.deepEqual((await ok(['publish', grilling], { send: first.send })).proposed, []);
+  await page.until(b => b.questions[0].state === 'open');
+  assert.deepEqual([page.board.adrs[0].state, page.board.adrs[0].onHold], ['proposed', true]);
+  assert.equal((await page.give({ adrs: [approve('scan')] })).status, 409);
+
+  // Decided again, it waits for the user once more, who can also discard it.
   await page.send([{ question: 'when', option: 'B' }]);
-  const second = await ok(['wait', grilling]);
-  assert.match(await refused(['publish', grilling], { send: second.send }), /approved.*"scan".*"file"/);
-  await ok(['publish', grilling], { send: second.send, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] });
+  assert.deepEqual((await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send })).proposed, ['scan']);
+  await page.give({ adrs: [approve('scan')] });
+  const last = await ok(['wait', grilling]);
+  assert.equal(last.approves[0].undecided, undefined);
+  await ok(['publish', grilling], { send: last.send, adrs });
+  await page.until(b => b.adrs[0].state === 'written');
 });
 
 test('an ADR stays only in the record outside a repo, or when the user chose so', async () => {
@@ -1759,6 +1785,15 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   await shows('.term', 'GLOSSARY.md');
   await shows('#footer', 'Unanswered: 1');
   assert.deepEqual([await sees('[data-key=approve-scan]'), await sees('[data-key=approve-names]'), await sees('#to-decisions [role=img]')], [false, true, false]);
+
+  // With its question in the air, an ADR can't be approved.
+  await user.click('[data-key=decision-name]');
+  await user.click('[data-key=move]');
+  await user.click('.send');
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  await user.click('#to-decisions');
+  await shows('#decisions', 'Still to decide first:');
+  assert.equal(await sees('[data-key=approve-names]'), false);
 
   // A reply isn't read while the decisions are over its thread.
   await user.click('[data-key=decision-who]');

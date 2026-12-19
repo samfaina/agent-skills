@@ -75,7 +75,7 @@ EOF
 - `writes` is the user's answer about terms and ADRs, `true` or `false`. Outside a repo, leave it out.
 - `topic` is the one or two words that group a question's decision with others when the user reviews them. Use few, and the same ones all along.
 - `dependsOn` lists the questions whose answers this one needs. A question opens as soon as all of them are decided, so one that depends on nothing opens now.
-- `axes` are what the options of every question are rated on: three or four names of one or two words, chosen for this topic.
+- `axes` are what the options of every question are rated on: three or four names of one or two words, chosen for this grilling.
 - `options`, with the `topic` and everything below that justifies them, are required when a question opens; a foreseen one can wait for them. The user can always answer in their own words, so "something else" is never an option.
 - `importance` tells the user where to spend their attention: `key` when changing the answer later is expensive and no option is clearly right, `taste` when it depends on what the user likes, `minor` when it can be changed later at no cost. Leave it out for any other question, which is most of them.
 - `why` is the main reason for what you recommend and `weakPoint` the worst thing about it. Every other option has `whyNot`: what makes it worse than the recommended one here, never its `detail` in other words. A key question adds `wouldChange`, the fact that would make you recommend another option. Each is one or two sentences.
@@ -157,7 +157,7 @@ A question that the user reopens, answers again or defers can have `affects`: th
 - **When it is reopened,** say what each of them takes from the old answer, and which ones would no longer fit with another.
 - **When it has a new answer, or is deferred,** say of each one whether it still holds and why. Ask the user to reopen the ones that don't, and don't work from those meanwhile.
 
-A question like that also has in `terms` and `adrs` the ones that came from it. Publish again the terms that change, drop the ones nobody needs any more, and propose another ADR when one no longer says what was decided.
+A question like that also has in `terms` and `adrs` the ones that came from it. Go over them too, as [Terms and ADRs](#terms-and-adrs) says.
 
 The decisions stay decided until the user reopens them. The other way round, an answer with `undecided` was given while those questions, which it depends on, had none: say in a reply to it, also required, whether it holds whatever they end up being.
 
@@ -177,13 +177,13 @@ The page shows the decisions by topic, with the glossary and the ADRs beside the
 ]
 ```
 
-- `from` lists the questions each one comes from. Repeating an `id` changes it and keeps what you leave out.
+- `from` lists the questions each one comes from. Repeating an `id` changes it and keeps what you leave out, though a term you wrote always needs its `file`.
 - What goes in the repo is in the language of the repo, even when the board is in another: a term's `name`, `definition` and `avoid`, and an ADR's `title` and `text`. `why` is only for the user, in the language of the board.
-- **Terms:** as soon as one is agreed, write it in the glossary, and then publish it with the `file` it is in. `dropTerms` lists the ids of the ones you have taken out of the glossary again.
-- **Corrections:** `corrections` has the user's wording, and `before` what it replaces. Write it in the glossary as they put it, changing only what the repo's language asks for, and publish the term with its `file` in the same step as the `send`. If it changes what the term means, go over the questions that use it.
+- **Terms:** as soon as one is agreed, write it in the glossary, and then publish it with the `file` it is in. `dropTerms` lists the ids of the ones nobody needs any more: once the board accepts it, take them out of the glossary.
+- **Corrections:** `corrections` has the user's wording, and `before` what it replaces. Write it in the glossary as they put it, changing only what the repo's language asks for, and publish the term with its `file` in the same step as the `send`. To drop it instead, say why in a reply to a question it comes from. If it changes what the term means, go over the questions that use it.
 - **ADRs:** propose one without `file` and **don't write it**. `text` is the whole body it will have, since that is what the user approves. `approves` has the ones they did: write each, with that title and text, and publish its `id` and `file` in the same step as the `send`. One in `discards` is not written, and you don't propose it again.
 - Another `title` or `text` sends an ADR back to the user, even after they approved it. One already written doesn't change: propose another that says which one it replaces.
-- When a question that an approved ADR comes from is reopened in the same send, don't write the ADR until the question is decided again.
+- An ADR whose question is reopened is on hold, and goes back to the user when the question is decided again. So one in `approves` with `undecided` isn't approved: don't write it. Once its question is decided, give it another `text` if it no longer says what was decided, or ask the user in a reply to discard it.
 - **With `writes` false, or outside a repo,** publish them the same way without `file`, and write nothing: they stay in the record.
 
 Paths in `file` start at the root of the repo. Don't commit any of it: the user does, or asks for it.
@@ -202,7 +202,8 @@ The record has everything that was asked and answered, but the repo may have mov
 2. Compare every decision, every term and ADR, and what each open or foreseen question takes for granted, with the repo as it is now: the code, the glossary, the ADRs and the commits since (`git log --oneline <commit>..HEAD`, and `git diff --stat <commit>` for the whole difference with the files as they are). Without a commit, or if git no longer has it, compare with the repo alone. You are done when you can say of each one whether the repo agrees, disagrees or says nothing. One it says nothing about stands.
 3. Where the repo disagrees:
    - **It settles the matter:** tell the user in the terminal what was decided and what the repo says now, with the file, ADR or commit that shows it. The board goes on showing the old answer until they reopen it, but from here on work from what the repo says. Rewrite or drop the foreseen questions it changes. An open one can't be changed or taken back: publish a corrected question that says which one it replaces, and tell the user to defer the old one.
-   - **A term or an ADR says something else in its `file` now, or is gone:** the file stands. Publish the term as it is there, or drop it. Leave the ADR, and tell the user.
+   - **A term or an ADR says something else in its `file` now:** the file stands. Publish the term as it is there, and tell the user about the ADR.
+   - **It isn't in its `file`:** it may be uncommitted in another worktree or branch, so ask the user whether to write it here too or leave it out.
    - **You can't tell which should stand**, such as when the change looks unfinished or breaks another decision: publish a new question about it, without `send`, that depends on the decision in doubt and says what the repo does now.
 4. Open the page and give the user its address:
 

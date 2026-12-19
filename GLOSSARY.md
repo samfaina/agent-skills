@@ -93,7 +93,7 @@ Consecutive steps of a route that can be launched together, once the waves befor
 _Avoid_: batch, lane, group, parallel set
 
 **Board**:
-The local page where a grilling takes place: its questions, their threads, its prototypes and the decisions taken.
+The local page where a grilling takes place: its questions, their threads, its prototypes, and the decisions taken with their glossary terms and ADRs.
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
@@ -109,7 +109,7 @@ A question the agent expects to ask but can't yet, because it depends on one not
 _Avoid_: upcoming question, blocked question, pending question
 
 **Axis**:
-One of the things the options of a grilling are rated on, such as risk or cost. The agent proposes them for the topic and the user can change them; they are the same for every question, and questions of taste aren't rated.
+One of the things the options of a grilling are rated on, such as risk or cost. The agent proposes them for each grilling and the user can change them; they are the same for every question, and questions of taste aren't rated.
 _Avoid_: criterion, dimension, score
 
 **Topic**:
