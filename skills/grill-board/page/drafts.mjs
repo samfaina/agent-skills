@@ -2,11 +2,14 @@
 
 // What the user has prepared and not sent, and how a change to it joins what was
 // kept. The page and the server keep it the same way: the answers by question,
-// the comments by question and id, and the axes. A change has only what changed,
-// with null for what the user undid, so that the rest can come from elsewhere.
+// the comments by question and id, the terms corrected and the ADRs answered by
+// id, and the axes. A change has only what changed, with null for what the user
+// undid, so that the rest can come from elsewhere.
 export const merge = (kept, change) => ({
   ...kept, ...change,
   answers: { ...kept?.answers, ...change?.answers },
+  corrections: { ...kept?.corrections, ...change?.corrections },
+  adrs: { ...kept?.adrs, ...change?.adrs },
   comments: Object.fromEntries(Object.keys({ ...kept?.comments, ...change?.comments }).map(id => [id, { ...kept?.comments?.[id], ...change?.comments?.[id] }])),
 });
 
@@ -14,3 +17,13 @@ export const merge = (kept, change) => ({
 export const fits = (answer, state) => answer.reopen ? ['decided', 'deferred'].includes(state) : state === 'open';
 // The same for a question of the board, which takes none while it has one sent.
 export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question.state);
+
+// Whether a correction, which has only what the user changed, still changes
+// something in a term. The term takes none while it has one sent.
+export const canCorrect = (term, changed) => Boolean(term) && !term.sent && Object.keys(changed).some(field => JSON.stringify(term[field]) !== JSON.stringify(changed[field]));
+
+// Whether the user can answer that to an ADR as it is. What they approve or
+// discard is a text, so it doesn't go with a newer one, and they can't approve
+// one whose question is in the air.
+export const isAbout = (verdict, { state, version, onHold }) => verdict.version === version && !(verdict.approve && onHold) && (state === 'proposed' || (state === 'discarded' && Boolean(verdict.approve)));
+export const canJudge = (adr, verdict) => Boolean(adr) && !adr.sent && isAbout(verdict, adr);

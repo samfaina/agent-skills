@@ -93,11 +93,11 @@ Consecutive steps of a route that can be launched together, once the waves befor
 _Avoid_: batch, lane, group, parallel set
 
 **Board**:
-The local page where a grilling takes place: its questions, their threads, its prototypes and the decisions taken.
+The local page where a grilling takes place: its questions, their threads, its prototypes, and the decisions taken with their glossary terms and ADRs.
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
-What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, other axes, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
+What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, other axes, corrections to terms, ADRs to approve or discard, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
 _Avoid_: submission, batch, message
 
 **Thread**:
@@ -109,8 +109,12 @@ A question the agent expects to ask but can't yet, because it depends on one not
 _Avoid_: upcoming question, blocked question, pending question
 
 **Axis**:
-One of the things the options of a grilling are rated on, such as risk or cost. The agent proposes them for the topic and the user can change them; they are the same for every question, and questions of taste aren't rated.
+One of the things the options of a grilling are rated on, such as risk or cost. The agent proposes them for each grilling and the user can change them; they are the same for every question, and questions of taste aren't rated.
 _Avoid_: criterion, dimension, score
+
+**Topic**:
+What a question of a grilling is about, in a word or two, such as money or screens. The decisions are reviewed grouped by it.
+_Avoid_: area, category, theme
 
 **Importance**:
 How much a question deserves the user's attention: key, taste, minor or normal. It says nothing about its state.
@@ -123,6 +127,10 @@ _Avoid_: skipped question, open question
 **Reopen**:
 Taking up again a question that was decided or deferred, which only the user does. The decisions that depend on it stay as they are, and the agent goes over them with the user, who reopens the ones that no longer fit.
 _Avoid_: undo, revert, change the answer
+
+**Proposed ADR**:
+An ADR the agent suggests on the board, with the text it would have. It is written in the repo only once the user approves that text, and another text needs another approval. Glossary terms need none: they are written as they are agreed, and the user corrects them.
+_Avoid_: draft ADR, pending ADR
 
 **Split-off question**:
 A question taken out of a grilling to be decided in one of its own, always in another session. The spec of the first grilling lists it as out of scope.

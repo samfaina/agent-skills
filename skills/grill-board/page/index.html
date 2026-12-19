@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><button id="toggle" aria-controls="list"></button><h1 id="title"></h1><div id="agent"><span id="status" role="status"></span><span id="clock"></span></div></header>
+<header><button id="toggle" aria-controls="list"></button><h1 id="title"></h1><button id="to-decisions" aria-controls="decisions" data-key="decisions"></button><div id="agent"><span id="status" role="status"></span><span id="clock"></span></div></header>
 <section id="lost" hidden><div id="lost-what" role="alert"></div><div id="lost-work"></div><div id="resume"></div></section>
 <div id="side"><nav id="list"></nav></div>
 <main>
@@ -21,9 +21,11 @@
 <div id="thread"></div>
 <div id="compose"><textarea id="comment" rows="2"></textarea><div id="thread-actions"></div></div>
 </aside>
+<section id="decisions" hidden></section>
 <footer id="footer"></footer>
 <section id="review" role="dialog" hidden></section>
 <dialog id="axes"></dialog>
+<dialog id="term"></dialog>
 <dialog id="drawing"></dialog>
 <script type="module" src="page.js"></script>
 </body>

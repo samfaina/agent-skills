@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { fits } from './page/drafts.mjs';
+import { fits, isAbout } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -13,6 +13,7 @@ const isList = Array.isArray;
 const isObject = value => value !== null && typeof value === 'object' && !isList(value);
 
 const ONLY_THE_USER = ' Only what the user sends decides, defers or reopens a question.';
+const ONLY_THE_USER_APPROVES = ' Only what the user sends approves or discards an ADR.';
 function onlyFields(what, value, allowed, why = '') {
   if (!isObject(value)) refuse(`${what} must be an object.`);
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
@@ -27,23 +28,29 @@ const stateOf = question => question.decision ? 'decided' : question.deferred ? 
 const idsIn = (record, state) => record.questions.filter(q => stateOf(q) === state).map(q => q.id);
 
 // `commit` is the one the repo is at, if there is one.
-export function create(input, commit) {
-  onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'questions']);
-  const { title, language, texts = {}, questions } = input, axes = readAxes(input.axes);
+export function create(input, { inRepo, commit }) {
+  onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'writes', 'questions']);
+  const { title, language, texts = {}, writes = false, questions } = input, axes = readAxes(input.axes);
   if (!isText(title)) refuse('The grilling needs a title.');
+  if (inRepo && typeof input.writes !== 'boolean') refuse('Ask the user whether glossary terms and ADRs are written in the repo, and give their answer in "writes", true or false.');
+  if (!inRepo && writes !== false) refuse('Outside a repo nothing is written, so leave "writes" out.');
   checkTexts(language, texts);
   if (!isList(questions) || !questions.length) refuse('The first round needs at least one question.');
-  return publish({ id: randomUUID(), title, commit, language, texts, axes, lastNumber: 0, questions: [], sends: [] }, { questions });
+  return publish({ id: randomUUID(), title, commit, language, texts, axes, writes, lastNumber: 0, questions: [], terms: [], adrs: [], sends: [] }, { questions });
 }
 
 // What a question has before anything happens to it. `deferred` says who left it
 // undecided, and `previous` what was decided before it was reopened.
 const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, thread: [], newReply: false });
 
-// A record as it was saved. An older one lacks what its questions didn't have yet.
+// A record as it was saved. An older one lacks what there wasn't yet.
 export function load(saved) {
   const record = JSON.parse(saved);
-  return { ...record, questions: record.questions.map(question => ({ ...untouched(), ...question })) };
+  return {
+    writes: false, terms: [], adrs: [], ...record,
+    questions: record.questions.map(question => ({ topic: '', ...untouched(), ...question })),
+    sends: record.sends.map(s => ({ corrections: [], adrs: [], ...s })),
+  };
 }
 
 // ── The axes ── What the options of every question are rated on, except the
@@ -105,6 +112,8 @@ const answerOf = ({ question, ...answer }) => answer;
 
 const sendWith = (record, isIt) => record.sends.find(s => !s.handled && isIt(s));
 const sendOf = (record, id) => sendWith(record, s => s.answers.some(a => a.question === id));
+const sendOfCorrection = (record, id) => sendWith(record, s => s.corrections.some(c => c.term === id));
+const sendOfAdr = (record, id) => sendWith(record, s => s.adrs.some(a => a.adr === id));
 const sendOfAxes = record => sendWith(record, s => s.axes);
 const progressOf = (s, { connected, working }) => !s ? null : s.taken && working ? 'working' : s.taken || !connected ? 'saved' : 'queued';
 
@@ -114,11 +123,11 @@ function sentAnswer(record, id) {
 }
 
 export function send(before, input) {
-  const record = structuredClone(before), { answers = [], comments = [], axes } = input ?? {};
-  if (!isList(answers) || !isList(comments) || (!answers.length && !comments.length && axes === undefined)) refuse('A send needs at least one answer, a comment or other axes.');
+  const record = structuredClone(before), { answers = [], comments = [], corrections = [], adrs = [], axes } = input ?? {}, lists = [answers, comments, corrections, adrs];
+  if (!lists.every(isList) || (!lists.flat().length && axes === undefined)) refuse('A send needs at least one answer, a comment, a term corrected, an ADR approved or discarded, or other axes.');
   if (axes !== undefined && sendOfAxes(record)) refuse('Other axes were already sent.');
   let sent = sendWith(record, s => !s.taken);
-  if (!sent) record.sends.push(sent = { id: `s${record.sends.length + 1}`, handled: false, taken: null, answers: [] });
+  if (!sent) record.sends.push(sent = { id: `s${record.sends.length + 1}`, handled: false, taken: null, answers: [], corrections: [], adrs: [] });
   if (axes !== undefined) sent.axes = readAxes(axes);
   for (const answer of answers) {
     const { question: id } = answer ?? {}, question = onBoard(record, id), given = readAnswer(question, answer);
@@ -127,6 +136,8 @@ export function send(before, input) {
     sent.answers.push({ question: id, ...given });
   }
   for (const comment of comments) addComment(record, sent, comment);
+  for (const correction of corrections) addCorrection(record, sent, correction);
+  for (const verdict of adrs) addVerdict(record, sent, verdict);
   return record;
 }
 
@@ -154,7 +165,8 @@ function apply(question, answer) {
 }
 
 // What a question depends on that has no answer, or no longer has one.
-const undecidedBase = (record, id) => find(record, id).dependsOn.map(other => find(record, other)).filter(q => stateOf(q) !== 'decided');
+const undecidedIn = (record, ids) => ids.map(id => find(record, id)).filter(q => stateOf(q) !== 'decided');
+const undecidedBase = (record, id) => undecidedIn(record, find(record, id).dependsOn);
 
 // The decisions that depend on a question, directly or through others. They were
 // taken with the answer it had, so they are in doubt when it changes.
@@ -180,6 +192,10 @@ function handle(record) {
   const next = firstUnhandled(record);
   next.handled = true;
   for (const answer of next.answers) apply(find(record, answer.question), answer);
+  for (const { term, ...wording } of next.corrections) Object.assign(findTerm(record, term), wording);
+  for (const { adr, approve } of next.adrs) findAdr(record, adr).state = approve ? 'approved' : 'discarded';
+  // What was approved is no longer what is decided, so it is up to the user again.
+  for (const adr of record.adrs) if (adr.state === 'approved' && isAdrOnHold(record, adr)) adr.state = 'proposed';
   if (next.axes) record.axes = next.axes;
   // One that is reopened can have the ratings of older axes.
   for (const question of record.questions.filter(needsRatings)) for (const option of question.options) option.ratings = keepAxes(option.ratings, record.axes);
@@ -214,15 +230,24 @@ export function takenSend(before) {
   const history = ({ question: id, reopen }) => {
     const { previous } = find(reopen ? record : before, id), affects = affectedBy(record, id).map(q => ({ ...about(q), answer: words(q, q.decision) }));
     const undecided = stateOf(find(record, id)) === 'decided' ? undecidedBase(record, id).map(about) : [];
-    return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }) };
+    const terms = record.terms.filter(t => t.from.includes(id)).map(t => ({ term: t.id, name: t.name }));
+    const adrs = record.adrs.filter(a => a.from.includes(id)).map(a => ({ adr: a.id, title: a.title, state: a.state }));
+    return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }), ...(terms.length && { terms }), ...(adrs.length && { adrs }) };
   };
   const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
   const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen).map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), answer: words(question, answer), ...history(answer) }));
   const [defers, reopens] = ['defer', 'reopen'].map(kind => given.filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));
   const comments = commentsIn(record, next).map(({ question, text }) => ({ ...about(question), text }));
+  const corrections = next.corrections.map(({ term: id }) => ({ term: id, ...wordingOf(findTerm(record, id)), before: wordingOf(findTerm(before, id)), file: findTerm(before, id).file }));
+  const judged = next.adrs.map(({ adr, approve }) => ({ approve, adr: findAdr(record, adr) }));
+  const approves = judged.filter(j => j.approve).map(({ adr: { id, title, text, from } }) => {
+    const undecided = undecidedIn(record, from).map(about);
+    return { adr: id, title, text, ...(undecided.length && { undecided }) };
+  });
+  const discards = judged.filter(j => !j.approve).map(({ adr: { id, title } }) => ({ adr: id, title }));
   // With other axes, or with a question reopened since they changed, also what the agent has to rate again on them.
   const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
-  return { send: next.id, answers, defers, reopens, comments, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
+  return { send: next.id, answers, defers, reopens, comments, corrections, approves, discards, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
 }
 
 // ── What the agent publishes ──
@@ -231,14 +256,15 @@ const IMPORTANCE = ['key', 'taste', 'minor', 'normal'];
 
 function readQuestion(input, old) {
   const what = `Question "${input?.id}"`;
-  onlyFields(what, input, ['id', 'title', 'body', 'importance', 'options', 'recommended', ...REASONS, 'dependsOn'], ONLY_THE_USER);
+  onlyFields(what, input, ['id', 'title', 'body', 'topic', 'importance', 'options', 'recommended', ...REASONS, 'dependsOn'], ONLY_THE_USER);
   // Rewriting a question keeps what is left out, but new options need their own
   // recommendation, with its reasons.
   const kept = Object.entries(old ?? {}).filter(([field]) => !input.options || !['recommended', ...REASONS].includes(field));
-  const { id, title, body = '', importance = 'normal', options = [], recommended = null, why = '', weakPoint = '', wouldChange = '', dependsOn = [] } = { ...Object.fromEntries(kept), ...input };
+  const { id, title, body = '', topic = '', importance = 'normal', options = [], recommended = null, why = '', weakPoint = '', wouldChange = '', dependsOn = [] } = { ...Object.fromEntries(kept), ...input };
   if (!isText(id)) refuse('Every question needs an id.');
   if (!isText(title)) refuse(`${what} needs a title.`);
   if (typeof body !== 'string') refuse(`${what}: its body must be a text.`);
+  if (typeof topic !== 'string') refuse(`${what}: its topic must be a text.`);
   if (!IMPORTANCE.includes(importance)) refuse(`${what}: its importance must be one of ${IMPORTANCE.join(', ')}.`);
   if (!isList(options) || !options.every(o => isObject(o) && isText(o.key) && isText(o.title) && ['string', 'undefined'].includes(typeof o.detail))) refuse(`${what}: its options must be a list, each option with a key, a title and, if it needs one, a detail.`);
   for (const option of options) onlyFields(`${what}: an option`, option, ['key', 'title', 'detail', 'whyNot', 'ratings']);
@@ -246,6 +272,7 @@ function readQuestion(input, old) {
   const keys = options.map(o => o.key);
   if (new Set(keys).size < keys.length) refuse(`${what}: two options have the same key.`);
   if (keys.length) {
+    if (!isText(topic)) refuse(`${what} needs a topic, which groups its decision with others.`);
     if (!keys.includes(recommended)) refuse(`${what}: "recommended" must be the key of one of its options.`);
     if (!isText(why)) refuse(`${what} needs "why", the main reason for what you recommend.`);
     if (!isText(weakPoint)) refuse(`${what} needs "weakPoint", the weak point of what you recommend.`);
@@ -261,7 +288,7 @@ function readQuestion(input, old) {
     if (plain(whyNot) === plain(detail)) refuse(`${what}: the "whyNot" of option "${key}" repeats its detail. Say what makes it worse than the one you recommend.`);
   }
   if (!isList(dependsOn)) refuse(`${what}: dependsOn must be a list of question ids.`);
-  return { id, title, body, importance, options: options.map(o => ({ detail: '', ratings: {}, ...o })), recommended, why, weakPoint, wouldChange, dependsOn };
+  return { id, title, body, topic: topic.trim(), importance, options: options.map(o => ({ detail: '', ratings: {}, ...o })), recommended, why, weakPoint, wouldChange, dependsOn };
 }
 const plain = text => text.trim().toLowerCase();
 
@@ -341,10 +368,123 @@ function checkReview(record, { answers }, replies) {
   }
 }
 
+// ── The glossary ── The agent writes each term in the repo as it is agreed, and
+// then publishes it here with the file it is in. With `writes` false nothing is
+// written, and the terms are only here.
+const findTerm = (record, id) => record.terms.find(t => t.id === id);
+const wordingOf = ({ name, definition, avoid }) => ({ name, definition, avoid });
+
+function checkFile(record, what, file) {
+  if (file !== undefined && !record.writes) refuse(`${what} can't have "file": in this grilling nothing is written, and it stays only in the record.`);
+  if (file !== undefined && !isText(file)) refuse(`${what}: "file" must be the path it is written in.`);
+}
+
+// What a term or an ADR comes from, which is shown with it.
+function checkOrigin(record, what, from) {
+  if (!isList(from) || !from.length) refuse(`${what} needs "from", a list with the questions it comes from.`);
+  for (const id of from) if (stateOf(onBoard(record, id)) === 'foreseen') refuse(`${what} can't come from question "${id}", which hasn't been asked yet.`);
+}
+
+function putTerm(record, input) {
+  const what = `Term "${input?.id}"`;
+  onlyFields(what, input, ['id', 'name', 'definition', 'avoid', 'from', 'file']);
+  const old = findTerm(record, input.id), { id, name, definition, avoid = [], from } = { ...old, ...input };
+  if (!isText(id)) refuse('Every term needs an id.');
+  checkWording(what, { name, definition, avoid });
+  checkOrigin(record, what, from);
+  checkFile(record, what, input.file);
+  if (record.writes && !input.file) refuse(`${what}: write it in the glossary first, and say where in "file".`);
+  const term = { id, name, definition, avoid, from, file: input.file ?? null };
+  if (old) Object.assign(old, term); else record.terms.push(term);
+}
+
+function checkWording(what, { name, definition, avoid }) {
+  if (!isText(name)) refuse(`${what} needs a name.`);
+  if (!isText(definition)) refuse(`${what} needs a definition.`);
+  if (!isList(avoid) || !avoid.every(isText)) refuse(`${what}: "avoid" must be a list of words.`);
+}
+
+// What the user changes in a term, which leaves alone what the agent changes
+// meanwhile in the rest. It counts once the agent has handled it.
+function addCorrection(record, sent, correction) {
+  const { term: id, ...changed } = correction ?? {}, what = `The correction of term "${id}"`, term = findTerm(record, id);
+  if (!term) refuse(`Term "${id}" isn't on the board.`);
+  onlyFields(what, changed, ['name', 'definition', 'avoid']);
+  if (!Object.keys(changed).length) refuse(`${what} changes nothing.`);
+  checkWording(what, { ...term, ...changed });
+  if (sendOfCorrection(record, id)) refuse(`${what} was already sent.`);
+  sent.corrections.push({ term: id, ...changed });
+}
+
+// What the user corrected is written again in the same step. If the term goes
+// instead, they are told why.
+function checkCorrections(before, record, { corrections }, { terms, replies }) {
+  for (const { term: id } of corrections) {
+    if (!findTerm(record, id)) {
+      const { from } = findTerm(before, id);
+      if (!replies.some(r => from.includes(r.question))) refuse(`The user corrected term "${id}", so before dropping it say why in a reply to a question it comes from, in "replies".`);
+    } else if (record.writes && !terms.some(t => t.id === id)) refuse(`The user corrected term "${id}", so write it again in the glossary and give it in "terms", with its "file".`);
+  }
+}
+
+function dropTerm(record, id) {
+  if (!findTerm(record, id)) refuse(`Term "${id}" isn't on the board.`);
+  if (sendOfCorrection(record, id)) refuse(`Term "${id}" can't be dropped: the user corrected it, so read that send first.`);
+  record.terms = record.terms.filter(t => t.id !== id);
+}
+
+// ── The ADRs ── The agent proposes each one with the text it will have, and writes
+// it in the repo only once the user approves it: `proposed`, `approved` and then
+// `written`, or `discarded`. Its version changes with its text, so that what the
+// user approves is what they read. While a question it comes from has no answer
+// it is on hold: it can't be approved, and an approval not yet written is lost.
+const findAdr = (record, id) => record.adrs.find(a => a.id === id);
+const isAdrOnHold = (record, { state, from }) => state !== 'written' && undecidedIn(record, from).length > 0;
+const adrsToAnswer = record => record.adrs.filter(a => a.state === 'proposed' && !isAdrOnHold(record, a));
+
+function putAdr(record, input) {
+  const what = `ADR "${input?.id}"`;
+  onlyFields(what, input, ['id', 'title', 'text', 'why', 'from', 'file'], ONLY_THE_USER_APPROVES);
+  const old = findAdr(record, input.id), { file, ...given } = input, { id, title, text, why, from } = { ...old, ...given };
+  if (!isText(id)) refuse('Every ADR needs an id.');
+  if (!isText(title)) refuse(`${what} needs a title.`);
+  if (!isText(text)) refuse(`${what} needs a text, the one it will have in the repo.`);
+  if (!isText(why)) refuse(`${what} needs "why", the reason to record it.`);
+  checkOrigin(record, what, from);
+  checkFile(record, what, file);
+  const adr = old ?? { id, version: 0, state: 'proposed', file: null };
+  if (!old) record.adrs.push(adr);
+  if (title !== old?.title || text !== old?.text) {
+    if (adr.state === 'written') refuse(`${what} is already written. Propose another one, and say in it which one it replaces.`);
+    if (sendOfAdr(record, id)) refuse(`${what} can't change now: the user has sent an answer to it, so read that send first.`);
+    Object.assign(adr, { state: 'proposed', version: adr.version + 1 });
+  }
+  Object.assign(adr, { title, text, why, from });
+  if (isAdrOnHold(record, adr)) refuse(`${what} can't be proposed or written until question "${undecidedIn(record, from)[0].id}" is decided.`);
+  if (file === undefined) return;
+  if (!['approved', 'written'].includes(adr.state)) refuse(`${what} can't be written: the user has to approve it first, as it is now.`);
+  Object.assign(adr, { state: 'written', file });
+}
+
+function addVerdict(record, sent, verdict) {
+  const { adr: id, approve, discard } = verdict ?? {}, adr = findAdr(record, id) ?? refuse(`ADR "${id}" isn't on the board.`);
+  if ([approve, discard].filter(given => given !== undefined).length !== 1 || (approve ?? discard) !== true) refuse(`ADR "${id}" needs to be approved or discarded.`);
+  const onHold = isAdrOnHold(record, adr);
+  if (!isAbout(verdict, { ...adr, onHold })) refuse(approve && onHold ? `ADR "${id}" can't be approved until every question it comes from is decided.` : `ADR "${id}" is ${adr.state}, or its text has changed.`);
+  if (sendOfAdr(record, id)) refuse(`An answer to ADR "${id}" was already sent.`);
+  sent.adrs.push({ adr: id, ...(approve ? { approve } : { discard }) });
+}
+
+// One that is approved is written in the same step.
+function checkAdrs(record) {
+  const unwritten = record.adrs.find(a => a.state === 'approved');
+  if (record.writes && unwritten) refuse(`The user approved ADR "${unwritten.id}", so write it and give it in "adrs", with its "file". If it no longer fits, give it another "text" and the user will have to approve it again.`);
+}
+
 export function publish(before, input) {
-  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies'], ONLY_THE_USER);
-  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [] } = input;
-  if (!isList(questions) || !isList(drop) || !isList(replies)) refuse('"questions", "drop" and "replies" must be lists.');
+  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies', 'terms', 'dropTerms', 'adrs'], ONLY_THE_USER);
+  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [], terms = [], dropTerms = [], adrs = [] } = input;
+  if (![questions, drop, replies, terms, dropTerms, adrs].every(isList)) refuse('"questions", "drop", "replies", "terms", "dropTerms" and "adrs" must be lists.');
   if (!isObject(ratings)) refuse('"ratings" must be an object, with the ratings of each question.');
   const next = handledSend === undefined ? undefined : firstUnhandled(record);
   if (handledSend !== undefined) {
@@ -366,11 +506,16 @@ export function publish(before, input) {
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
   for (const given of replies) reply(record, given);
+  for (const id of dropTerms) dropTerm(record, id);
+  for (const given of terms) putTerm(record, given);
+  for (const given of adrs) putAdr(record, given);
+  checkAdrs(record);
   checkRatings(record);
   checkDependencies(record);
   if (next) {
     checkReplies(record, next.id);
     checkReview(record, next, replies);
+    checkCorrections(before, record, next, { terms, replies });
   }
   // What opens without a send joins the round the user is answering, if any.
   const last = Math.max(0, ...record.questions.map(q => q.round));
@@ -396,17 +541,17 @@ export function summary(before, after) {
   const asked = before.questions.filter(q => q.round).map(q => q.id);
   const opened = after.questions.filter(q => q.round && !asked.includes(q.id)).map(q => q.id);
   const foreseen = idsIn(after, 'foreseen'), onHold = foreseen.filter(id => isOnHold(after, find(after, id)));
-  return { opened, open: idsIn(after, 'open'), foreseen: foreseen.filter(id => !onHold.includes(id)), onHold, nextSend: firstUnhandled(after)?.id ?? null };
+  return { opened, open: idsIn(after, 'open'), foreseen: foreseen.filter(id => !onHold.includes(id)), onHold, proposed: adrsToAnswer(after).map(a => a.id), nextSend: firstUnhandled(after)?.id ?? null };
 }
 
 // Whether a grilling has something left to decide, or something sent that the
-// agent hasn't handled, from its questions in the view.
-const isUnfinished = questions => questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || q.thread.some(m => m.progress));
+// agent hasn't handled, from what the view says of it.
+const isUnfinished = ({ questions, terms, adrs }) => adrs.some(a => (a.state === 'proposed' && !a.onHold) || a.sent) || terms.some(t => t.sent) || questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || q.thread.some(m => m.progress));
 
 // A grilling in the list, from its view.
-export function listed({ title, questions, unfinished }) {
+export function listed({ title, questions, adrs, unfinished }) {
   const count = state => questions.filter(q => q.state === state && !q.onHold).length;
-  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), unfinished };
+  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), proposed: adrs.filter(a => a.state === 'proposed' && !a.onHold).length, unfinished };
 }
 
 // A round is finished when nothing in it is open. One that ends with nothing
@@ -427,6 +572,14 @@ export function view(record, agent = { connected: false, working: false }) {
     ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent), onHold: isOnHold(record, question), affects: affectedBy(record, question.id).map(q => q.id),
     thread: question.thread.map(({ send, ...message }) => ({ ...message, progress: progressOf(sendWith(record, s => s.id === send), agent) })),
   }));
+  const terms = record.terms.map(term => {
+    const sent = sendOfCorrection(record, term.id), { term: id, ...wording } = sent?.corrections.find(c => c.term === term.id) ?? {};
+    return { ...term, sent: sent ? wording : null, progress: progressOf(sent, agent) };
+  });
+  const adrs = record.adrs.map(adr => {
+    const sent = sendOfAdr(record, adr.id), { adr: id, ...verdict } = sent?.adrs.find(a => a.adr === adr.id) ?? {};
+    return { ...adr, onHold: isAdrOnHold(record, adr), sent: sent ? verdict : null, progress: progressOf(sent, agent) };
+  });
   return {
     id: record.id,
     title: record.title,
@@ -438,7 +591,10 @@ export function view(record, agent = { connected: false, working: false }) {
     axesProgress: progressOf(sendOfAxes(record), agent),
     working: (agent.working && firstUnhandled(record)?.taken) || null,
     rounds: rounds(record),
-    unfinished: isUnfinished(questions),
+    unfinished: isUnfinished({ questions, terms, adrs }),
     questions,
+    writes: record.writes,
+    terms,
+    adrs,
   };
 }
