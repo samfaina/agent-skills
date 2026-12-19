@@ -1,0 +1,367 @@
+// Tests skills/grill-board through its one seam, the running board: the page's
+// requests over HTTP and the agent's commands, with a scripted agent. Each test
+// gets a home folder of its own. No network, no model, no packages.
+//
+//   node --test testing/grill-board-test.mjs
+import { after, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { connect, createServer } from 'node:net';
+import { networkInterfaces, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const command = fileURLToPath(new URL('../skills/grill-board/board.mjs', import.meta.url));
+const work = realpathSync(mkdtempSync(join(tmpdir(), 'grill-board-')));
+const IDLE_SECONDS = 2;
+const pages = [], urls = new Set();
+
+// The browser is a script that writes down the address it was told to open.
+const browser = join(work, 'browser.mjs');
+writeFileSync(browser, `import { writeFileSync } from 'node:fs';
+writeFileSync(process.argv[2], process.argv[3]);`);
+
+// With neither a page nor an agent, every server stops by itself. A request
+// would keep it up, so this only looks at whether its port still answers.
+const listening = (url, host = '127.0.0.1') => new Promise(resolve => {
+  const socket = connect(new URL(url).port, host, () => { socket.destroy(); resolve(true); }).on('error', () => resolve(false));
+});
+after(async () => {
+  pages.forEach(page => page.close());
+  await Promise.all([...urls].map(url => until(async () => !(await listening(url)), `${url} to stop`)));
+  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+async function until(check, what, ms = 10_000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) {
+    const found = await check();
+    if (found) return found;
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
+// One user's machine: a home folder, a folder the agent runs in, and a browser.
+function machine() {
+  const root = mkdtempSync(join(work, 'm-')), home = join(root, 'home'), cwd = join(root, 'folder'), opened = join(root, 'opened');
+  mkdirSync(home);
+  mkdirSync(cwd);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, GRILL_BOARD_IDLE_SECONDS: String(IDLE_SECONDS),
+    BROWSER: `"${process.execPath}" "${browser}" "${opened}"` };
+
+  // Runs one of the agent's commands. Its JSON goes in on stdin.
+  function agent(args, input, from = cwd) {
+    const child = spawn(process.execPath, [command, ...args], { cwd: from, env, timeout: 15_000 });
+    const out = { stdout: '', stderr: '' };
+    for (const s of ['stdout', 'stderr']) child[s].setEncoding('utf8').on('data', text => { out[s] += text; });
+    child.stdin.end(input === undefined ? '' : JSON.stringify(input));
+    return new Promise(resolve => child.on('close', code => resolve({ code, ...out })));
+  }
+  async function ok(...args) {
+    const result = await agent(...args);
+    assert.equal(result.code, 0, result.stderr);
+    const value = JSON.parse(result.stdout);
+    if (value?.url) urls.add(value.url);
+    return value;
+  }
+  // A command the board must refuse. Gives the message the agent reads.
+  async function refused(...args) {
+    const result = await agent(...args);
+    assert.equal(result.code, 1, `expected a refusal, got: ${result.stdout}`);
+    return result.stderr;
+  }
+  return { root, home, cwd, env, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8'), 'the browser to open') };
+}
+
+// The page as the browser runs it: the board it was last told about, and sends.
+async function openPage(url) {
+  const stop = new AbortController(), response = await fetch(new URL('/events', url), { signal: stop.signal });
+  assert.equal(response.status, 200);
+  const page = { board: null, close: () => stop.abort() };
+  pages.push(page);
+  (async () => {
+    let text = '';
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      const events = (text += chunk).split('\n\n');
+      text = events.pop();
+      for (const event of events) if (event.startsWith('data: ')) page.board = JSON.parse(event.slice(6));
+    }
+  })().catch(() => {});
+  page.until = check => until(() => page.board && check(page.board) && page.board, `the page to show ${check}`);
+  page.question = id => page.board.questions.find(q => q.id === id);
+  page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
+  page.send = answers => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify({ answers }) });
+  await page.until(() => true);
+  return page;
+}
+
+const options = (...titles) => titles.map((title, i) => ({ key: 'ABC'[i], title, detail: `About ${title}.` }));
+const when = { id: 'when', title: 'When is the money returned?', body: 'It takes days today.', options: options('On inspection', 'On the carrier scan'), recommended: 'B' };
+const who = { id: 'who', title: 'Who can ask for a return?', options: options('Anyone with an order', 'Only accounts'), recommended: 'A' };
+const lost = { id: 'lost', title: 'Who claims a lost parcel?', options: options('The team', 'Nobody'), recommended: 'A', dependsOn: ['when'] };
+const returns = { title: 'Returns in the shop', language: 'en', questions: [when, who, lost] };
+
+describe('the board', { concurrency: 6 }, () => {
+
+test('start opens the page by itself, with the first round', async () => {
+  const { ok, opened } = machine();
+  const started = await ok(['start'], returns);
+  assert.equal(await opened(), started.url);
+
+  const html = await fetch(started.url);
+  assert.match(html.headers.get('content-type'), /^text\/html/);
+  for (const [, file] of (await html.text()).matchAll(/(?:src|href)="([^":]+)"/g)) {
+    assert.equal((await fetch(new URL(file, started.url))).status, 200, file);
+  }
+
+  const { board } = await openPage(started.url);
+  assert.equal(board.title, 'Returns in the shop');
+  assert.deepEqual(board.questions.map(q => [q.number, q.id, q.round, q.state]), [[1, 'when', 1, 'open'], [2, 'who', 1, 'open'], [3, 'lost', null, 'foreseen']]);
+  assert.deepEqual(board.questions[0].options, when.options);
+  assert.equal(board.questions[0].recommended, 'B');
+});
+
+
+// Starts the returns grilling and gives the agent's side and the page's.
+async function begin(input = returns) {
+  const agent = machine(), started = await agent.ok(['start'], input);
+  return { ...agent, ...started, page: await openPage(started.url) };
+}
+
+test('a send of part of the round wakes the agent, and only what was sent is decided', async () => {
+  const { ok, grilling, page } = await begin();
+  const waiting = ok(['wait', grilling]);
+  await sleep(300);
+  assert.equal((await page.send([{ question: 'when', option: 'B' }])).status, 200);
+
+  const send = await waiting;
+  assert.deepEqual(send.answers, [{ question: 'when', number: 1, title: 'When is the money returned?', option: 'B', answer: 'On the carrier scan' }]);
+  assert.deepEqual(send.opens, ['lost']);
+  assert.deepEqual(page.question('when').sent, { option: 'B' });
+  assert.equal(page.question('when').state, 'open');
+
+  const published = await ok(['publish', grilling], { send: send.send });
+  assert.deepEqual(published.opened, ['lost']);
+  const board = await page.until(b => b.questions[0].state === 'decided');
+  assert.deepEqual(page.states(), { when: 'decided', who: 'open', lost: 'open' });
+  assert.deepEqual(board.questions[0].decision, { option: 'B' });
+  assert.equal(page.question('lost').round, 2);
+  assert.equal(page.question('who').round, 1);
+});
+
+test('the user can answer in their own words', async () => {
+  const { ok, grilling, page } = await begin();
+  await page.send([{ question: 'who', text: 'Anyone, with the order number and the email' }]);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual(send.answers, [{ question: 'who', number: 2, title: 'Who can ask for a return?', answer: 'Anyone, with the order number and the email' }]);
+  await ok(['publish', grilling], { send: send.send });
+  await page.until(() => page.question('who').state === 'decided');
+  assert.deepEqual(page.question('who').decision, { text: 'Anyone, with the order number and the email' });
+});
+
+test('the agent adds questions nobody foresaw, and rewrites or drops the foreseen ones', async () => {
+  const { ok, grilling, page } = await begin({ ...returns, questions: [...returns.questions, { id: 'mails', title: 'Which emails?', dependsOn: ['lost'] }] });
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  const published = await ok(['publish', grilling], {
+    send, drop: ['mails'],
+    questions: [{ ...lost, title: 'Who claims a parcel lost after the scan?' }, { id: 'cents', title: 'Who keeps the odd cent?', options: options('The customer'), recommended: 'A', dependsOn: ['when'] }],
+  });
+  assert.deepEqual(published.opened, ['lost', 'cents']);
+  await page.until(() => page.question('cents'));
+  assert.deepEqual(page.board.questions.map(q => [q.number, q.id, q.round]), [[1, 'when', 1], [2, 'who', 1], [3, 'lost', 2], [5, 'cents', 2]]);
+  assert.equal(page.question('lost').title, 'Who claims a parcel lost after the scan?');
+});
+
+test('rewriting a foreseen question keeps what it leaves out', async () => {
+  const { ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, { id: 'mails', title: 'Which emails?', body: 'Today, none.', dependsOn: ['lost'] }] });
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  const published = await ok(['publish', grilling], { send, questions: [{ id: 'lost', title: 'Who claims it?' }, { id: 'mails', options: options('Two', 'One'), recommended: 'A' }] });
+  assert.deepEqual([published.opened, published.foreseen], [['lost'], ['mails']]);
+  await page.until(() => page.question('lost').state === 'open');
+  assert.deepEqual([page.question('lost').title, page.question('lost').options, page.question('lost').dependsOn], ['Who claims it?', lost.options, ['when']]);
+  assert.deepEqual([page.question('mails').title, page.question('mails').body, page.question('mails').dependsOn], ['Which emails?', 'Today, none.', ['lost']]);
+  // New options need their own recommendation.
+  assert.match(await refused(['publish', grilling], { questions: [{ id: 'mails', options: options('Three') }] }), /recommended/);
+});
+
+test('only what the user sent decides a question', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  for (const field of [{ state: 'decided' }, { decision: { option: 'B' } }, { answer: 'B' }, { sent: { option: 'B' } }]) {
+    assert.match(await refused(['publish', grilling], { questions: [{ ...lost, ...field }] }), /Only what the user sends decides/);
+  }
+  assert.match(await refused(['publish', grilling], { decided: ['when'] }), /Only what the user sends decides/);
+  assert.match(await refused(['publish', grilling], { send: 's1' }), /no send/i);
+  assert.match(await refused(['publish', grilling], { questions: [when] }), /already/);
+  assert.match(await refused(['publish', grilling], { drop: ['who'] }), /who/);
+  const { questions } = await ok(['show', grilling]);
+  assert.deepEqual(questions.map(q => q.state), ['open', 'open', 'foreseen']);
+  assert.deepEqual(page.states(), { when: 'open', who: 'open', lost: 'foreseen' });
+});
+
+
+test('a send made while the agent works waits until the first one is handled', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  await page.send([{ question: 'when', option: 'B' }]);
+  const first = await ok(['wait', grilling]);
+  await page.send([{ question: 'who', option: 'A' }]);
+  // An agent that lost its session reads the send it hadn't handled again.
+  assert.deepEqual(await ok(['wait', grilling]), first);
+  assert.match(await refused(['publish', grilling], { send: 's2' }), /"s1"/);
+  await ok(['publish', grilling], { send: first.send });
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.answers.map(a => a.question), ['who']);
+});
+
+test('the page can only answer open questions, once, with something', async () => {
+  const { page } = await begin();
+  for (const answers of [undefined, [], [null], [{ question: 'nope', option: 'A' }], [{ question: 'lost', option: 'A' }], [{ question: 'who', option: 'Z' }],
+    [{ question: 'who', text: '  ' }], [{ question: 'who' }], [{ question: 'who', option: 'A' }, { question: 'who', option: 'B' }]]) {
+    assert.equal((await page.send(answers)).status, 409, JSON.stringify(answers));
+  }
+  assert.equal((await page.send([{ question: 'who', option: 'A' }])).status, 200);
+  assert.equal((await page.send([{ question: 'who', option: 'B' }])).status, 409);
+  assert.deepEqual(page.question('who').sent, { option: 'A' });
+});
+
+test('the agent is told what is wrong with a question, and nothing is published', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  const late = { id: 'late', title: 'What if it is late?', options: options('Refuse it'), recommended: 'A' };
+  for (const [question, message] of [
+    [{ ...late, id: '' }, /id/], [{ ...late, title: ' ' }, /"late" needs a title/], [{ ...late, options: [] }, /"late".*options/], [{ ...late, recommended: 'C' }, /"late".*recommended/],
+    [{ ...late, options: [{ key: 'A' }] }, /"late".*option/], [{ ...late, options: [...options('One'), ...options('Two')] }, /"late".*option/], [{ ...late, options: 'A' }, /"late".*option/], [{ ...late, options: [{ key: 'A', title: 'Refuse it', detail: 3 }] }, /"late".*detail/],
+    [{ ...late, body: 3 }, /"late".*body/], [{ ...late, dependsOn: ['nope'] }, /"late".*"nope"/], [{ ...late, dependsOn: 'who' }, /"late".*dependsOn/], [{ ...late, dependsOn: ['late'] }, /wait for each other/],
+  ]) assert.match(await refused(['publish', grilling], { questions: [question] }), message);
+  assert.match(await refused(['publish', grilling], { questions: [{ ...late, dependsOn: ['lost'] }, { ...lost, dependsOn: ['late'] }] }), /wait for each other/);
+  assert.match(await refused(['publish', grilling], { questions: late }), /list/);
+  assert.match(await refused(['start'], { ...returns, questions: [] }), /question/);
+  assert.equal(page.board.questions.length, 3);
+
+  // A foreseen question can go without options until it opens.
+  await ok(['publish', grilling], { questions: [{ id: 'mails', title: 'Which emails?', dependsOn: ['when'] }] });
+  // Nor does an option need a detail.
+  await ok(['publish', grilling], { questions: [{ ...late, options: [{ key: 'A', title: 'Refuse it' }] }] });
+  await page.until(() => page.question('late'));
+  assert.deepEqual(page.question('late').options, [{ key: 'A', title: 'Refuse it', detail: '' }]);
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send }), /"mails".*options/);
+  assert.deepEqual((await ok(['publish', grilling], { send, questions: [{ id: 'mails', options: options('Two'), recommended: 'A' }] })).opened, ['lost', 'mails']);
+});
+
+test('requests for another host or from another site are rejected', async () => {
+  const { url } = await begin();
+  const status = (headers, path = '/', method = 'GET') => new Promise((resolve, reject) =>
+    request(new URL(path, url), { method, headers }, response => resolve(response.resume().statusCode)).on('error', reject).end('{}'));
+  const { port } = new URL(url);
+  assert.equal(await status({}), 200);
+  assert.equal(await status({ host: `localhost:${port}`, origin: `http://localhost:${port}`, 'sec-fetch-site': 'same-origin' }), 200);
+  assert.equal(await status({ 'sec-fetch-site': 'none' }), 200);
+  for (const path of ['/', '/events', '/agent/record']) {
+    assert.equal(await status({ host: `board.example:${port}` }, path), 403);
+    assert.equal(await status({ host: `127.0.0.1.example:${port}` }, path), 403);
+    assert.equal(await status({ origin: 'https://example.com' }, path), 403);
+    assert.equal(await status({ origin: 'null' }, path), 403);
+    assert.equal(await status({ 'sec-fetch-site': 'cross-site' }, path), 403);
+    // Another page on this machine, on another port, is another site too.
+    assert.equal(await status({ 'sec-fetch-site': 'same-site' }, path), 403);
+    assert.equal(await status({ origin: 'http://localhost:3000' }, path), 403);
+  }
+  // Only a browser says where it comes from, so a command can't send for the user.
+  assert.equal(await status({ 'content-type': 'application/json' }, '/sends', 'POST'), 403);
+  // A plain form can post without saying it is JSON.
+  assert.equal(await status({ 'content-type': 'text/plain' }, '/sends', 'POST'), 415);
+
+  const elsewhere = Object.values(networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal);
+  if (elsewhere) assert.equal(await listening(url, elsewhere.address), false);
+});
+
+test("the record is in the user's home, shared by the repo's worktrees, and nothing is written where the skill runs", async () => {
+  const { root, home, cwd, ok, refused } = machine();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'start');
+  git('worktree', 'add', '-q', join(root, 'worktree'));
+  mkdirSync(join(cwd, 'src'));
+
+  const { grilling, url } = await ok(['start'], returns);
+  for (const place of ['src', join('..', 'worktree')]) {
+    assert.equal((await ok(['show', grilling], undefined, join(cwd, place))).title, returns.title);
+  }
+  assert.equal((await ok(['start'], returns, join(root, 'worktree'))).grilling, `${grilling}-2`);
+  assert.match(await refused(['show', grilling], undefined, root), /no grilling/);
+  assert.match(await refused(['show', '../x'], undefined), /no grilling/);
+
+  assert.deepEqual(readdirSync(cwd).sort(), ['.git', 'src']);
+  assert.deepEqual(readdirSync(join(root, 'worktree')), ['.git']);
+  assert.deepEqual(readdirSync(home), ['.grill-board']);
+  assert.ok(url);
+});
+
+test('the grilling goes on at the same address after its server is gone', async () => {
+  const { ok, url, grilling, page } = await begin();
+  await page.send([{ question: 'when', option: 'B' }]);
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const send = await ok(['wait', grilling]);
+  assert.equal(send.answers[0].answer, 'On the carrier scan');
+  await ok(['publish', grilling], { send: send.send });
+  const back = await openPage(url);
+  assert.deepEqual(back.states(), { when: 'decided', who: 'open', lost: 'open' });
+});
+
+test('commands that find the server gone at the same time end up with one', async () => {
+  const { ok, url, grilling, page } = await begin();
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const cents = { id: 'cents', title: 'Who keeps the odd cent?', options: options('The customer'), recommended: 'A' };
+  await Promise.all([ok(['show', grilling]), ok(['show', grilling]), ok(['publish', grilling], { questions: [cents] }), ok(['wait', grilling, '1'])]);
+  assert.equal((await ok(['show', grilling])).questions.length, 4);
+  assert.equal((await openPage(url)).question('cents').state, 'open');
+});
+
+test('a board whose port was taken meanwhile moves to another', async () => {
+  const { ok, url, grilling, page } = await begin();
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  // It takes connections and never answers.
+  const sockets = [], squatter = createServer(socket => sockets.push(socket.on('error', () => {}))).listen(new URL(url).port, '127.0.0.1');
+  try {
+    assert.equal((await ok(['show', grilling])).title, returns.title);
+  } finally {
+    squatter.close();
+    sockets.forEach(socket => socket.destroy());
+  }
+});
+
+test('wait ends with nothing after the seconds it is given', async () => {
+  const { ok, grilling } = await begin();
+  assert.equal(await ok(['wait', grilling, '1']), null);
+});
+
+test("the page's fixed texts are in the grilling's language", async () => {
+  const { ok, refused } = machine();
+  const texts = async input => {
+    const page = await openPage((await ok(['start'], { ...returns, ...input })).url);
+    return [page.board.language, page.board.texts];
+  };
+  const [, english] = await texts({ language: 'en' });
+  assert.equal(english.sendAll, 'Send all');
+  const [language, spanish] = await texts({ language: 'es-MX' });
+  assert.equal(language, 'es-MX');
+  assert.equal(spanish.sendAll, 'Enviar todo');
+  assert.deepEqual(Object.keys(spanish), Object.keys(english));
+
+  const french = Object.fromEntries(Object.entries(english).map(([key, text]) => [key, `fr ${text}`]));
+  assert.deepEqual(await texts({ language: 'fr', texts: french }), ['fr', french]);
+  assert.match(await refused(['start'], { ...returns, language: 'fr' }), /sendAll/);
+  assert.match(await refused(['start'], { ...returns, language: 'fr', texts: { ...french, sendAll: '' } }), /sendAll/);
+  // The page fills in what is between braces.
+  assert.match(await refused(['start'], { ...returns, language: 'fr', texts: { ...french, round: 'Tour' } }), /round.*\{n\}/);
+  assert.match(await refused(['start'], { ...returns, language: 'not a language' }), /language/);
+});
+
+});
