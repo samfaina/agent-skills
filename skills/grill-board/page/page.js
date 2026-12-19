@@ -4,6 +4,11 @@ let board = null, selected = null, reviewing = false, failed = false, sending = 
 // What is prepared, by question: { option } or { text }. The browser keeps it
 // until it is sent, so a reload loses nothing.
 let prepared = Object.create(null);
+// The axes the user changed and hasn't sent, if any.
+let preparedAxes = null;
+// The blocks of the list the user folded or unfolded, and whether they hid it all.
+const unfolded = new Map();
+let listHidden = false;
 
 // ── Pieces ──
 const $ = id => document.getElementById(id);
@@ -32,17 +37,21 @@ const ICONS = {
   decided: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M5.2 8.3l2 2 3.7-4.2',
   sent: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   undo: 'M4 4l8 8M12 4l-8 8',
+  fold: 'M6 3.5L10.5 8 6 12.5',
+  list: 'M2 3h12v10H2zM6.5 3v10',
 };
-function icon(name, label) {
+function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('class', `icon i-${name}`);
-  svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', label);
+  if (label) svg.setAttribute('role', 'img'), svg.setAttribute('aria-label', label);
+  else svg.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', ICONS[name]);
   svg.append(path);
-  return h('span', { title: label }, svg);
+  return h('span', { title: label || null }, svg);
 }
+// How much a question matters. A normal one has no pill.
+const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.importance}`, title: t(`${q.importance}Hint`) }, t(q.importance));
 function stateIcon(q) {
   const name = q.sent ? 'sent' : q.state === 'decided' ? 'decided' : prepared[q.id] ? 'prepared' : null;
   return name && icon(name, t(name));
@@ -55,16 +64,48 @@ function fill(id, ...children) {
   if (focused) [...$(id).querySelectorAll('[data-key]')].find(e => e.dataset.key === focused)?.focus({ preventScroll: true });
 }
 
-// ── The list ── Rounds in order and, apart, what can't be asked yet.
+// ── The list ── Rounds in order and, apart, what can't be asked yet. Each block
+// folds. Until the user says otherwise, a round is unfolded while something in it
+// is open or on screen.
+function block(key, title, questions, { mark = null, byDefault, hint = null }, item) {
+  const isOpen = unfolded.get(key) ?? byDefault;
+  return h('section', { class: `block${isOpen ? ' unfolded' : ''}`, 'data-block': key },
+    h('h2', {}, h('button', { class: 'fold', 'data-key': `fold-${key}`, 'aria-expanded': String(isOpen), 'aria-controls': `block-${key}`, onclick: () => { unfolded.set(key, !isOpen); showList(); } },
+      icon('fold'), h('span', {}, title), h('small', {}, questions.length), mark)),
+    h('div', { class: 'body', id: `block-${key}` }, h('div', {}, hint, questions.map(item))));
+}
+
 function showList() {
   const current = question(selected), related = [...current.dependsOn, ...opensWith(selected).map(q => q.id)];
   const item = q => h('button', { class: `item ${q.state}${related.includes(q.id) ? ' related' : ''}`, 'data-key': q.id, 'aria-current': q.id === selected && 'true', onclick: () => select(q.id) },
-    h('b', {}, `Q${q.number}`), h('span', {}, q.title, q.state === 'foreseen' && h('small', {}, t('waitsFor', { questions: waitsFor(q).map(d => `Q${d.number}`).join(', ') }))), stateIcon(q));
-  const rounds = Map.groupBy(board.questions.filter(q => q.round), q => q.round), foreseen = board.questions.filter(q => q.state === 'foreseen');
+    h('b', {}, `Q${q.number}`), h('span', {}, q.title, q.state === 'foreseen' && h('small', {}, t('waitsFor', { questions: waitsFor(q).map(d => `Q${d.number}`).join(', ') }))), pill(q), stateIcon(q));
+  const foreseen = board.questions.filter(q => q.state === 'foreseen'), before = unfoldedBlocks();
   fill('list',
-    [...rounds.keys()].sort((a, b) => a - b).map(n => h('section', {}, h('h2', {}, t('round', { n })), rounds.get(n).map(item))),
-    foreseen.length > 0 && h('section', { class: 'foreseen' }, h('h2', {}, t('foreseen')), h('p', {}, t('foreseenHint')), foreseen.map(item)));
+    board.rounds.map(round => {
+      const questions = board.questions.filter(q => q.round === round.number);
+      return block(round.number, t('round', { n: round.number }), questions, { mark: round.finished && icon('decided', t('finished')), byDefault: questions.some(q => q.state === 'open' || q.id === selected) }, item);
+    }),
+    foreseen.length > 0 && block('foreseen', t('foreseen'), foreseen, { byDefault: true, hint: h('p', {}, t('foreseenHint')) }, item));
+  animate(before);
 }
+
+// The list is made again each time, so a block that folds or unfolds starts from
+// how it was and the style sheet animates the change.
+const unfoldedBlocks = () => new Map([...document.querySelectorAll('.block')].map(b => [b.dataset.block, b.classList.contains('unfolded')]));
+function animate(before) {
+  const changed = [...document.querySelectorAll('.block')].filter(b => before.has(b.dataset.block) && before.get(b.dataset.block) !== b.classList.contains('unfolded'));
+  for (const element of changed) element.classList.toggle('unfolded');
+  $('list').getBoundingClientRect();
+  for (const element of changed) element.classList.toggle('unfolded');
+}
+
+function showToggle() {
+  document.body.classList.toggle('list-hidden', listHidden);
+  $('toggle').replaceChildren(icon('list'));
+  $('toggle').setAttribute('aria-expanded', String(!listHidden));
+  for (const name of ['aria-label', 'title']) $('toggle').setAttribute(name, t('toggleList'));
+}
+$('toggle').addEventListener('click', () => { listHidden = !listHidden; showToggle(); });
 
 // ── The question ──
 const link = q => h('button', { class: 'link', 'data-key': `to-${q.id}`, onclick: () => select(q.id) }, `Q${q.number} ${q.title}`);
@@ -78,15 +119,36 @@ function origin(q) {
     to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')));
 }
 
+// Why each option is recommended, or isn't. Each text starts with what it is.
+const part = (name, text) => text && h('span', { class: name }, h('strong', {}, t(name)), ' ', text);
+const reasons = (q, o) => h('span', { class: 'reasons' }, o.key === q.recommended ? [part('why', q.why), part('weakPoint', q.weakPoint), part('wouldChange', q.wouldChange)] : part('whyNot', o.whyNot));
+const rating = ([axis, value]) => h('span', { class: `rating r-${value}`, title: t(value) }, axis, h('span', { role: 'img', 'aria-label': t(value) }, h('i'), h('i'), h('i')));
+const ratings = o => Object.keys(o.ratings).length > 0 && h('span', { class: 'ratings' }, Object.entries(o.ratings).map(rating));
+
+// Where the user was in the question on screen, to leave them there when an
+// update fills it again: how far they had scrolled, and the cursor in their text.
+let filled = null;
+function place() {
+  const areas = ['.ask', '.scroll'].map(name => document.querySelector(name)?.scrollTop), { selectionStart, selectionEnd } = $('own') ?? {};
+  return () => {
+    ['.ask', '.scroll'].forEach((name, i) => { document.querySelector(name).scrollTop = areas[i]; });
+    if (selectionStart !== undefined) $('own')?.setSelectionRange(selectionStart, selectionEnd);
+  };
+}
+
 function showQuestion() {
+  const goBack = filled === selected && place();
+  filled = selected;
   const q = question(selected), given = q.decision ?? q.sent, locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
-    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail)));
+    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
   fill('question',
+    h('div', { class: 'ask' }, h('div', { class: 'column' },
+      h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q))),
     h('div', { class: 'scroll' }, h('div', { class: 'column' },
-      h('p', { class: 'number' }, `Q${q.number}`), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q),
       q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
         : [given && h('p', { class: `given ${q.state}` }, stateIcon(q), words(q, given)),
+          q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }),
           h('div', { class: 'options' }, q.options.map(option))])),
     h('div', { class: 'actions' }, h('div', { class: 'column' },
       answerable(q) && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
@@ -95,6 +157,7 @@ function showQuestion() {
   if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
   shown = signature();
   showAnswer();
+  if (goBack) goBack();
 }
 
 // What changes in the question while it is being answered. The box the user
@@ -102,7 +165,23 @@ function showQuestion() {
 function showAnswer() {
   const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option, next = toAnswer().find(other => other.id !== selected);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
+  if ($('rated-on')) fill('rated-on', ...ratedOn());
   fill('next', next && h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })));
+}
+
+// What the options are rated on: the axes that are coming, or the way to change them.
+function ratedOn() {
+  const axes = board.sentAxes ?? preparedAxes, name = board.sentAxes ? 'sent' : 'prepared';
+  return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
+}
+
+function editAxes() {
+  const box = h('textarea', { rows: 6, required: true, 'aria-label': t('axes') });
+  box.value = (preparedAxes ?? board.axes).join('\n');
+  fill('axes', h('form', { method: 'dialog', onsubmit: () => prepareAxes(box.value.split('\n')) }, h('h2', {}, t('axes')), h('p', {}, t('axesHint')), box,
+    h('div', {}, h('button', { class: 'link', type: 'button', onclick: () => $('axes').close() }, t('cancel')), h('button', { class: 'send' }, t('useAxes')))));
+  $('axes').setAttribute('aria-label', t('axes'));
+  $('axes').showModal();
 }
 
 // An update of the board fills the question again only if it changes it.
@@ -111,18 +190,21 @@ const signature = () => JSON.stringify([selected, question(selected), ...[...que
 
 // ── The footer and the review ──
 function showSend() {
-  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length;
-  reviewing &&= rows.length > 0;
-  $('status').textContent = t(open().some(q => q.sent) ? 'agentHasSend' : 'waiting');
+  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = rows.length + (preparedAxes ? 1 : 0);
+  reviewing &&= n > 0;
+  $('status').textContent = t(board.sentAxes || open().some(q => q.sent) ? 'agentHasSend' : 'waiting');
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : left ? t('unanswered', { n: left }) : t('allAnswered')),
-    rows.length > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n: rows.length })),
-    h('button', { class: 'send', 'data-key': 'send', disabled: sending || !rows.length, onclick: send }, t('sendAll')));
+    n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
+    h('button', { class: 'send', 'data-key': 'send', disabled: sending || !n, onclick: send }, t('sendAll')));
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
-  fill('review', h('h2', {}, t('review')), rows.map(q => h('div', { class: 'row' },
-    h('button', { 'data-key': `row-${q.id}`, onclick: () => select(q.id) }, h('small', {}, `Q${q.number} ${q.title}`), h('strong', {}, words(q, prepared[q.id]))),
-    h('button', { class: 'undo', 'data-key': `undo-${q.id}`, onclick: () => { prepare(q.id, null); } }, icon('undo', t('undo'))))));
+  const row = (key, name, value, go, undo) => h('div', { class: 'row' },
+    h('button', { 'data-key': `row-${key}`, onclick: go }, h('small', {}, name), h('strong', {}, value)),
+    h('button', { class: 'undo', 'data-key': `undo-${key}`, onclick: undo }, icon('undo', t('undo'))));
+  fill('review', h('h2', {}, t('review')),
+    rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
+    preparedAxes && row('axes', t('axes'), preparedAxes.join(', '), editAxes, () => prepareAxes(board.axes)));
 }
 
 // ── What the user does ──
@@ -133,7 +215,7 @@ function select(id) {
 }
 
 const storeKey = () => `grill-board ${board.id}`;
-const store = () => localStorage.setItem(storeKey(), JSON.stringify(prepared));
+const store = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes }));
 
 function prepare(id, answer, typing = false) {
   if (answer) prepared[id] = answer; else delete prepared[id];
@@ -145,11 +227,22 @@ function prepare(id, answer, typing = false) {
   showSend();
 }
 
+const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+
+function prepareAxes(names) {
+  const axes = [...new Set(names.map(name => name.trim()).filter(Boolean))];
+  preparedAxes = !axes.length || same(axes, board.axes) ? null : axes;
+  failed = false;
+  store();
+  showAnswer();
+  showSend();
+}
+
 async function send() {
   const answers = Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer }));
   sending = true;
   showSend();
-  const response = await fetch('sends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers }) }).catch(() => null);
+  const response = await fetch('sends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers, axes: preparedAxes ?? undefined }) }).catch(() => null);
   // Once sent, the board comes back with these answers in it, which is what
   // takes them out of what is prepared.
   sending = false;
@@ -164,17 +257,23 @@ function update(next) {
   document.documentElement.dir = new Intl.Locale(board.language).getTextInfo?.().direction ?? 'ltr';
   document.title = $('title').textContent = board.title;
   $('list').setAttribute('aria-label', t('questions'));
-  if (first) Object.assign(prepared, JSON.parse(localStorage.getItem(storeKey())));
+  if (first) {
+    const kept = JSON.parse(localStorage.getItem(storeKey()));
+    Object.assign(prepared, kept?.answers);
+    preparedAxes = kept?.axes ?? null;
+  }
+  if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
   for (const id of Object.keys(prepared)) if (!question(id) || !answerable(question(id))) delete prepared[id];
   store();
   // Once the question on screen is decided, the next one to answer takes its place.
   if (!question(selected) || (was === 'open' && question(selected).state !== 'open')) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
   if (signature() === shown) showAnswer(); else showQuestion();
+  showToggle();
   showList();
   showSend();
 }
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && reviewing) { reviewing = false; showSend(); } });
-document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer')) { reviewing = false; showSend(); } });
+document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes')) { reviewing = false; showSend(); } });
 
 new EventSource('events').addEventListener('message', e => update(JSON.parse(e.data)));

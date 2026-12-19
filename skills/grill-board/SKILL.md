@@ -33,16 +33,28 @@ node <this skill's folder>/board.mjs start <<'EOF'
 {
   "title": "Returns in the shop",
   "language": "en",
+  "axes": ["Customer", "Risk", "Cost"],
   "questions": [
     {
       "id": "refund-moment",
       "title": "When is the money returned?",
       "body": "Between the drop-off and the inspection, four to nine days go by.",
+      "importance": "key",
       "options": [
-        { "key": "A", "title": "When the warehouse inspects the parcel", "detail": "You never pay for something that arrived broken." },
-        { "key": "B", "title": "When the carrier scans the parcel", "detail": "There is proof of shipping, and the customer is paid the same day." }
+        {
+          "key": "A", "title": "When the warehouse inspects the parcel", "detail": "You never pay for something that arrived broken.",
+          "whyNot": "It keeps the wait that most complaints are about.",
+          "ratings": { "Customer": "poor", "Risk": "good", "Cost": "good" }
+        },
+        {
+          "key": "B", "title": "When the carrier scans the parcel", "detail": "The customer is paid the same day.",
+          "ratings": { "Customer": "good", "Risk": "fair", "Cost": "good" }
+        }
       ],
-      "recommended": "B"
+      "recommended": "B",
+      "why": "It ends the most common complaint, and the scan proves that the parcel was sent.",
+      "weakPoint": "Some parcels will arrive empty or broken with the money already returned.",
+      "wouldChange": "More than one parcel in twenty arriving broken."
     },
     { "id": "lost-parcel", "title": "Who claims a lost parcel?", "dependsOn": ["refund-moment"] }
   ]
@@ -53,7 +65,11 @@ EOF
 - `title` names the grilling in a few words.
 - `language` is a language tag. The page's own texts ship in English and Spanish. For any other language, add `"texts"`: every key of `texts/en.json`, in this skill's folder, translated, with the parts between braces as they are.
 - `dependsOn` lists the questions whose answers this one needs. A question opens as soon as all of them are decided, so one that depends on nothing opens now.
-- `options` and `recommended` are required when a question opens; a foreseen one can wait for them. The user can always answer in their own words, so "something else" is never an option.
+- `axes` are what the options of every question are rated on: three or four names of one or two words, chosen for this topic.
+- `options`, with everything below that justifies them, are required when a question opens; a foreseen one can wait for them. The user can always answer in their own words, so "something else" is never an option.
+- `importance` tells the user where to spend their attention: `key` when changing the answer later is expensive and no option is clearly right, `taste` when it depends on what the user likes, `minor` when it can be changed later at no cost. Leave it out for any other question, which is most of them.
+- `why` is the main reason for what you recommend and `weakPoint` the worst thing about it. Every other option has `whyNot`: what makes it worse than the recommended one here, never its `detail` in other words. A key question adds `wouldChange`, the fact that would make you recommend another option. Each is one or two sentences.
+- `ratings` gives each option `good`, `fair` or `poor` on every axis. `good` always favours the option, so a low cost or a low risk is `good`. A taste question has no ratings: you can't rate what the user likes.
 - The text is shown as it is, with its line breaks and without Markdown.
 
 It opens the page in the browser and prints the grilling's name and its address. Give the user the address in one line, in case the browser didn't open, then wait for a send.
@@ -71,7 +87,7 @@ It ends when there is a send, and prints it.
 
 ## 5. Handle the send
 
-The send gives its id, each question with its answer, and in `opens` the foreseen questions that open once you have handled it. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`, and in `unrated` the questions you have to rate on them. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -80,11 +96,12 @@ EOF
 ```
 
 - `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
-- `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was. Give every question in `opens` its final wording and its options here, in view of the answers.
+- `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless.
+- `ratings` goes only with a send that changes the axes, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
 - An answer in the user's own words may leave something unsettled, or ask you something. Reply or ask what is missing in a new question that depends on it.
 
-A question the user was already asked stays as it is, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
+A question the user was already asked stays as it is, apart from its ratings when the axes change, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
 Then wait for the next send, as in step 4. Repeat until nothing is open or foreseen.
 
