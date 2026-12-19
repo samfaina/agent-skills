@@ -1,11 +1,14 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-let board = null, selected = null, reviewing = false, failed = false, sending = false;
+let board = null, selected = null, reviewing = false, failed = false;
 // What is prepared, by question: { option } or { text }. The browser keeps it
 // until it is sent, so a reload loses nothing.
 let prepared = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
+// The questions of the send on its way to the server, if any. Until it gets
+// there, or fails to, they can't be edited.
+let sending = null;
 // The blocks of the list the user folded or unfolded, and whether they hid it all.
 const unfolded = new Map();
 let listHidden = false;
@@ -35,7 +38,8 @@ function h(tag, props = {}, ...children) {
 const ICONS = {
   prepared: 'M3 8.5l3.2 3.2L13 4.8',
   decided: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M5.2 8.3l2 2 3.7-4.2',
-  sent: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
+  working: 'M13.8 8A5.8 5.8 0 118 2.2',
+  queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   undo: 'M4 4l8 8M12 4l-8 8',
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
@@ -44,6 +48,8 @@ function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('class', `icon i-${name}`);
+  // Made again with each update, the one that spins goes on from where it was.
+  if (name === 'working') svg.style.animationDelay = `-${Date.now() % 900}ms`;
   if (label) svg.setAttribute('role', 'img'), svg.setAttribute('aria-label', label);
   else svg.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', ICONS[name]);
@@ -53,7 +59,7 @@ function icon(name, label = '') {
 // How much a question matters. A normal one has no pill.
 const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.importance}`, title: t(`${q.importance}Hint`) }, t(q.importance));
 function stateIcon(q) {
-  const name = q.sent ? 'sent' : q.state === 'decided' ? 'decided' : prepared[q.id] ? 'prepared' : null;
+  const name = q.progress ?? (q.state === 'decided' ? 'decided' : prepared[q.id] ? 'prepared' : null);
   return name && icon(name, t(name));
 }
 
@@ -125,53 +131,51 @@ const reasons = (q, o) => h('span', { class: 'reasons' }, o.key === q.recommende
 const rating = ([axis, value]) => h('span', { class: `rating r-${value}`, title: t(value) }, axis, h('span', { role: 'img', 'aria-label': t(value) }, h('i'), h('i'), h('i')));
 const ratings = o => Object.keys(o.ratings).length > 0 && h('span', { class: 'ratings' }, Object.entries(o.ratings).map(rating));
 
-// Where the user was in the question on screen, to leave them there when an
-// update fills it again: how far they had scrolled, and the cursor in their text.
 let filled = null;
-function place() {
-  const areas = ['.ask', '.scroll'].map(name => document.querySelector(name)?.scrollTop), { selectionStart, selectionEnd } = $('own') ?? {};
-  return () => {
-    ['.ask', '.scroll'].forEach((name, i) => { document.querySelector(name).scrollTop = areas[i]; });
-    if (selectionStart !== undefined) $('own')?.setSelectionRange(selectionStart, selectionEnd);
-  };
-}
-
 function showQuestion() {
-  const goBack = filled === selected && place();
+  const another = filled !== selected;
   filled = selected;
   const q = question(selected), given = q.decision ?? q.sent, locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
-  fill('question',
-    h('div', { class: 'ask' }, h('div', { class: 'column' },
-      h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q))),
-    h('div', { class: 'scroll' }, h('div', { class: 'column' },
-      q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
-        : [given && h('p', { class: `given ${q.state}` }, stateIcon(q), words(q, given)),
-          q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }),
-          h('div', { class: 'options' }, q.options.map(option))])),
-    h('div', { class: 'actions' }, h('div', { class: 'column' },
-      answerable(q) && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
-      q.sent && h('p', {}, t('sent')),
-      h('p', { id: 'next' }))));
-  if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
+  fill('ask',
+    h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
+  fill('answers',
+    q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
+      : [given && h('p', { class: `given ${q.state}` }, stateIcon(q), words(q, given)),
+        q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
+        h('div', { class: 'options' }, q.options.map(option))]);
+  // The box the user types in stays the same one while they can type in it. A new
+  // one would lose the cursor, what can be undone and a letter half composed.
+  if (another || locked || !$('own')) {
+    fill('actions',
+      !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
+      q.progress && h('p', {}, t(q.progress)),
+      h('p', { id: 'next' }, nextLink()));
+    if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
+  }
+  if (another) for (const area of ['.ask', '.scroll']) document.querySelector(area).scrollTop = 0;
   shown = signature();
   showAnswer();
-  if (goBack) goBack();
 }
 
-// What changes in the question while it is being answered. The box the user
-// types in isn't touched.
+// What changes in the question while it is being answered.
 function showAnswer() {
-  const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option, next = toAnswer().find(other => other.id !== selected);
+  const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option;
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
-  fill('next', next && h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })));
+  if ($('own')) $('own').readOnly = Boolean(sending?.includes(q.id));
+  fill('next', nextLink());
+}
+
+function nextLink() {
+  const next = toAnswer().find(other => other.id !== selected);
+  return next ? h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })) : null;
 }
 
 // What the options are rated on: the axes that are coming, or the way to change them.
 function ratedOn() {
-  const axes = board.sentAxes ?? preparedAxes, name = board.sentAxes ? 'sent' : 'prepared';
+  const axes = board.sentAxes ?? preparedAxes, name = board.axesProgress ?? 'prepared';
   return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
 }
 
@@ -188,15 +192,30 @@ function editAxes() {
 let shown = null;
 const signature = () => JSON.stringify([selected, question(selected), ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
 
+// ── What the agent is doing ──
+function showAgent() {
+  const { working } = board, unread = board.sentAxes || open().some(q => q.sent);
+  const status = working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(unread ? 'unread' : 'waiting');
+  document.body.classList.toggle('working', Boolean(working));
+  // Screen readers say it each time it is filled, so only when it changes.
+  if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
+  showClock();
+}
+function showClock() {
+  const seconds = board?.working && Math.max(0, Math.floor((Date.now() - board.working.since) / 1000));
+  $('clock').textContent = board?.working ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+}
+setInterval(showClock, 1000);
+
 // ── The footer and the review ──
 function showSend() {
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = rows.length + (preparedAxes ? 1 : 0);
   reviewing &&= n > 0;
-  $('status').textContent = t(board.sentAxes || open().some(q => q.sent) ? 'agentHasSend' : 'waiting');
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : left ? t('unanswered', { n: left }) : t('allAnswered')),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
-    h('button', { class: 'send', 'data-key': 'send', disabled: sending || !n, onclick: send }, t('sendAll')));
+    // Not disabled for the browser, which would take the focus off it.
+    h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(Boolean(sending) || !n), onclick: () => { if (!sending && n) send(); } }, t('sendAll')));
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
@@ -218,6 +237,7 @@ const storeKey = () => `grill-board ${board.id}`;
 const store = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes }));
 
 function prepare(id, answer, typing = false) {
+  if (sending?.includes(id)) return;
   if (answer) prepared[id] = answer; else delete prepared[id];
   failed = false;
   store();
@@ -240,13 +260,15 @@ function prepareAxes(names) {
 
 async function send() {
   const answers = Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer }));
-  sending = true;
+  sending = Object.keys(prepared);
+  showAnswer();
   showSend();
   const response = await fetch('sends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers, axes: preparedAxes ?? undefined }) }).catch(() => null);
   // Once sent, the board comes back with these answers in it, which is what
   // takes them out of what is prepared.
-  sending = false;
+  sending = null;
   failed = !response?.ok;
+  showAnswer();
   showSend();
 }
 
@@ -269,6 +291,7 @@ function update(next) {
   if (!question(selected) || (was === 'open' && question(selected).state !== 'open')) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
   if (signature() === shown) showAnswer(); else showQuestion();
   showToggle();
+  showAgent();
   showList();
   showSend();
 }

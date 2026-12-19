@@ -97,7 +97,7 @@ The local page where a grilling takes place: its questions, their threads, its p
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
-What the user hands the agent at once from the board: answers, comments, other axes, or any of them together. It can cover part of a round, and whatever it leaves out stays open.
+What the user hands the agent from the board, handled as one: answers, comments, other axes, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
 _Avoid_: submission, batch, message
 
 **Foreseen question**:

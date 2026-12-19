@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `grill-board` themselves.
 
-The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, the answers they hand you at once, wakes you up. Only a send decides a question, and only the page sends: everything you do on the board goes through `board.mjs`.
+The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides a question, and only the page sends: everything you do on the board goes through `board.mjs`.
 
 Whatever the user wrote after the skill name is the idea to grill them about. With nothing, ask for it and wait.
 
@@ -86,6 +86,18 @@ It ends when there is a send, and prints it.
 - **Any other harness:** run it in the foreground with the seconds your shell allows as a last argument, such as `wait <grilling> 100`. `null` means no send yet: run it again.
 
 ## 5. Handle the send
+
+From the moment you read a send, the page shows that you are working and for how long. Say on what, before anything else and again each time you move on to something else:
+
+```bash
+node <this skill's folder>/board.mjs report <grilling> <<'EOF'
+Looking for who pays the carrier today
+EOF
+```
+
+It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run.
+
+The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
 The send gives its id, each question with its answer, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`, and in `unrated` the questions you have to rate on them. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 

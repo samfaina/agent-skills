@@ -8,9 +8,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><button id="toggle" aria-controls="list"></button><h1 id="title"></h1><span id="status" role="status"></span></header>
+<header><button id="toggle" aria-controls="list"></button><h1 id="title"></h1><div id="agent"><span id="status" role="status"></span><span id="clock"></span></div></header>
 <div id="side"><nav id="list"></nav></div>
-<main id="question"></main>
+<main>
+<div class="ask"><div class="column" id="ask"></div></div>
+<div class="scroll"><div class="column" id="answers"></div></div>
+<div class="actions"><div class="column" id="actions"></div></div>
+</main>
 <footer id="footer"></footer>
 <section id="review" role="dialog" hidden></section>
 <dialog id="axes"></dialog>
