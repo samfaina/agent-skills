@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { hasSend, isTaken, publish, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
+import { hasSend, isSent, isTaken, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -64,10 +64,15 @@ setInterval(watchAgent, 1000);
 
 // What the user has prepared and not sent. It isn't in the record, so the agent
 // doesn't see it. What was sent is taken out, even if the page says so late.
-const readDrafts = () => existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : { answers: {}, axes: null };
-function keepDrafts({ answers, axes }) {
+const readDrafts = () => ({ answers: {}, axes: null, comments: {}, ...(existsSync(draftsFile) && JSON.parse(readFileSync(draftsFile, 'utf8'))) });
+function keepDrafts({ answers, axes, comments }) {
   const { questions, sentAxes } = view(record), unanswered = questions.filter(q => q.state === 'open' && !q.sent).map(q => q.id);
-  write(draftsFile, { answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && unanswered.includes(id))), axes: sentAxes ? null : axes });
+  const unsent = questions.map(q => [q.id, (comments[q.id] ?? []).filter(c => !isSent(record, c.id))]);
+  write(draftsFile, {
+    answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && unanswered.includes(id))),
+    axes: sentAxes ? null : axes,
+    comments: Object.fromEntries(unsent.filter(([, list]) => list.some(c => c.text.trim()))),
+  });
 }
 
 const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected })}\n\n`;
@@ -111,8 +116,12 @@ const routes = {
   'POST /drafts': async (request, response) => {
     // Only what changed, with null for what the user undid. The rest may have
     // been prepared in another browser.
-    const { answers, axes } = await readJson(request), kept = readDrafts();
-    keepDrafts({ answers: { ...kept.answers, ...answers }, axes: axes === undefined ? kept.axes : axes });
+    const { answers, axes, comments } = await readJson(request), kept = readDrafts();
+    keepDrafts({ answers: { ...kept.answers, ...answers }, axes: axes === undefined ? kept.axes : axes, comments: { ...kept.comments, ...comments } });
+    json(response, 200, {});
+  },
+  'POST /read': async (request, response) => {
+    save(read(record, await readJson(request)));
     json(response, 200, {});
   },
 

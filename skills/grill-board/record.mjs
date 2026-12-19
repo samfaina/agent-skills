@@ -99,8 +99,8 @@ function sentAnswer(record, id) {
 }
 
 export function send(before, input) {
-  const record = structuredClone(before), { answers = [], axes } = input ?? {};
-  if (!isList(answers) || (!answers.length && axes === undefined)) refuse('A send needs at least one answer, or other axes.');
+  const record = structuredClone(before), { answers = [], comments = [], axes } = input ?? {};
+  if (!isList(answers) || !isList(comments) || (!answers.length && !comments.length && axes === undefined)) refuse('A send needs at least one answer, a comment or other axes.');
   if (axes !== undefined && sendOfAxes(record)) refuse('Other axes were already sent.');
   let sent = sendWith(record, s => !s.taken);
   if (!sent) record.sends.push(sent = { id: `s${record.sends.length + 1}`, handled: false, taken: null, answers: [] });
@@ -114,8 +114,24 @@ export function send(before, input) {
     else if (option === undefined && isText(text)) sent.answers.push({ question: id, text: text.trim() });
     else refuse(`Question "${id}" needs one of its options or a text.`);
   }
+  for (const comment of comments) addComment(record, sent, comment);
   return record;
 }
+
+// ── The threads ── The user comments on any question, whatever its state, and
+// the agent replies. Nothing in a thread decides its question. A comment is in
+// its thread as soon as it is sent, and says in which send it goes.
+function addComment(record, sent, comment) {
+  const { question: id, id: commentId, text } = comment ?? {};
+  const question = find(record, id);
+  if (!question) refuse(`Question "${id}" isn't on the board.`);
+  if (!isText(commentId) || !isText(text)) refuse(`A comment on question "${id}" needs an id and a text.`);
+  if (isSent(record, commentId)) refuse('That comment was already sent.');
+  question.thread.push({ id: commentId, from: 'user', text: text.trim(), send: sent.id });
+}
+
+export const isSent = (record, commentId) => record.questions.some(q => q.thread.some(m => m.id === commentId));
+const commentsIn = (record, s) => record.questions.flatMap(question => question.thread.filter(m => m.send === s.id).map(({ text }) => ({ question, text })));
 
 function handle(record) {
   const next = firstUnhandled(record);
@@ -153,10 +169,11 @@ export function takenSend(before) {
     const { number, title, options } = find(record, id);
     return { question: id, number, title, ...(option ? { option, answer: options.find(o => o.key === option).title } : { answer: text }) };
   });
+  const comments = commentsIn(record, next).map(({ question: { id, number, title }, text }) => ({ question: id, number, title, text }));
   handle(record);
   // With other axes, also the questions the agent has to rate again on them.
   const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
-  return { send: next.id, answers, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes, unrated: unrated.map(q => q.id) }) };
+  return { send: next.id, answers, comments, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes, unrated: unrated.map(q => q.id) }) };
 }
 
 // ── What the agent publishes ──
@@ -231,10 +248,43 @@ function rate(record, ratings, changedAxes) {
   }
 }
 
+// The page shows a drawing as an image, so that nothing in it can act on the
+// board, and an image needs the namespace and its own proportions.
+const isDrawing = value => isText(value) && /^<svg\s[^>]*>.*<\/svg>$/s.test(value.trim()) && [/\sxmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/, /\sviewBox=["']/].every(needed => needed.test(value.match(/<svg[^>]*>/)[0]));
+
+function reply(record, input) {
+  onlyFields('A reply', input, ['question', 'text', 'drawing'], ONLY_THE_USER);
+  const { question: id, text, drawing } = input, question = find(record, id);
+  if (!question) refuse(`You can't reply in question "${id}": it isn't on the board.`);
+  if (!isText(text)) refuse(`Your reply in question "${id}" needs a text.`);
+  if (drawing !== undefined && !isDrawing(drawing)) refuse(`Your reply in question "${id}": its drawing must be a whole <svg>, with xmlns="http://www.w3.org/2000/svg" and a viewBox.`);
+  // Before the comments it hasn't read yet.
+  const unread = question.thread.findIndex(m => m.send && !record.sends.find(s => s.id === m.send).taken);
+  question.thread.splice(unread < 0 ? question.thread.length : unread, 0, { id: randomUUID(), from: 'agent', text: text.trim(), ...(drawing && { drawing: drawing.trim() }) });
+  question.unread = true;
+}
+
+// The user has seen what was new in the thread.
+export function read(before, { question: id } = {}) {
+  const record = structuredClone(before), question = find(record, id);
+  if (!question) refuse(`Question "${id}" isn't on the board.`);
+  question.unread = false;
+  return record;
+}
+
+// Every comment of a send gets an answer, which can come before the rest of the work on it.
+function checkReplies(record, sendId) {
+  const silent = record.questions.find(({ thread }) => {
+    const last = thread.findLastIndex(m => m.send === sendId);
+    return last >= 0 && !thread.slice(last).some(m => m.from === 'agent');
+  });
+  if (silent) refuse(`The user commented on question "${silent.id}", so it needs a reply in "replies".`);
+}
+
 export function publish(before, input) {
-  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings'], ONLY_THE_USER);
-  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {} } = input;
-  if (!isList(questions) || !isList(drop)) refuse('"questions" and "drop" must be lists.');
+  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies'], ONLY_THE_USER);
+  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [] } = input;
+  if (!isList(questions) || !isList(drop) || !isList(replies)) refuse('"questions", "drop" and "replies" must be lists.');
   if (!isObject(ratings)) refuse('"ratings" must be an object, with the ratings of each question.');
   if (handledSend !== undefined) {
     const next = firstUnhandled(record);
@@ -245,14 +295,17 @@ export function publish(before, input) {
   } else rate(record, ratings);
   for (const id of drop) {
     if (!idsIn(record, 'foreseen').includes(id)) refuse(`Question "${id}" can't be dropped: it isn't a foreseen question.`);
+    if (find(record, id).thread.some(m => m.from === 'user')) refuse(`Question "${id}" can't be dropped: the user commented on it.`);
     record.questions.splice(record.questions.indexOf(find(record, id)), 1);
   }
   for (const given of questions) {
     const old = find(record, given?.id), question = readQuestion(given, old);
-    if (!old) record.questions.push({ number: ++record.lastNumber, round: null, decision: null, ...question });
+    if (!old) record.questions.push({ number: ++record.lastNumber, round: null, decision: null, thread: [], unread: false, ...question });
     else if (stateOf(old) === 'foreseen') Object.assign(old, question);
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
+  for (const given of replies) reply(record, given);
+  if (handledSend !== undefined) checkReplies(record, handledSend);
   checkRatings(record);
   checkDependencies(record);
   // What opens without a send joins the round the user is answering, if any.
@@ -309,6 +362,9 @@ export function view(record, agent = { connected: false, working: false }) {
     axesProgress: progressOf(sendOfAxes(record), agent),
     working: (agent.working && firstUnhandled(record)?.taken) || null,
     rounds: rounds(record),
-    questions: record.questions.map(question => ({ ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent) })),
+    questions: record.questions.map(question => ({
+      ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent),
+      thread: question.thread.map(({ send, ...message }) => ({ ...message, progress: progressOf(sendWith(record, s => s.id === send), agent) })),
+    })),
   };
 }
