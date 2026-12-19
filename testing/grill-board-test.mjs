@@ -1,6 +1,6 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. One test
-// drives the page itself, in a headless browser if there is one. Each test gets
+// requests over HTTP and the agent's commands, with a scripted agent. Two tests
+// drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
@@ -20,7 +20,7 @@ const command = fileURLToPath(new URL('../skills/grill-board/board.mjs', import.
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'grill-board-')));
 const IDLE_SECONDS = 2;
 const pages = [], urls = new Set();
-const headless = findBrowser();
+const headless = findBrowser(), noBrowser = !headless && 'there is no Chrome, Edge or Chromium here. CHROME_PATH can say where one is';
 
 // The browser is a script that writes down the address it was told to open.
 const browser = join(work, 'browser.mjs');
@@ -78,6 +78,8 @@ function machine() {
   return { root, home, cwd, env, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8'), 'the browser to open') };
 }
 
+const draftsAt = async url => (await fetch(new URL('/drafts', url))).json();
+
 // The page as the browser runs it: the board it was last told about, and sends.
 async function openPage(url) {
   const stop = new AbortController(), response = await fetch(new URL('/events', url), { signal: stop.signal });
@@ -95,7 +97,11 @@ async function openPage(url) {
   page.until = check => until(() => page.board && check(page.board) && page.board, `the page to show ${check}`);
   page.question = id => page.board.questions.find(q => q.id === id);
   page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
-  page.send = (answers, axes) => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify({ answers, axes }) });
+  const post = (path, body) => fetch(new URL(path, url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(body) });
+  page.send = (answers, axes) => post('/sends', { answers, axes });
+  // What the user has prepared and not sent: the page tells each change, and reads it all when it opens.
+  page.prepare = changes => post('/drafts', changes);
+  page.prepared = () => draftsAt(url);
   await page.until(() => true);
   return page;
 }
@@ -459,12 +465,18 @@ test('requests for another host or from another site are rejected', async () => 
   if (elsewhere) assert.equal(await listening(url, elsewhere.address), false);
 });
 
-test("the record is in the user's home, shared by the repo's worktrees, and nothing is written where the skill runs", async () => {
-  const { root, home, cwd, ok, refused } = machine();
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe' });
+// Makes the agent's folder a repo with one commit, with a second worktree beside it.
+function repo({ root, cwd }) {
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, stdio: 'pipe', encoding: 'utf8' }).trim();
   git('init', '-q');
   git('commit', '-q', '--allow-empty', '-m', 'start');
   git('worktree', 'add', '-q', join(root, 'worktree'));
+  return git;
+}
+
+test("the record is in the user's home, shared by the repo's worktrees, and nothing is written where the skill runs", async () => {
+  const agent = machine(), { root, home, cwd, ok, refused } = agent;
+  repo(agent);
   mkdirSync(join(cwd, 'src'));
 
   const { grilling, url } = await ok(['start'], returns);
@@ -479,6 +491,100 @@ test("the record is in the user's home, shared by the repo's worktrees, and noth
   assert.deepEqual(readdirSync(join(root, 'worktree')), ['.git']);
   assert.deepEqual(readdirSync(home), ['.grill-board']);
   assert.ok(url);
+});
+
+test("list gives this repo's unfinished grillings, the last one used first, and starts none", async () => {
+  const agent = machine(), { root, cwd, ok, opened } = agent;
+  repo(agent);
+  assert.deepEqual(await ok(['list']), []);
+  const one = { ...returns, questions: [who] };
+  const first = await ok(['start'], returns), done = await ok(['start'], { ...one, title: 'Done' }), last = await ok(['start'], { ...one, title: 'Names' });
+  await ok(['start'], { ...one, title: 'Not of this repo' }, root);
+  for (const [{ grilling, url }, id] of [[done, 'who'], [first, 'when']]) {
+    const page = await openPage(url);
+    await page.send([{ question: id, option: 'A' }]);
+    await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+    page.close();
+  }
+  const unfinished = [
+    { grilling: first.grilling, title: 'Returns in the shop', decided: 1, open: 2, foreseen: 0 },
+    { grilling: last.grilling, title: 'Names', decided: 0, open: 1, foreseen: 0 },
+  ];
+  const list = async () => {
+    const found = await ok(['list'], undefined, join(root, 'worktree'));
+    for (const { lastUsed } of found) assert.ok(Math.abs(Date.now() - new Date(lastUsed)) < 60_000, lastUsed);
+    return found.map(({ lastUsed, ...rest }) => rest);
+  };
+  assert.deepEqual(await list(), unfinished);
+
+  await opened();
+  rmSync(join(root, 'opened'));
+  const servers = [first, done, last].map(({ url }) => url);
+  await Promise.all(servers.map(url => until(async () => !(await listening(url)), `${url} to stop`)));
+  assert.deepEqual(await list(), unfinished);
+  assert.deepEqual(await Promise.all(servers.map(url => listening(url))), [false, false, false]);
+  assert.equal(existsSync(join(root, 'opened')), false);
+  assert.deepEqual(readdirSync(cwd), ['.git']);
+});
+
+test('a grilling is resumed from another worktree, with what was decided, sent and prepared', async () => {
+  const agent = machine(), { root, ok, refused, opened } = agent, git = repo(agent), commit = git('rev-parse', 'HEAD');
+  const { grilling, url } = await ok(['start'], { ...returns, questions: [...returns.questions, name] }), page = await openPage(url);
+  await page.send([{ question: 'when', option: 'B' }]);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  // The session ends with a send read and not handled, and something prepared.
+  await page.send([{ question: 'who', text: 'Anyone, with the email' }]);
+  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'] };
+  assert.equal((await page.prepare(drafts)).status, 200);
+  page.close();
+  await opened();
+  rmSync(join(root, 'opened'));
+  await until(async () => !(await listening(url)), 'the server to stop');
+  git('commit', '-q', '--allow-empty', '-m', 'later');
+
+  // The agent reads it and can ask about what changed before the page opens.
+  const there = join(root, 'worktree'), record = await ok(['show', grilling], undefined, there);
+  assert.equal(record.commit, commit);
+  assert.deepEqual(record.questions.map(q => [q.id, q.state, q.decision]), [['when', 'decided', { option: 'B' }], ['who', 'open', null], ['lost', 'open', null], ['name', 'open', null]]);
+  const moved = { id: 'moved', title: 'The repo now pays on inspection. Which one stays?', ...choice('A', 'The repo', 'The scan'), dependsOn: ['when'] };
+  assert.deepEqual((await ok(['publish', grilling], { questions: [moved] }, there)).opened, ['moved']);
+  assert.equal(existsSync(join(root, 'opened')), false);
+
+  assert.deepEqual(await ok(['open', grilling], undefined, there), { grilling, url });
+  assert.equal(await opened(), url);
+  const back = await openPage(url);
+  assert.deepEqual(await back.prepared(), drafts);
+  assert.deepEqual([back.question('who').sent, back.question('moved').state], [{ text: 'Anyone, with the email' }, 'open']);
+  assert.deepEqual(await ok(['wait', grilling], undefined, there), unhandled);
+  assert.match(await refused(['open', 'nope'], undefined, there), /no grilling/);
+});
+
+test('what the user prepares stays apart from the record until they send it', async () => {
+  const { ok, url, grilling, page } = await begin();
+  assert.deepEqual(await page.prepared(), { answers: {}, axes: null });
+  // A change leaves the rest alone, so two browsers don't write over each other.
+  for (const change of [{ answers: { who: { text: 'Any' } } }, { answers: { when: { option: 'A' } } }, { axes: ['Cost'] }, { answers: { who: { text: 'Any customer' } } }]) await page.prepare(change);
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' }, when: { option: 'A' } }, axes: ['Cost'] });
+  await page.prepare({ answers: { when: null }, axes: null });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null });
+  assert.doesNotMatch(JSON.stringify(await ok(['show', grilling])), /Any customer/);
+  assert.equal(await ok(['wait', grilling, '1']), null);
+  // What is sent is taken out, and the rest stays.
+  await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
+  await page.send([{ question: 'when', option: 'B' }]);
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: ['Cost'] });
+  await page.send([], ['Cost']);
+  assert.equal((await page.prepared()).axes, null);
+  // Even when the page was still telling what it had before the send.
+  await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
+  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null });
+  // Only the page prepares.
+  assert.equal((await fetch(new URL('/drafts', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
+});
+
+test('outside a repo, a grilling has no commit', async () => {
+  const { page } = await begin();
+  assert.equal(page.board.commit, null);
 });
 
 test('the grilling goes on at the same address after its server is gone', async () => {
@@ -525,7 +631,7 @@ test('wait ends with nothing after the seconds it is given', async () => {
 });
 
 // A short pass over the page itself, as the user sees it.
-test('in a browser, the user answers, sends and types while the agent works', { skip: !headless && 'there is no Chrome, Edge or Chromium here. CHROME_PATH can say where one is' }, async t => {
+test('in a browser, the user answers, sends and types while the agent works', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
   const user = await browse(headless, join(root, 'profile'), url);
   t.after(() => user.close());
@@ -589,6 +695,64 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   await shows('#status', 'Waiting for your answers');
   assert.equal(await stateIn('who'), 'Decided');
   assert.equal(await text('#clock'), '');
+});
+
+test('in a browser, what was prepared is still there after closing the tab, after resuming, and with the board open twice', { skip: noBrowser }, async t => {
+  const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
+  const visit = async (profile, address) => {
+    const user = await browse(headless, join(root, profile), address);
+    t.after(() => user.close());
+    return user;
+  };
+  const ready = (user, n) => user.until(n => document.querySelector('#footer')?.textContent.includes(`Ready to send: ${n}`), n);
+  const own = user => user.read(() => document.querySelector('#own').value);
+  const kept = text => until(async () => (await draftsAt(url))?.answers.who?.text === text, `the server to keep "${text}"`);
+
+  const user = await visit('profile', url), other = await visit('other', url);
+  await other.until(() => document.querySelector('[data-option=A]'));
+  await user.click('[data-option=B]');
+  await user.click('[data-key=who]');
+  await user.click('#own');
+  await user.type('Anyone');
+  await ready(user, 2);
+  await kept('Anyone');
+
+  // Another browser, open since before, changes one answer and leaves the other alone.
+  await other.click('[data-option=A]');
+  await until(async () => (await draftsAt(url)).answers.when.option === 'A', 'the server to keep the other answer');
+  await kept('Anyone');
+  await other.close();
+
+  // What the server didn't get is in the browser, and gets to the server later.
+  await user.read(() => { window.fetch = () => Promise.reject(new TypeError()); });
+  await user.type(' with the email');
+  await user.read(() => { window.old = true; setTimeout(() => location.reload()); });
+  await user.until(() => !window.old && document.querySelector('#own'));
+  await ready(user, 2);
+  assert.equal(await user.read(() => document.querySelector('[data-option=A]').getAttribute('aria-pressed')), 'true');
+  await user.click('[data-key=who]');
+  assert.equal(await own(user), 'Anyone with the email');
+  await kept('Anyone with the email');
+
+  // Two tabs show the same, so neither writes an old text over the other's. A frame is as good as a tab.
+  await user.read(() => document.body.append(Object.assign(document.createElement('iframe'), { src: '/' })));
+  const inTab = selector => user.until(s => { const found = document.querySelector('iframe').contentDocument?.querySelector(s); found?.click(); return Boolean(found); }, selector);
+  await inTab('[data-key=who]');
+  await inTab('[data-option=A]');
+  await user.until(() => document.querySelector('[data-option=A]').getAttribute('aria-pressed') === 'true');
+  assert.equal(await own(user), '');
+  await until(async () => (await draftsAt(url)).answers.who.option === 'A', 'the server to keep the option');
+  await user.close();
+
+  // Resumed in a browser that never saw the board.
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const back = await visit('new', (await ok(['open', grilling])).url);
+  await ready(back, 2);
+  await back.click('.send');
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'A'], ['who', 'A']]);
+  // What was sent is no longer prepared.
+  await until(async () => !Object.keys((await draftsAt(url)).answers).length, 'the server to forget what was sent');
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {

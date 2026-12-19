@@ -9,20 +9,32 @@ import { json as readJson } from 'node:stream/consumers';
 import { hasSend, publish, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
-const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json');
+const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
 const idleAfter = Number(process.env.GRILL_BOARD_IDLE_SECONDS || 30 * 60) * 1000;
 const POLL = 20_000;
 
 let record = JSON.parse(readFileSync(recordFile, 'utf8'));
 const pages = new Set(), waiting = new Set();
 
+function write(file, value) {
+  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2));
+  renameSync(`${file}.new`, file);
+}
+
 // Every change is on disk before anyone hears about it.
 function save(changed) {
-  writeFileSync(`${recordFile}.new`, JSON.stringify(changed, null, 2));
-  renameSync(`${recordFile}.new`, recordFile);
+  write(recordFile, changed);
   record = changed;
   for (const page of pages) page.write(event());
   for (const answer of waiting) answer();
+}
+
+// What the user has prepared and not sent. It isn't in the record, so the agent
+// doesn't see it. What was sent is taken out, even if the page says so late.
+const readDrafts = () => existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : { answers: {}, axes: null };
+function keepDrafts({ answers, axes }) {
+  const { questions, sentAxes } = view(record), unanswered = questions.filter(q => q.state === 'open' && !q.sent).map(q => q.id);
+  write(draftsFile, { answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && unanswered.includes(id))), axes: sentAxes ? null : axes });
 }
 
 const event = () => `data: ${JSON.stringify(view(record))}\n\n`;
@@ -51,11 +63,18 @@ const routes = {
     response.on('close', () => pages.delete(response));
   },
   'POST /sends': async (request, response) => {
-    // A browser always says where a POST comes from, and the agent's commands don't.
-    if (!request.headers.origin) return json(response, 403, { error: 'Only the page can send.' });
     const input = await readJson(request);
     save(send(record, input));
+    keepDrafts(readDrafts());
     json(response, 200, { send: record.sends.at(-1).id });
+  },
+  'GET /drafts': (request, response) => json(response, 200, readDrafts()),
+  'POST /drafts': async (request, response) => {
+    // Only what changed, with null for what the user undid. The rest may have
+    // been prepared in another browser.
+    const { answers, axes } = await readJson(request), kept = readDrafts();
+    keepDrafts({ answers: { ...kept.answers, ...answers }, axes: axes === undefined ? kept.axes : axes });
+    json(response, 200, {});
   },
 
   // The agent's
@@ -104,6 +123,8 @@ const server = createServer(async (request, response) => {
   if (request.method === 'POST' && request.headers['content-type'] !== 'application/json') return json(response, 415, { error: 'Send JSON.' });
   lastSeen = Date.now();
   const [path] = request.url.split('?'), route = routes[`${request.method} ${path}`], file = FILES[path];
+  // A browser always says where a POST comes from, and the agent's commands don't.
+  if (route && request.method === 'POST' && !path.startsWith('/agent/') && !request.headers.origin) return json(response, 403, { error: 'Only the page can do that.' });
   try {
     if (route) return await route(request, response);
     if (request.method !== 'GET' || !file) return json(response, 404, { error: 'Not found.' });

@@ -6,15 +6,17 @@
 //   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds
 //   node board.mjs report <grilling> [file]    Tell the user what you are doing with the send you read
 //   node board.mjs show <grilling>             Print every question with its state and its answer
+//   node board.mjs list                        Print this repo's unfinished grillings, the last one used first
+//   node board.mjs open <grilling>             Open the page of a grilling started before
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { create, Refused } from './record.mjs';
+import { create, listed, Refused, view } from './record.mjs';
 
 const print = value => console.log(JSON.stringify(value, null, 2));
 
@@ -29,17 +31,24 @@ async function readInput(file) {
   }
 }
 
+// What a git command prints, or null outside a repo or without git.
+function git(...args) {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+  } catch {
+    return null;
+  }
+}
+
 // ── Where the records are ── In the user's home, grouped by repo. Every worktree
 // of a repo has the same common git folder. Outside a repo, by folder.
 function repoFolder() {
-  let place = process.cwd();
-  try {
-    place = resolve(place, execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim());
-  } catch { /* not in a repo, or no git */ }
-  place = realpathSync.native(place);
+  const place = realpathSync.native(resolve(git('rev-parse', '--git-common-dir') ?? '.'));
   const name = basename(basename(place) === '.git' ? dirname(place) : place);
   return join(homedir(), '.grill-board', `${name}-${createHash('sha256').update(place).digest('hex').slice(0, 8)}`);
 }
+
+const recordOf = folder => join(folder, 'record.json');
 
 function newFolder(title) {
   const name = title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50).replace(/^-+|-+$/g, '') || 'grilling';
@@ -57,7 +66,7 @@ function newFolder(title) {
 
 function folderOf(grilling = '') {
   const folder = join(repoFolder(), grilling);
-  if (!/^[a-z0-9-]+$/.test(grilling) || !existsSync(join(folder, 'record.json'))) throw new Refused(`There is no grilling called "${grilling}" here.`);
+  if (!/^[a-z0-9-]+$/.test(grilling) || !existsSync(recordOf(folder))) throw new Refused(`There is no grilling called "${grilling}" here.`);
   return folder;
 }
 
@@ -99,23 +108,34 @@ async function ask(folder, path, input) {
   return answer;
 }
 
+// A grilling as it is now, without starting its server. One that is running is
+// asked, since it can't replace a file that is being read on Windows.
+async function peek(folder) {
+  const url = await address(folder);
+  return url ? (await fetch(new URL('agent/record', url))).json() : view(JSON.parse(readFileSync(recordOf(folder), 'utf8')));
+}
+
 // BROWSER, when set, is the command that opens an address.
 function openBrowser(url) {
   const [command, args, options] = process.env.BROWSER ? [`${process.env.BROWSER} "${url}"`, [], { shell: true }]
     : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
     : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-  // `start` prints the address too, for a machine with no browser.
+  // The command prints the address too, for a machine with no browser.
   spawn(command, args, { detached: true, windowsHide: true, stdio: 'ignore', ...options }).on('error', () => {}).unref();
+}
+
+async function openBoard(folder) {
+  const url = await serverOf(folder);
+  openBrowser(url);
+  print({ grilling: basename(folder), url });
 }
 
 // ── Commands ──
 const commands = {
   async start(file) {
-    const record = create(await readInput(file)), folder = newFolder(record.title);
-    writeFileSync(join(folder, 'record.json'), JSON.stringify(record, null, 2));
-    const url = await serverOf(folder);
-    openBrowser(url);
-    print({ grilling: basename(folder), url });
+    const record = create(await readInput(file), git('rev-parse', '--verify', 'HEAD')), folder = newFolder(record.title);
+    writeFileSync(recordOf(folder), JSON.stringify(record, null, 2));
+    await openBoard(folder);
   },
   async publish(grilling, file) {
     const folder = folderOf(grilling);
@@ -137,6 +157,19 @@ const commands = {
   },
   async show(grilling) {
     print(await ask(folderOf(grilling), 'agent/record'));
+  },
+  async list() {
+    const all = repoFolder(), folders = existsSync(all) ? readdirSync(all).map(name => join(all, name)).filter(folder => existsSync(recordOf(folder))) : [];
+    const grillings = await Promise.all(folders.map(async folder => {
+      const { unfinished, ...grilling } = listed(await peek(folder));
+      // The user may only have prepared something since the record changed.
+      const times = [recordOf(folder), join(folder, 'drafts.json')].map(file => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+      return unfinished && { grilling: basename(folder), lastUsed: new Date(Math.max(...times)).toISOString(), ...grilling };
+    }));
+    print(grillings.filter(Boolean).sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)));
+  },
+  async open(grilling) {
+    await openBoard(folderOf(grilling));
   },
 };
 

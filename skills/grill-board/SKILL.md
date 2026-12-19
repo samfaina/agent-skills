@@ -1,7 +1,7 @@
 ---
 name: grill-board
-description: Grill the user about an idea on the board, a local page where they answer each round of questions by picking an option or writing their own answer.
-argument-hint: "<idea>"
+description: Grill the user about an idea on the board, a local page where they answer each round of questions by picking an option or writing their own answer, or resume a grilling saved by another session.
+argument-hint: "[<idea> | <name of a saved grilling>] (default: list the unfinished ones)"
 disable-model-invocation: true
 ---
 
@@ -11,7 +11,11 @@ Run this skill only when the user invoked it by name. If you reached it any othe
 
 The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides a question, and only the page sends: everything you do on the board goes through `board.mjs`.
 
-Whatever the user wrote after the skill name is the idea to grill them about. With nothing, ask for it and wait.
+Once step 1 passes, what the user wrote after the skill name says where to go:
+
+- **An idea:** grill them about it, from step 2.
+- **A single word**, such as `returns-in-the-shop`: run `node <this skill's folder>/board.mjs show <word>`. If it finds a grilling, [resume it](#resume-a-grilling). If it doesn't, a word with hyphens is a name that isn't here, so go on as with nothing; any other is an idea.
+- **Nothing:** run `node <this skill's folder>/board.mjs list`, which gives this repo's unfinished grillings. Show the user each one's name, title, when it was last used and how much is left to decide, ask which to resume or what new idea to start, and wait for the answer. When there are none, ask for the idea.
 
 ## 1. Check what it needs
 
@@ -72,7 +76,7 @@ EOF
 - `ratings` gives each option `good`, `fair` or `poor` on every axis. `good` always favours the option, so a low cost or a low risk is `good`. A taste question has no ratings: you can't rate what the user likes.
 - The text is shown as it is, with its line breaks and without Markdown.
 
-It opens the page in the browser and prints the grilling's name and its address. Give the user the address in one line, in case the browser didn't open, then wait for a send.
+It opens the page in the browser and prints the grilling's name and its address. Give the user both in one line: the address, in case the browser didn't open, and that `/grill-board <name>` resumes the grilling in another session. Then wait for a send.
 
 ## 4. Wait for a send
 
@@ -119,4 +123,21 @@ Then wait for the next send, as in step 4. Repeat until nothing is open or fores
 
 ## 6. Close
 
-Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing in the repo until they do.
+Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing in the repo until they do.
+
+## Resume a grilling
+
+The record has everything that was asked and answered, but the repo may have moved on since. Where they disagree **the repo wins**, so check that first, while the page is still closed.
+
+1. Load `grilling`, and read the record that `show <grilling>` prints. `title`, `language` and `axes` still hold, and `commit` is where the repo was when the grilling started, or `null` if that isn't known. Outside a repo there is nothing to compare, so skip the next two.
+2. Compare every decision, and what each open or foreseen question takes for granted, with the repo as it is now: the code, the glossary, the ADRs and the commits since (`git log --oneline <commit>..HEAD`, and `git diff --stat <commit>` for the whole difference with the files as they are). Without a commit, or if git no longer has it, compare with the repo alone. You are done when you can say of each one whether the repo agrees, disagrees or says nothing. One it says nothing about stands.
+3. Where the repo disagrees:
+   - **It settles the matter:** tell the user in the terminal what was decided and what the repo says now, with the file, ADR or commit that shows it. The board goes on showing the old answer, since only a send decides, but from here on work from what the repo says. Rewrite or drop the foreseen questions it changes. An open one can't be changed or taken back: publish a corrected question that says which one it replaces, and tell the user to leave the old one unanswered.
+   - **You can't tell which should stand**, such as when the change looks unfinished or breaks another decision: publish a new question about it, without `send`, that depends on the decision in doubt and says what the repo does now.
+4. Open the page and give the user its address:
+
+   ```bash
+   node <this skill's folder>/board.mjs open <grilling>
+   ```
+
+Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open or foreseen. What the user had prepared and not sent is still on the page. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
