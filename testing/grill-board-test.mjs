@@ -375,8 +375,9 @@ test('a round is finished once nothing in it is open', async () => {
 
 test('requests for another host or from another site are rejected', async () => {
   const { url } = await begin();
+  // A GET with a body leaves it for the server to read as a broken second request, and the cut can come before the answer.
   const status = (headers, path = '/', method = 'GET') => new Promise((resolve, reject) =>
-    request(new URL(path, url), { method, headers }, response => resolve(response.resume().statusCode)).on('error', reject).end('{}'));
+    request(new URL(path, url), { method, headers }, response => resolve(response.resume().statusCode)).on('error', reject).end(method === 'POST' ? '{}' : undefined));
   const { port } = new URL(url);
   assert.equal(await status({}), 200);
   assert.equal(await status({ host: `localhost:${port}`, origin: `http://localhost:${port}`, 'sec-fetch-site': 'same-origin' }), 200);
