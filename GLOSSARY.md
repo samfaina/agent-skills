@@ -97,7 +97,7 @@ The local page where a grilling takes place: its questions, their threads, its p
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
-What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, prototypes to build or discard, other axes, corrections to terms, ADRs to approve or discard, assumptions to turn into questions, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open. Finishing the grilling, or opening it again, is a send of its own.
+What the user hands the agent from the board, handled as one: answers, questions to defer, reopen or split off, comments, prototypes to build or discard, other axes, corrections to terms, ADRs to approve or discard, assumptions to turn into questions, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open. Finishing the grilling, or opening it again, is a send of its own.
 _Avoid_: submission, batch, message
 
 **Thread**:
@@ -149,7 +149,7 @@ Ending a grilling, which only the user does, from the board; the agent can propo
 _Avoid_: close, complete, confirm
 
 **Split-off question**:
-A question taken out of a grilling to be decided in one of its own, always in another session. The spec of the first grilling lists it as out of scope.
+A question the user takes out of a grilling to decide it in one of its own, always in another session. The questions that depend only on it go with it, and the agent asks about the ones that also depend on others. What its grilling needs to start is stored with it, and compared with the repo when it does. The spec of the first grilling lists it as out of scope.
 _Avoid_: sub-grilling, child grilling, deferred question
 
 **Assumption**:

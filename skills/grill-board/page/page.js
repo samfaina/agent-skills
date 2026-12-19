@@ -1,10 +1,10 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { accepted, canAsk, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, lastVersion, merge } from './drafts.mjs';
+import { accepted, canAsk, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, isLeft, lastVersion, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // What is on screen over the question and its thread: the 'decisions', what there
-// is to see before the 'end', or null.
+// is to see before the 'end', the 'brief' the grilling started with, or null.
 let over = null;
 // Whether its prototype is on screen, over the question and beside its thread;
 // the variant the user switched to, by question; and what they say that their next
@@ -12,7 +12,7 @@ let over = null;
 // question. Until they do, it is about what is on screen.
 let looking = false, aim;
 const picked = Object.create(null);
-// What is prepared, by question: { option }, { text }, { defer }, { reopen }, and on its prototype
+// What is prepared, by question: { option }, { text }, { defer }, { reopen }, { split, with }, and on its prototype
 // { build, inPage }, { discard } or { accept, version }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
@@ -63,9 +63,9 @@ const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
 const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
-// Deferring and reopening are prepared and sent like an answer, and so is asking for a prototype or discarding it.
-const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
-const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.accept ? accepted(q.prototype, answer).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
+// Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
+const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.split ? 'willSplit' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
+const words = (q, answer) => answer.with ? t('willJoin', { question: `Q${question(answer.with).number}` }) : moveIn(answer) ? t(moveIn(answer)) : answer.accept ? accepted(q.prototype, answer).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
 
 // Everything the agent or the user writes goes in as text, never as HTML.
 function h(tag, props = {}, ...children) {
@@ -86,6 +86,7 @@ const ICONS = {
   saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
   deferred: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
   willReopen: 'M5.6 2.8L2.6 5.8l3 3M2.6 5.8h6.6a3.7 3.7 0 010 7.4H5.4',
+  split: 'M2 8h4.5l4-4H14M11.8 1.8L14 4l-2.2 2.2M6.5 8l4 4H14M11.8 9.8L14 12l-2.2 2.2',
   lost: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M3.6 3.6l8.8 8.8',
   comment: 'M2.5 3.5h11V11H8l-3 2.6V11H2.5z',
   replied: 'M11.6 8a3.6 3.6 0 11-7.2 0 3.6 3.6 0 017.2 0',
@@ -96,6 +97,7 @@ const ICONS = {
   paused: 'M5.5 3.5v9M10.5 3.5v9',
 };
 ICONS.willDefer = ICONS.deferred;
+ICONS.willSplit = ICONS.split;
 ICONS.willBuild = ICONS.willDiscardPrototype = ICONS.hasPrototype;
 function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
@@ -115,7 +117,7 @@ const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.im
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
   const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
-    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred'].includes(q.state) ? q.state : q.state === 'open' && lastVersion(q.prototype) ? 'hasPrototype' : null);
+    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred', 'split'].includes(q.state) ? q.state : q.state === 'open' && lastVersion(q.prototype) ? 'hasPrototype' : null);
   return name && icon(name, t(name));
 }
 
@@ -126,7 +128,8 @@ function fill(id, ...children) {
   if (focused) [...$(id).querySelectorAll('[data-key]')].find(e => e.dataset.key === focused)?.focus({ preventScroll: true });
 }
 
-// ── The list ── Rounds in order and, apart, what can't be asked yet. Each block
+// ── The list ── Rounds in order and, apart, what can't be asked yet and what was
+// split off before it was asked. Each block
 // folds. Until the user says otherwise, a round is unfolded while something in it
 // is open or on screen.
 function block(key, title, questions, { mark = null, byDefault, hint = null }, item) {
@@ -141,12 +144,13 @@ function showList() {
   const current = question(selected), related = [...current.dependsOn, ...opensWith(selected).map(q => q.id)];
   const item = q => h('button', { class: `item ${q.state}${related.includes(q.id) ? ' related' : ''}`, 'data-key': q.id, 'aria-current': q.id === selected && 'true', onclick: () => select(q.id) },
     h('b', {}, `Q${q.number}`), h('span', {}, q.title, q.state === 'foreseen' && h('small', {}, t('waitsFor', { questions: waitsFor(q).map(d => `Q${d.number}`).join(', ') }))), pill(q), stateIcon(q));
-  const foreseen = board.questions.filter(q => q.state === 'foreseen'), before = unfoldedBlocks();
+  const foreseen = inState('foreseen'), apart = inState('split').filter(q => !q.round), before = unfoldedBlocks();
   fill('list',
     board.rounds.map(round => {
       const questions = board.questions.filter(q => q.round === round.number);
       return block(round.number, t('round', { n: round.number }), questions, { mark: round.finished && icon('decided', t('finished')), byDefault: questions.some(q => q.state === 'open' || q.id === selected) }, item);
     }),
+    apart.length > 0 && block('split', t('splitOff'), apart, { byDefault: apart.some(q => q.id === selected) }, item),
     foreseen.length > 0 && block('foreseen', t('foreseen'), foreseen, { byDefault: true, hint: h('p', {}, t('foreseenHint')) }, item));
   animate(before);
 }
@@ -175,7 +179,7 @@ const spaced = (nodes, gap) => nodes.flatMap((node, i) => i ? [gap, node] : [nod
 
 function origin(q) {
   const from = q.dependsOn.map(question), to = opensWith(q.id);
-  const decision = d => d.decision ? h('strong', {}, `: ${words(d, d.decision)}`) : q.state !== 'foreseen' && `: ${t('undecided')}`;
+  const decision = d => d.decision ? h('strong', {}, `: ${words(d, d.decision)}`) : d.split ? `: ${t('split')}` : q.state !== 'foreseen' && `: ${t('undecided')}`;
   return h('div', { class: 'origin' },
     from.length ? h('p', {}, `${t('comesFrom')} `, spaced(from.map(d => h('span', {}, link(d), decision(d))), ' · ')) : h('p', {}, t('independent')),
     to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')));
@@ -200,6 +204,7 @@ function showQuestion() {
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [given && h('p', { class: `given ${q.state}` }, icon(q.progress ?? 'decided', t(q.progress ?? 'decided')), words(q, given)),
         q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
+        ...(q.split ? apartLines(q) : []),
         q.previous && h('p', { class: 'previous' }, t('previous', { answer: q.previous })),
         q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
         h('div', { class: 'options' }, q.options.map(option))]);
@@ -208,8 +213,9 @@ function showQuestion() {
   if (another || locked || !$('own')) {
     fill('actions',
       !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
-      q.progress && !(q.sent?.build && q.progress === 'working') && h('p', {}, moveIn(q.sent) && `${t(moveIn(q.sent))}. `, t(q.progress)),
+      q.progress && !(q.sent?.build && q.progress === 'working') && h('p', {}, moveIn(q.sent) && `${words(q, q.sent)}. `, t(q.progress)),
       h('div', { id: 'proto' }, prototypeLine(q)),
+      h('p', { id: 'takes' }, taken(q)),
       h('p', { id: 'affects' }, affected(q)),
       h('p', { id: 'next' }, moves(q)));
     if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
@@ -226,18 +232,45 @@ function showAnswer() {
   if ($('rated-on')) fill('rated-on', ...ratedOn());
   if ($('own')) $('own').readOnly = Boolean(sending?.answers.includes(q.id));
   fill('proto', prototypeLine(q));
+  fill('takes', taken(q));
   fill('affects', affected(q));
   fill('next', moves(q));
   showPrototype();
 }
 
-const moves = q => [moveButton(q), nextLink()];
-// Defers the question, or reopens it, and takes it back.
-function moveButton(q) {
-  if (q.sent || q.state === 'foreseen' || isClosed()) return null;
-  const move = q.state === 'open' ? 'defer' : 'reopen', ready = Boolean(prepared[q.id]?.[move]);
-  return h('span', { class: 'move' }, ready && [icon(moveIn({ [move]: true })), t(moveIn({ [move]: true }))],
-    h('button', { class: 'link', 'data-key': 'move', onclick: () => prepare(q.id, ready ? null : { [move]: true }) }, t(ready ? 'undo' : move)));
+const moves = q => [moveButtons(q), nextLink()];
+// What the user can do with a question besides answering it, by the key of its
+// button: defer it or reopen it, take it to a grilling of its own, or to that of
+// one it depends on.
+function movesOf(q) {
+  const move = q.state === 'open' ? 'defer' : 'reopen';
+  return [
+    ['open', 'deferred', 'decided'].includes(q.state) && ['move', t(move), { [move]: true }],
+    isLeft(q.state) && ['split', t('splitIt'), { split: true }],
+    ...q.joins.map(root => [`join-${root}`, t('join', { question: `Q${question(root).number}` }), { split: true, with: root }]),
+  ].filter(Boolean);
+}
+// The one that is prepared takes the place of the rest, with the way to take it back.
+function moveButtons(q) {
+  if (q.sent || isClosed()) return null;
+  const all = movesOf(q), given = prepared[q.id], ready = all.find(([, , move]) => given && same(move, given));
+  if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), words(q, given), h('button', { class: 'link', 'data-key': ready[0], onclick: () => prepare(q.id, null) }, t('undo')));
+  return all.length ? h('span', { class: 'move' }, all.map(([key, label, move]) => h('button', { class: 'link', 'data-key': key, onclick: () => prepare(q.id, move) }, label))) : null;
+}
+
+// What goes with a question that is about to be split off.
+function taken(q) {
+  return q.takes.length > 0 && (q.sent ?? prepared[q.id])?.split ? [`${t('takes')} `, ...spaced(q.takes.map(question).map(link), ' · ')] : null;
+}
+
+// Of one that was split off, why, what went with it and how its grilling starts,
+// or the one it went with.
+function apartLines(q) {
+  const { with: root, why, grilling } = q.split, along = board.questions.filter(other => other.split?.with === q.id);
+  return [h('p', { class: 'given split' }, icon('split'), t('split')), h('div', { class: 'apart' },
+    root ? h('p', {}, `${t('wentWith')} `, link(question(root))) : [h('p', {}, why),
+      along.length > 0 && h('p', {}, `${t('tookAlong')} `, spaced(along.map(link), ' · ')),
+      commandToType(grilling ? 'splitGoesOn' : 'splitStart', grilling ?? `${board.grilling}/q${q.number}`)])];
 }
 
 // The decisions left in the air while the question they come from has no answer,
@@ -416,9 +449,11 @@ function markRead() {
 }
 document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 
-// ── The decisions, and the end ── What was decided, in cards by topic. Beside it,
-// the ADRs and the glossary or, before the user finishes, what the agent took as
-// given and what is left. They take the place of the question and its thread.
+// ── The decisions, the end and the brief ── What was decided, in cards by topic.
+// Beside it, the ADRs and the glossary or, before the user finishes, what the agent
+// took as given and what is left. In a grilling that was split off, the brief is how
+// what it brought compares with the repo. They take the place of the question and
+// its thread.
 const term = id => board.terms.find(one => one.id === id);
 const adr = id => board.adrs.find(one => one.id === id);
 const assumption = id => board.assumptions.find(one => one.id === id);
@@ -430,11 +465,11 @@ function see(what) {
   if (over === what) return;
   over = what;
   showSend();
-  if (focused) document.querySelector(from === 'end' ? '[data-key=to-end]' : '#to-decisions')?.focus();
+  if (focused) document.querySelector(from === 'end' ? '[data-key=to-end]' : `#to-${from}`)?.focus();
   markRead();
 }
 const toggle = what => see(over === what ? null : what);
-$('to-decisions').addEventListener('click', () => { if (board) toggle('decisions'); });
+for (const what of ['brief', 'decisions']) $(`to-${what}`).addEventListener('click', () => { if (board) toggle(what); });
 
 const card = (name, title, n, ...children) => h('section', { class: `card ${name}` }, h('h3', {}, title, h('small', {}, n)), ...children);
 // Filled again only when it changes, so that a text being selected stays so.
@@ -443,11 +478,14 @@ function showDecisions() {
   const questions = board.questions.filter(q => q.state === 'decided'), waits = adrsToAnswer().length > 0;
   document.body.classList.toggle('deciding', Boolean(over));
   $('decisions').hidden = !over;
-  $('to-decisions').setAttribute('aria-expanded', String(over === 'decisions'));
+  for (const what of ['brief', 'decisions']) $(`to-${what}`).setAttribute('aria-expanded', String(over === what));
+  $('to-brief').hidden = !board.brief;
+  $('to-brief').textContent = t('brief');
   $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('replied', t('adrWaits'))] : []));
   const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay(), Boolean(sending)]);
   if (!over || decided === shows) return;
   decided = shows;
+  if (over === 'brief') return showBrief();
   const topics = [...new Set(questions.map(q => q.topic))].sort((a, b) => !a - !b);
   // The ones that wait for the user go first.
   const adrs = [...board.adrs].sort((a, b) => (b.state === 'proposed') - (a.state === 'proposed')), name = over === 'end' ? endName() : t('decisions');
@@ -461,6 +499,17 @@ function showDecisions() {
       board.terms.length > 0 && card('terms', t('glossary'), board.terms.length, board.terms.map(showTerm))]));
 }
 
+function showBrief() {
+  const { origin, brief } = board, where = one => one.where && h('p', {}, h('code', {}, one.where));
+  const group = (name, item) => brief[name].length > 0 && card(name, t(`brief_${name}`), brief[name].length, brief[name].map(one => h('article', {}, item(one), where(one))));
+  const says = one => h('p', { class: 'text' }, one.text);
+  $('decisions').setAttribute('aria-label', t('brief'));
+  fill('decisions',
+    h('header', {}, h('h2', {}, t('brief')), h('p', {}, t('briefHint')), h('button', { class: 'link', 'data-key': 'back', onclick: () => see(null) }, t('back'))),
+    h('div', { class: 'topics' }, group('changed', one => [h('p', { class: 'text' }, h('s', {}, one.text)), h('p', { class: 'text' }, h('strong', {}, t('now')), ' ', one.now)]), group('unsaid', says), group('same', says)),
+    h('div', { class: 'papers' }, card('', t('comesFrom'), '', h('article', {}, h('h4', {}, origin.question), h('p', {}, origin.title), h('p', { class: 'text' }, origin.why)))));
+}
+
 const inState = state => board.questions.filter(q => q.state === state);
 const endName = () => t(board.finished ? 'isFinished' : inState('open').length ? 'pauseOrFinish' : 'finish');
 
@@ -468,7 +517,7 @@ const endName = () => t(board.finished ? 'isFinished' : inState('open').length ?
 // finished, what comes next and the way to go on with the grilling.
 function ending() {
   const open = inState('open').length, key = inState('open').filter(q => q.importance === 'key').length, n = toSend();
-  if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t('finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
+  if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t(inState('split').length ? 'finishedSplit' : 'finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
   if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), `${t('finishing')}. `, t(board.finishing)));
   const first = n ? t('unsentFirst', { n }) : onItsWay() ? t('handledFirst') : null, ready = canSend() && !first;
   return h('div', { class: 'ending' },
@@ -486,7 +535,7 @@ function leftovers() {
     left('still-open', 'stillOpen', inState('open')),
     board.assumptions.length > 0 && card('assumptions', t('assumptions'), board.assumptions.length, board.assumptions.map(showAssumption)),
     adrs.length > 0 && card('adrs', t('unapproved'), adrs.length, !isClosed() && h('p', {}, t('unapprovedHint')), adrs.map(showAdr)),
-    left('', 'neverAsked', inState('foreseen')), left('', 'deferred', inState('deferred'))];
+    left('', 'neverAsked', inState('foreseen')), left('', 'deferred', inState('deferred')), left('', 'splitOff', inState('split'))];
 }
 const pointer = q => h('button', { class: 'decision', 'data-key': `left-${q.id}`, onclick: () => select(q.id) }, h('span', {}, h('small', {}, `Q${q.number}`), q.title), pill(q));
 
@@ -560,15 +609,16 @@ function showClock() {
 }
 setInterval(showClock, 1000);
 
-// What to type to the agent to go on with the grilling.
-function resumeCommand() {
-  const command = h('code', {}, `/grill-board ${board.grilling}`);
+// What to type to the agent: to go on with the grilling, or for one that was split off.
+const resumeCommand = () => commandToType('resume', board.grilling);
+function commandToType(hint, grilling) {
+  const command = h('code', {}, `/grill-board ${grilling}`);
   const copy = h('button', { class: 'link', onclick: async () => {
     // If the browser doesn't let it be copied, it is left selected.
     getSelection().selectAllChildren(command);
     if (await navigator.clipboard.writeText(command.textContent).then(() => true, () => false)) copy.textContent = t('copied');
   } }, t('copy'));
-  return h('div', { class: 'resume' }, h('p', {}, t('resume')), h('div', {}, command, copy));
+  return h('div', { class: 'resume' }, h('p', {}, t(hint)), h('div', {}, command, copy));
 }
 
 // With no agent, what happened, what becomes of the user's work and how to go
@@ -789,16 +839,16 @@ function update(next) {
   for (const id of Object.keys(asks)) if (!canAsk(assumption(id))) delete asks[id];
   tellServer();
   // Once the question on screen is decided, the next one to answer takes its
-  // place, unless the user is in its thread.
+  // place, unless the user is in its thread. One that was split off stays, with its command.
   const talking = () => question(selected).newReply || inBox(selected).text || document.activeElement === $('comment');
-  if (!question(selected) || (was === 'open' && question(selected).state !== 'open' && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
+  if (!question(selected) || (was === 'open' && !['open', 'split'].includes(question(selected).state) && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
   if (signature() === shown) showAnswer(); else showQuestion();
   showThread();
   showToggle();
   showAgent();
   showList();
-  // One that is finished opens on how it ended.
-  if (first && board.finished) over = 'end';
+  // One that is finished opens on how it ended, and one that was split off, until something is decided, on what it brought.
+  if (first && (board.finished || (board.brief && !inState('decided').length))) over = board.finished ? 'end' : 'brief';
   showSend();
   markRead();
 }

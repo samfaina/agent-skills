@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { accepted, fits, hasNone, isAbout, isAboutPrototype, lastVersion } from './page/drafts.mjs';
+import { accepted, fits, hasNone, isAbout, isAboutPrototype, isLeft, lastVersion } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -12,7 +12,7 @@ const isText = value => typeof value === 'string' && value.trim() !== '';
 const isList = Array.isArray;
 const isObject = value => value !== null && typeof value === 'object' && !isList(value);
 
-const ONLY_THE_USER = ' Only what the user sends decides, defers or reopens a question, or finishes the grilling.';
+const ONLY_THE_USER = ' Only what the user sends decides, defers or reopens a question, splits it off, or finishes the grilling.';
 const ONLY_THE_USER_ACCEPTS = ' Only what the user sends asks for a prototype, accepts a variant or discards it.';
 const ONLY_THE_USER_APPROVES = ' Only what the user sends approves or discards an ADR.';
 function onlyFields(what, value, allowed, why = '') {
@@ -25,32 +25,53 @@ const find = (record, id) => record.questions.find(q => q.id === id);
 function onBoard(record, id) {
   return find(record, id) ?? refuse(`Question "${id}" isn't on the board.`);
 }
-const stateOf = question => question.decision ? 'decided' : question.deferred ? 'deferred' : question.round ? 'open' : 'foreseen';
+const stateOf = question => question.split ? 'split' : question.decision ? 'decided' : question.deferred ? 'deferred' : question.round ? 'open' : 'foreseen';
 const idsIn = (record, state) => record.questions.filter(q => stateOf(q) === state).map(q => q.id);
 
-// `commit` is the one the repo is at, if there is one.
-export function create(input, { inRepo, commit }) {
-  onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'writes', 'questions', 'prototypes']);
+// `commit` is the one the repo is at, if there is one, and `origin` the question
+// it was split off from, with its grilling, or null.
+export function create(input, { inRepo, commit, origin }) {
+  onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'writes', 'questions', 'prototypes', 'split', 'brief']);
   const { title, language, texts = {}, writes = false, questions, prototypes } = input, axes = readAxes(input.axes);
   if (!isText(title)) refuse('The grilling needs a title.');
   if (inRepo && typeof input.writes !== 'boolean') refuse('Ask the user whether glossary terms and ADRs are written in the repo, and give their answer in "writes", true or false.');
   if (!inRepo && writes !== false) refuse('Outside a repo nothing is written, so leave "writes" out.');
   checkTexts(language, texts);
+  checkBrief(input.brief, origin);
   if (!isList(questions) || !questions.length) refuse('The first round needs at least one question.');
-  return publish({ id: randomUUID(), title, commit, language, texts, axes, writes, paused: null, finished: false, lastNumber: 0, questions: [], terms: [], adrs: [], assumptions: [], proposesFinish: false, sends: [] }, { questions, prototypes });
+  return publish({ id: randomUUID(), title, commit, origin, brief: input.brief ?? null, sessions: [], language, texts, axes, writes, paused: null, finished: false, lastNumber: 0, questions: [], terms: [], adrs: [], assumptions: [], proposesFinish: false, sends: [] }, { questions, prototypes });
 }
 
-// What a question has before anything happens to it. `deferred` says what left it
+// What a split-off question needed and how it compares with the repo as its
+// grilling starts, for the user to see it: what is still true, what changed and
+// what the repo doesn't say.
+const BRIEF = { same: ['text', 'where'], changed: ['text', 'now', 'where'], unsaid: ['text'] };
+function checkBrief(brief, origin) {
+  if (!origin && brief === undefined) return;
+  if (!origin) refuse('Only a grilling that starts from a split-off question has a "brief", and it says which one in "split".');
+  onlyFields('"brief", what you found as you compared what was stored with the repo,', brief, Object.keys(BRIEF));
+  for (const [group, fields] of Object.entries(BRIEF)) {
+    if (!isList(brief[group])) refuse(`"brief" needs "${group}", a list that can be empty.`);
+    for (const one of brief[group]) {
+      onlyFields(`Each thing in "${group}"`, one, fields);
+      const missing = fields.find(field => !isText(one[field]));
+      if (missing) refuse(`Each thing in "${group}" needs ${missing}.`);
+    }
+  }
+}
+
+// What a question has before anything happens to it. `split` is there once it was
+// taken to a grilling of its own. `deferred` says what left it
 // undecided, 'user' or 'finish', and `previous` what was decided before it was
 // reopened. `proposal` is why the agent would build a prototype, until the user
 // asks for it.
-const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, proposal: null, prototype: null, thread: [], newReply: false });
+const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, split: null, proposal: null, prototype: null, thread: [], newReply: false });
 
 // A record as it was saved. An older one lacks what there wasn't yet.
 export function load(saved) {
   const record = JSON.parse(saved);
   return {
-    writes: false, paused: null, finished: false, terms: [], adrs: [], assumptions: [], proposesFinish: false, ...record,
+    origin: null, brief: null, sessions: [], writes: false, paused: null, finished: false, terms: [], adrs: [], assumptions: [], proposesFinish: false, ...record,
     questions: record.questions.map(question => ({ topic: '', ...untouched(), ...question })),
     sends: record.sends.map(s => ({ corrections: [], adrs: [], asks: [], ...s })),
   };
@@ -105,8 +126,8 @@ function checkTexts(language, texts) {
   if (wrong.length) refuse(`The page's texts in "${language}" need a translation of texts/en.json in "texts". Missing or wrong: ${wrong.map(([key, gap]) => key + (gap && ` (with ${gap})`)).join(', ')}.`);
 }
 
-// ── What the user sends ── The only way to decide a question, and to defer or
-// reopen it, which go as two more kinds of answer. An answer counts once the agent
+// ── What the user sends ── The only way to decide a question, and to defer it,
+// reopen it or split it off, which go as more kinds of answer. An answer counts once the agent
 // has handled its send, so that the questions it opens can first be rewritten in
 // view of it. The agent works on one send at a time, the one it has taken, and
 // what is sent meanwhile joins into the one that waits.
@@ -139,7 +160,7 @@ export function send(before, input) {
   if (axes !== undefined) sent.axes = readAxes(axes);
   for (const answer of answers) {
     const { question: id } = answer ?? {}, question = onBoard(record, id), given = readAnswer(question, answer);
-    if (!fits(given, { ...question, state: stateOf(question) })) refuse(`Question "${id}" ${given.reopen ? "is neither decided nor deferred, so it can't be reopened" : "isn't open, or its prototype isn't the one this answers"}.`);
+    if (!fits(given, { ...question, state: stateOf(question), joins: joins(record, question) })) refuse(`Question "${id}" ${given.split ? "can't be taken to that grilling" : given.reopen ? "is neither decided nor deferred, so it can't be reopened" : "isn't open, or its prototype isn't the one this answers"}.`);
     if (sentAnswer(record, id)) refuse(`Question "${id}" was already sent.`);
     sent.answers.push({ question: id, ...given });
   }
@@ -183,17 +204,18 @@ function sendEnd(record, { finish, reopen, ...rest }) {
 // The questions that finishing the grilling, or opening it again, changes.
 const changedByEnd = (record, { finish, reopen }) => record.questions.filter(q => finish ? stateOf(q) === 'open' : reopen && q.deferred === 'finish');
 
-function readAnswer({ id, options }, { option, text, defer, reopen, build, inPage, discard, accept, version }) {
-  if ([option, text, defer, reopen, build, discard, accept].filter(given => given !== undefined).length === 1) {
+function readAnswer({ id, options }, { option, text, defer, reopen, split, with: joined, build, inPage, discard, accept, version }) {
+  if ([option, text, defer, reopen, split, build, discard, accept].filter(given => given !== undefined).length === 1) {
     if (defer === true) return { defer };
     if (reopen === true) return { reopen };
+    if (split === true) return { split, ...(joined !== undefined && { with: joined }) };
     if (build === true) return { build, ...(inPage === true && { inPage }) };
     if (discard === true) return { discard };
     if (isText(accept)) return { accept, version };
     if (options.some(o => o.key === option)) return { option };
     if (isText(text)) return { text: text.trim() };
   }
-  refuse(`Question "${id}" needs one of its options, a variant of its prototype, a text, or to be deferred or reopened.`);
+  refuse(`Question "${id}" needs one of its options, a variant of its prototype, a text, or to be deferred, reopened or split off.`);
 }
 
 const words = ({ options, prototype }, answer) => answer.option ? options.find(o => o.key === answer.option).title : answer.accept ? accepted(prototype, answer).title : answer.text;
@@ -205,6 +227,7 @@ const reopensIn = (before, send, id) => Boolean(send?.answers.some(a => a.questi
 function apply(question, answer) {
   const { decision, previous } = question;
   if (answer.defer) question.deferred = 'user';
+  else if (answer.split) Object.assign(question, { deferred: null, split: { with: answer.with ?? null, grilling: null } });
   else if (answer.build) Object.assign(question, { proposal: null, prototype: { state: 'asked', inPage: Boolean(answer.inPage), versions: question.prototype?.versions ?? [] } });
   else if (answer.discard) question.prototype.state = 'discarded';
   // In words, since the agent can write other options now.
@@ -221,6 +244,116 @@ const undecidedBase = (record, id) => undecidedIn(record, find(record, id).depen
 function affectedBy(record, id) {
   const depends = question => question.dependsOn.some(other => other === id || depends(find(record, other)));
   return record.questions.filter(q => stateOf(q) === 'decided' && depends(q));
+}
+
+// ── The split-off questions ── One taken to a grilling of its own takes with it
+// the ones that depend only on it, which say so in `with`. One that depends on
+// others too goes with it only if the user says so. What the new grilling needs is
+// stored in the one it is named after, the root, with nothing of the threads.
+const rootOf = ({ id, split }) => split.with ?? id;
+const groupOf = (record, root) => record.questions.filter(q => q.split && rootOf(q) === root);
+const isStarted = (record, root) => Boolean(find(record, root).split.grilling);
+const rootsIn = (record, { answers }) => [...new Set(answers.filter(a => a.split).map(a => rootOf(find(record, a.question))))];
+
+// What depends only on those questions, directly or through others. One with an
+// answer on its way stays.
+function onlyOn(record, ids) {
+  const group = [...ids], goes = q => isLeft(stateOf(q)) && !group.includes(q.id) && q.dependsOn.length && q.dependsOn.every(id => group.includes(id)) && !sentAnswer(record, q.id);
+  for (let next; (next = record.questions.find(goes));) group.push(next.id);
+  return group.slice(ids.length);
+}
+
+function takeAlong(record, sent) {
+  // The grilling it was to go with may have started meanwhile.
+  for (const { question: id } of sent.answers.filter(a => a.with && isStarted(record, a.with))) find(record, id).split.with = null;
+  for (const root of rootsIn(record, sent)) for (const id of onlyOn(record, groupOf(record, root).map(q => q.id))) find(record, id).split = { with: root, grilling: null };
+}
+
+// The split-off questions that one can still go with: it depends on them, and their grilling hasn't started.
+const joins = (record, { dependsOn }) => [...new Set(dependsOn.map(id => find(record, id)).filter(q => q.split).map(rootOf))].filter(root => !isStarted(record, root));
+
+// The ones that a send leaves waiting for a question that won't be decided here.
+function leftWaiting(before, after) {
+  const gone = after.questions.filter(q => q.split && !find(before, q.id).split).map(q => q.id);
+  return after.questions.filter(q => isLeft(stateOf(q)) && !sentAnswer(after, q.id) && q.dependsOn.some(id => gone.includes(id)));
+}
+
+// What the questions of a new grilling depend on, directly or through others.
+function behind(record, root) {
+  const ids = new Set(), add = ({ dependsOn }) => { for (const id of dependsOn) if (!ids.has(id)) { ids.add(id); add(find(record, id)); } };
+  groupOf(record, root).forEach(add);
+  return record.questions.filter(q => ids.has(q.id) && !q.split);
+}
+const decisionsBehind = (record, root) => behind(record, root).filter(q => stateOf(q) === 'decided');
+
+// What the agent stores of one, and stores again whenever something joins it.
+function putSplit(record, input) {
+  const { question: id, why, decisions = [], discarded = [], terms = [], adrs = [], commit = null } = input ?? {}, what = `The split-off question "${id}"`;
+  onlyFields(what, input, ['question', 'why', 'decisions', 'discarded', 'terms', 'adrs', 'commit']);
+  const { split } = onBoard(record, id);
+  if (!split || split.with) refuse(`Question "${id}" ${split ? `goes with "${split.with}", so give that one in "splits"` : "isn't split off"}. Only what the user sends takes a question to a grilling of its own. You can suggest it in its thread.`);
+  if (split.grilling) refuse(`${what} already has its grilling, "${split.grilling}", so what was stored can't change.`);
+  if (!isText(why)) refuse(`${what} needs "why", the reason to take it to a grilling of its own.`);
+  if (![decisions, discarded, terms, adrs].every(isList)) refuse(`${what}: "decisions", "discarded", "terms" and "adrs" must be lists.`);
+  const stored = decisions.map(given => {
+    onlyFields(`${what}: a decision`, given, ['question', 'reason']);
+    const question = onBoard(record, given.question), { decision, options } = question;
+    if (stateOf(question) !== 'decided') refuse(`${what}: question "${question.id}" isn't decided.`);
+    if (!isText(given.reason)) refuse(`${what}: decision "${question.id}" needs "reason", why the user decided that.`);
+    const others = options.filter(o => o.key !== (decision.option ?? decision.accept));
+    return { question: question.id, answer: words(question, decision), reason: given.reason, discarded: others.map(({ title, whyNot = null }) => ({ title, whyNot })) };
+  });
+  const missing = decisionsBehind(record, id).filter(q => !stored.some(d => d.question === q.id)).map(q => `"${q.id}"`);
+  if (missing.length) refuse(`${what} depends on ${missing.join(', ')}, so give each of them in "decisions", with its "reason".`);
+  for (const given of discarded) {
+    onlyFields(`${what}: something discarded`, given, ['what', 'why']);
+    if (!isText(given.what) || !isText(given.why)) refuse(`${what}: each thing in "discarded" needs "what" and "why".`);
+  }
+  for (const [name, list, isThere] of [['Term', terms, findTerm], ['ADR', adrs, findAdr]]) for (const one of list) if (!isThere(record, one)) refuse(`${what}: ${name} "${one}" isn't on the board.`);
+  Object.assign(split, { why: why.trim(), decisions: stored, discarded, terms, adrs, commit });
+}
+
+// What the session that starts the grilling of a split-off question reads, once
+// it is there: what was stored, and what changed in this grilling since then.
+export function splitOff(record, number, session) {
+  const question = record.questions.find(q => q.number === number), { split } = question ?? {};
+  if (!split) refuse(`Question "q${number}" of this grilling isn't split off.`);
+  if (split.with) refuse(`Question "q${number}" went with another one, so its grilling is that of "q${find(record, split.with).number}".`);
+  if (session && record.sessions.includes(session)) refuse('This session took part in the grilling the question comes from, so the new one has to start in another session. Give the user the command to type there.');
+  const asked = ({ title, body, topic, importance, options, recommended, why, weakPoint, wouldChange, previous }) => ({ title, body, topic, importance, options, recommended, why, weakPoint, wouldChange, ...(previous && { previous }) });
+  const about = ({ id, number, title }) => ({ question: id, number, title }), answerNow = q => ({ state: stateOf(q), ...(q.decision && { answer: words(q, q.decision) }) });
+  const decisions = split.decisions.map(({ question: id, ...stored }) => {
+    const decided = find(record, id), now = answerNow(decided);
+    return { ...about(decided), ...stored, ...(now.answer !== stored.answer && { now }) };
+  });
+  const pending = behind(record, question.id).filter(q => !split.decisions.some(d => d.question === q.id));
+  return {
+    title: record.title, language: record.language, writes: record.writes, commit: split.commit, grilling: split.grilling,
+    question: asked(question), along: groupOf(record, question.id).filter(q => q !== question).map(asked), why: split.why, decisions,
+    pending: pending.map(q => ({ ...about(q), ...answerNow(q) })), discarded: split.discarded,
+    terms: split.terms.map(id => findTerm(record, id)).filter(Boolean).map(term => ({ ...wordingOf(term), file: term.file })),
+    adrs: split.adrs.map(id => findAdr(record, id)).map(({ title, text, state, file }) => ({ title, text, state, file })),
+  };
+}
+
+// Its grilling has started, and there is only one.
+export function startSplit(before, number, grilling) {
+  const record = structuredClone(before), { split } = record.questions.find(q => q.number === number);
+  if (split.grilling) refuse(`Question "q${number}" already has its grilling, "${split.grilling}". Resume that one.`);
+  split.grilling = grilling;
+  return record;
+}
+
+// The sessions that took part in the grilling, for the ones that say who they are.
+export const takesPart = (before, session) => ({ ...before, sessions: [...before.sessions, session] });
+
+// Each grilling that the send starts or adds to is stored in the same step, and
+// the user is asked about what is left waiting.
+function checkSplits(record, sent, waiting, { splits, replies }) {
+  const missing = rootsIn(record, sent).find(root => !splits.some(s => s.question === root));
+  if (missing !== undefined) refuse(`The user took question "${missing}" to a grilling of its own, or another one with it, so give what that grilling needs in "splits".`);
+  const silent = waiting.find(q => !replies.some(r => r.question === q.id));
+  if (silent) refuse(`Question "${silent.id}" depends on one that was split off and also depends on others, so ask the user in a reply to it, in "replies", whether it goes too or stays without it.`);
 }
 
 // ── The threads ── The user comments on any question, whatever its state, and
@@ -244,6 +377,7 @@ function handle(record) {
   const next = firstUnhandled(record);
   next.handled = true;
   for (const answer of next.answers) apply(find(record, answer.question), answer);
+  takeAlong(record, next);
   for (const { term, ...wording } of next.corrections) Object.assign(findTerm(record, term), wording);
   for (const { adr, approve } of next.adrs) findAdr(record, adr).state = approve ? 'approved' : 'discarded';
   // What was approved is no longer what is decided, so it is up to the user again.
@@ -290,11 +424,16 @@ export function takenSend(before) {
     return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }), ...(terms.length && { terms }), ...(adrs.length && { adrs }) };
   };
   const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
-  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen && !isAboutPrototype(answer))
+  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen && !answer.split && !isAboutPrototype(answer))
     .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), ...(answer.accept && { accept: answer.accept, version: answer.version }), answer: words(question, answer), ...history(answer) }));
   const prototypes = given.filter(({ answer }) => isAboutPrototype(answer)).map(({ answer, question }) => ({ ...about(question), ...answerOf(answer) }));
   const ends = changedByEnd(before, next).map(({ id }) => ({ answer: { question: id, [next.finish ? 'defer' : 'reopen']: true }, question: find(record, id) }));
   const [defers, reopens] = ['defer', 'reopen'].map(kind => [...given, ...ends].filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));
+  const waiting = leftWaiting(before, record), splits = given.filter(({ answer }) => answer.split).map(({ answer, question }) => {
+    const root = rootOf(question), along = record.questions.filter(q => q.split?.with === root && !find(before, q.id).split && q !== question);
+    const toAsk = waiting.filter(q => q.dependsOn.some(id => id === question.id || along.some(a => a.id === id)));
+    return { ...about(question), ...(question.split.with && { with: root }), along: along.map(about), decisions: decisionsBehind(record, root).map(q => ({ ...about(q), answer: words(q, q.decision) })), toAsk: toAsk.map(about), ...history(answer) };
+  });
   const comments = commentsIn(record, next).map(({ question, ...said }) => ({ ...about(question), ...said }));
   const corrections = next.corrections.map(({ term: id }) => ({ term: id, ...wordingOf(findTerm(record, id)), before: wordingOf(findTerm(before, id)), file: findTerm(before, id).file }));
   const judged = next.adrs.map(({ adr, approve }) => ({ approve, adr: findAdr(record, adr) }));
@@ -302,11 +441,12 @@ export function takenSend(before) {
     const undecided = undecidedIn(record, from).map(about);
     return { adr: id, title, text, ...(undecided.length && { undecided }) };
   });
+  const gone = record.questions.filter(q => q.split).map(about);
   const asks = next.asks.map(id => findAssumption(before, id)).map(({ id, text, why }) => ({ assumption: id, text, why }));
   const discards = judged.filter(j => !j.approve).map(({ adr: { id, title } }) => ({ adr: id, title }));
   // With other axes, or with a question reopened since they changed, also what the agent has to rate again on them.
   const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
-  return { send: next.id, ...(next.finish && { finish: true }), ...(next.reopen && { reopen: true }), answers, defers, reopens, prototypes, comments, corrections, approves, discards, asks, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
+  return { send: next.id, ...(next.finish && { finish: true, ...(gone.length && { splitOff: gone }) }), ...(next.reopen && { reopen: true }), answers, defers, reopens, splits, prototypes, comments, corrections, approves, discards, asks, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
 }
 
 // ── The pause ── It changes no question, and lasts until an agent is back or the
@@ -383,7 +523,7 @@ function rate(before, record, ratings, send) {
   if (Object.keys(ratings).some(id => !send?.axes && !reopensIn(before, send, id))) refuse('The ratings of what is on the board change only with a send that changes the axes, or that reopens the question.');
   for (const [id, byOption] of Object.entries(ratings)) {
     const question = find(record, id), what = `The ratings of question "${id}"`;
-    if (!question || ['decided', 'deferred'].includes(stateOf(question))) refuse(`${what} can't change: it ${question ? `is ${stateOf(question)}` : "isn't on the board"}.`);
+    if (!question || ['decided', 'deferred', 'split'].includes(stateOf(question))) refuse(`${what} can't change: it ${question ? `is ${stateOf(question)}` : "isn't on the board"}.`);
     if (!isObject(byOption)) refuse(`${what} must be an object, with the ratings of each option.`);
     for (const [key, given] of Object.entries(byOption)) {
       const option = question.options.find(o => o.key === key);
@@ -630,9 +770,9 @@ function addAsk(record, sent, id) {
 }
 
 export function publish(before, input) {
-  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies', 'terms', 'dropTerms', 'adrs', 'prototypes', 'assumptions', 'dropAssumptions', 'proposeFinish'], ONLY_THE_USER);
-  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [], terms = [], dropTerms = [], adrs = [], prototypes = [], assumptions = [], dropAssumptions = [], proposeFinish = false } = input;
-  if (![questions, drop, replies, terms, dropTerms, adrs, prototypes, assumptions, dropAssumptions].every(isList)) refuse('"questions", "drop", "replies", "terms", "dropTerms", "adrs", "prototypes", "assumptions" and "dropAssumptions" must be lists.');
+  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies', 'terms', 'dropTerms', 'adrs', 'prototypes', 'splits', 'assumptions', 'dropAssumptions', 'proposeFinish'], ONLY_THE_USER);
+  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [], terms = [], dropTerms = [], adrs = [], prototypes = [], splits = [], assumptions = [], dropAssumptions = [], proposeFinish = false } = input;
+  if (![questions, drop, replies, terms, dropTerms, adrs, prototypes, splits, assumptions, dropAssumptions].every(isList)) refuse('"questions", "drop", "replies", "terms", "dropTerms", "adrs", "prototypes", "splits", "assumptions" and "dropAssumptions" must be lists.');
   if (typeof proposeFinish !== 'boolean') refuse('"proposeFinish" must be true or false.');
   if (!isObject(ratings)) refuse('"ratings" must be an object, with the ratings of each question.');
   const next = handledSend === undefined ? undefined : firstUnhandled(record);
@@ -641,8 +781,9 @@ export function publish(before, input) {
     if (!next.taken) refuse(`Read the send "${next.id}" first, with wait.`);
     handle(record);
   }
+  const waiting = leftWaiting(before, record);
   if (!next && sendOfFinish(record)) refuse('The user is finishing the grilling, so read that send first, with wait.');
-  if (next?.finish && (proposeFinish || [questions, drop, Object.keys(ratings), replies, terms, dropTerms, adrs, prototypes, assumptions, dropAssumptions].flat().length)) refuse('The user has finished the grilling, so "send" goes alone.');
+  if (next?.finish && (proposeFinish || [questions, drop, Object.keys(ratings), replies, terms, dropTerms, adrs, prototypes, splits, assumptions, dropAssumptions].flat().length)) refuse('The user has finished the grilling, so "send" goes alone.');
   if (record.finished && !next?.finish) refuse('The grilling is finished, and only the user opens it again, from the board.');
   rate(before, record, ratings, next);
   for (const id of drop) {
@@ -652,6 +793,8 @@ export function publish(before, input) {
   }
   for (const given of questions) {
     const old = find(record, given?.id), question = readQuestion(given, old);
+    const gone = given.dependsOn?.find(id => find(record, id)?.split);
+    if (gone !== undefined) refuse(`Question "${question.id}" can't depend on "${gone}", which was taken to a grilling of its own: it would never open.`);
     if (findAssumption(record, question.id)) dropAssumption(record, question.id);
     if (!old) record.questions.push({ number: ++record.lastNumber, ...untouched(), ...question });
     // One the user has just reopened can be asked again in view of what changed.
@@ -669,10 +812,12 @@ export function publish(before, input) {
   for (const id of dropTerms) dropTerm(record, id);
   for (const given of terms) putTerm(record, given);
   for (const given of adrs) putAdr(record, given);
+  for (const given of splits) putSplit(record, given);
   checkAdrs(record);
   checkRatings(record);
   checkDependencies(record);
   if (next) {
+    checkSplits(record, next, waiting, { splits, replies });
     checkReplies(record, next.id);
     checkReview(record, next, replies);
     checkCorrections(before, record, next, { terms, replies });
@@ -696,9 +841,9 @@ function ready(record) {
   return record.questions.filter(q => stateOf(q) === 'foreseen' && q.dependsOn.every(id => decided.includes(id)));
 }
 
-// Whether a foreseen question waits for a deferred one, directly or through
-// others, so that it can't open unless the user goes back to that one.
-const isOnHold = (record, question) => stateOf(question) === 'foreseen' && question.dependsOn.map(id => find(record, id)).some(d => stateOf(d) === 'deferred' || isOnHold(record, d));
+// Whether a foreseen question waits for one that was deferred or split off,
+// directly or through others, so that it can't open unless the user acts on it.
+const isOnHold = (record, question) => stateOf(question) === 'foreseen' && question.dependsOn.map(id => find(record, id)).some(d => ['deferred', 'split'].includes(stateOf(d)) || isOnHold(record, d));
 
 // What the agent needs to know after publishing.
 export function summary(before, after) {
@@ -708,11 +853,11 @@ export function summary(before, after) {
   return { opened, open: idsIn(after, 'open'), foreseen: foreseen.filter(id => !onHold.includes(id)), onHold, proposed: adrsToAnswer(after).map(a => a.id), nextSend: firstUnhandled(after)?.id ?? null };
 }
 
-
-// A grilling in the list, from its view.
+// A grilling in the list, from its view, with the split-off questions that have none yet.
 export function listed({ title, questions, adrs, unfinished }) {
   const count = state => questions.filter(q => q.state === state && !q.onHold).length;
-  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), proposed: adrs.filter(a => a.state === 'proposed' && !a.onHold).length, unfinished };
+  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), proposed: adrs.filter(a => a.state === 'proposed' && !a.onHold).length, unfinished,
+    splits: questions.filter(q => q.split && !q.split.with && !q.split.grilling).map(({ number, title }) => ({ number, title })) };
 }
 
 // A round is finished when nothing in it is open. One that ends with nothing
@@ -731,6 +876,7 @@ function rounds(record) {
 export function view(record, agent = { connected: false, working: false }) {
   const questions = record.questions.map(question => ({
     ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent), onHold: isOnHold(record, question), affects: affectedBy(record, question.id).map(q => q.id),
+    joins: isLeft(stateOf(question)) ? joins(record, question) : [], takes: isLeft(stateOf(question)) ? onlyOn(record, [question.id]) : [],
     thread: question.thread.map(({ send, ...message }) => ({ ...message, progress: progressOf(sendWith(record, s => s.id === send), agent) })),
   }));
   const terms = record.terms.map(term => {
@@ -745,6 +891,8 @@ export function view(record, agent = { connected: false, working: false }) {
     id: record.id,
     title: record.title,
     commit: record.commit ?? null,
+    origin: record.origin,
+    brief: record.brief,
     language: record.language,
     texts: { ...shippedTexts('en'), ...shippedTexts(record.language), ...record.texts },
     axes: record.axes,

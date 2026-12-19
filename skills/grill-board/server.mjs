@@ -8,7 +8,7 @@ import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
 import { canAsk, canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
-import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, summary, take, takenSend, tell, unpause, view } from './record.mjs';
+import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, splitOff, startSplit, summary, take, takenSend, takesPart, tell, unpause, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -132,6 +132,8 @@ const FILES = {
 };
 
 const sessionOf = request => Number(request.headers['grill-board-session']) || 0;
+// Unlike its process, it is never another's, and a resumed session keeps it.
+const conversationOf = request => request.headers['grill-board-conversation'];
 
 const routes = {
   // The page's
@@ -179,6 +181,12 @@ const routes = {
     worker = null;
     if (record.paused) save(unpause(record)); else tellPages();
     json(response, 200, {});
+  },
+  // For the session that starts the grilling of a split-off question, which isn't an agent of this one.
+  'POST /agent/split': async (request, response) => {
+    const { number, grilling } = await readJson(request), { title, ...stored } = splitOff(record, number, conversationOf(request));
+    if (grilling) save(startSplit(record, number, grilling));
+    json(response, 200, { from: { grilling: basename(folder), title }, ...stored });
   },
   'GET /agent/grilling': (request, response) => json(response, 200, { folder, pid: process.pid }),
   'GET /agent/record': (request, response) => json(response, 200, agentView()),
@@ -269,7 +277,9 @@ const server = createServer(async (request, response) => {
   // A browser always says where a POST comes from, and the agent's commands don't.
   if (route && request.method === 'POST' && !path.startsWith('/agent/') && !request.headers.origin) return json(response, 403, { error: 'Only the page can do that.' });
   try {
-    if (route && request.method === 'POST' && path.startsWith('/agent/')) {
+    if (route && request.method === 'POST' && path.startsWith('/agent/') && path !== '/agent/split') {
+      const conversation = conversationOf(request);
+      if (conversation && !record.sessions.includes(conversation)) save(takesPart(record, conversation));
       lastSigns.set(sessionOf(request), Date.now());
       watchAgent();
     }
