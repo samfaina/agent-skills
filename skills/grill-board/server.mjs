@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { canGive, merge } from './page/drafts.mjs';
+import { canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
 import { hasSend, isCommentSent, isTaken, load, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
@@ -66,11 +66,13 @@ setInterval(watchAgent, 1000);
 // What the user has prepared and not sent. It isn't in the record, so the agent
 // doesn't see it. What was sent is taken out, even if the page says so late.
 const readDrafts = () => merge({ axes: null }, existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : {});
-function keepDrafts({ answers, axes, comments }) {
-  const { questions, sentAxes } = view(record);
+function keepDrafts({ answers, axes, comments, corrections, adrs }) {
+  const board = view(record), { questions, sentAxes } = board;
   const unsent = questions.map(q => [q.id, Object.entries(comments[q.id] ?? {}).filter(([id, comment]) => comment?.text.trim() && !isCommentSent(record, id))]);
   write(draftsFile, {
     answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && canGive(questions.find(q => q.id === id), answer))),
+    corrections: Object.fromEntries(Object.entries(corrections).filter(([id, wording]) => wording && canCorrect(board.terms.find(t => t.id === id), wording))),
+    adrs: Object.fromEntries(Object.entries(adrs).filter(([id, verdict]) => verdict && canJudge(board.adrs.find(a => a.id === id), verdict))),
     axes: sentAxes ? null : axes,
     comments: Object.fromEntries(unsent.filter(([, list]) => list.length).map(([id, list]) => [id, Object.fromEntries(list)])),
   });
@@ -138,9 +140,14 @@ const routes = {
   'GET /agent/record': (request, response) => json(response, 200, view(record, look())),
   'POST /agent/publish': async (request, response) => {
     const input = await readJson(request), before = record, after = publish(before, input);
-    const lost = Object.keys(readDrafts().comments).find(id => !after.questions.some(q => q.id === id));
+    const { comments, corrections } = readDrafts();
+    const lost = Object.keys(comments).find(id => !after.questions.some(q => q.id === id));
     if (lost !== undefined) throw new Refused(`Question "${lost}" can't be dropped: the user is writing a comment on it.`);
+    const corrected = Object.keys(corrections).find(id => !after.terms.some(t => t.id === id));
+    if (corrected !== undefined) throw new Refused(`Term "${corrected}" can't be dropped: the user is correcting it.`);
     save(after);
+    // What the user had prepared on an ADR doesn't go with another text.
+    keepDrafts(readDrafts());
     json(response, 200, summary(before, record));
   },
   'POST /agent/report': async (request, response) => {

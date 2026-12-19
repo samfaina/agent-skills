@@ -140,7 +140,7 @@ async function openBoard(folder) {
 // ── Commands ──
 const commands = {
   async start(file) {
-    const record = create(await readInput(file), git('rev-parse', '--verify', 'HEAD')), folder = newFolder(record.title);
+    const record = create(await readInput(file), { inRepo: git('rev-parse', '--show-toplevel') !== null, commit: git('rev-parse', '--verify', 'HEAD') }), folder = newFolder(record.title);
     writeFileSync(recordOf(folder), JSON.stringify(record, null, 2));
     await openBoard(folder);
   },

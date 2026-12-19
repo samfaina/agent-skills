@@ -87,6 +87,8 @@ function machine() {
   return { root, home, cwd, env, run, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8').replaceAll('"', '').trim(), 'the browser to open') };
 }
 
+// What the server gives when the user has prepared nothing.
+const nothing = { answers: {}, axes: null, comments: {}, corrections: {}, adrs: {} };
 const draftsAt = async url => (await fetch(new URL('/drafts', url))).json();
 
 // The page as the browser runs it: the board it was last told about, and sends.
@@ -108,6 +110,8 @@ async function openPage(url) {
   page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
   const post = (path, body) => fetch(new URL(path, url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify(body) });
   page.send = (answers, axes, comments) => post('/sends', { answers, axes, comments });
+  // Sends what the user says of the terms and the ADRs.
+  page.give = given => post('/sends', given);
   // Sends the thread of one question alone.
   page.comment = (question, ...texts) => page.send([], undefined, texts.map(text => ({ id: randomUUID(), question, text })));
   page.thread = id => page.question(id).thread.map(m => [m.from, m.text]);
@@ -122,17 +126,19 @@ async function openPage(url) {
 // The options of a question with the one recommended, justified as the board asks.
 const choice = (recommended, ...titles) => ({
   options: titles.map((title, i) => ({ key: 'ABC'[i], title, detail: `About ${title}.`, ratings: { Speed: 'good', Risk: 'fair' }, ...('ABC'[i] !== recommended && { whyNot: `${title} costs more.` }) })),
-  recommended, why: 'It ends most complaints.', weakPoint: 'Some parcels arrive broken.',
+  topic: 'Money', recommended, why: 'It ends most complaints.', weakPoint: 'Some parcels arrive broken.',
 });
 const when = { id: 'when', title: 'When is the money returned?', body: 'It takes days today.', ...choice('B', 'On inspection', 'On the carrier scan') };
 const who = { id: 'who', title: 'Who can ask for a return?', ...choice('A', 'Anyone with an order', 'Only accounts') };
 const lost = { id: 'lost', title: 'Who claims a lost parcel?', ...choice('A', 'The team', 'Nobody'), dependsOn: ['when'] };
 // A taste question: its options carry no ratings.
 const name = {
-  id: 'name', title: 'What is it called?', importance: 'taste', recommended: 'A', why: 'It says what it does.', weakPoint: 'It is long.',
+  id: 'name', title: 'What is it called?', topic: 'Screens', importance: 'taste', recommended: 'A', why: 'It says what it does.', weakPoint: 'It is long.',
   options: [{ key: 'A', title: 'Return a product' }, { key: 'B', title: 'Returns', whyNot: 'It could be a report.' }],
 };
 const returns = { title: 'Returns in the shop', language: 'en', axes: ['Speed', 'Risk'], questions: [when, who, lost] };
+// Inside a repo, the user says at the start whether terms and ADRs are written there.
+const inRepo = { ...returns, writes: true };
 
 describe('the board', { concurrency: 6 }, () => {
 
@@ -349,7 +355,7 @@ test('a reply marks its question as having something new until the user reads it
 test('sending one thread leaves everything else prepared as it was', async () => {
   const { ok, grilling, page } = await begin();
   const why = { text: 'Why?', added: true }, breaks = { text: 'And if it breaks?' }, half = { text: 'And th' };
-  const rest = { answers: { when: { option: 'A' } }, axes: ['Cost'] };
+  const rest = { ...nothing, answers: { when: { option: 'A' } }, axes: ['Cost'] };
   await page.prepare({ ...rest, comments: { when: { c1: why }, who: { c3: half }, nope: { c4: why } } });
   // Another browser adds to the same thread, and takes away only what it says.
   await page.prepare({ comments: { when: { c2: breaks, c5: half } } });
@@ -477,7 +483,7 @@ test('the page is told at once that the agent stopped listening, and nothing can
   const back = ok(['wait', grilling]);
   await page.until(b => b.connected);
   // What was prepared waits for the user.
-  assert.deepEqual([page.question('when').sent, await page.prepared()], [null, { answers: { when: { option: 'B' } }, axes: null, comments: {} }]);
+  assert.deepEqual([page.question('when').sent, await page.prepared()], [null, { ...nothing, answers: { when: { option: 'B' } } }]);
   assert.equal((await page.send([{ question: 'when', option: 'B' }])).status, 200);
   assert.deepEqual((await back).answers.map(a => a.question), ['when']);
 });
@@ -768,7 +774,7 @@ test('the user defers an open question, and the grilling goes on without it', as
   assert.deepEqual([send.answers, send.defers, send.opens], [[], [{ question: 'when', number: 1, title: 'When is the money returned?' }], []]);
   const published = await ok(['publish', grilling], { send: send.send });
   // What waits for it can't open, so it isn't left to decide.
-  assert.deepEqual(published, { opened: [], open: ['who'], foreseen: ['guests'], onHold: ['lost', 'claim'], nextSend: null });
+  assert.deepEqual(published, { opened: [], open: ['who'], foreseen: ['guests'], onHold: ['lost', 'claim'], proposed: [], nextSend: null });
   await page.until(() => page.question('when').state === 'deferred');
   assert.deepEqual([page.question('when').decision, page.question('when').sent, page.question('lost').onHold, page.question('guests').onHold], [null, null, true, false]);
   assert.equal((await page.send([{ question: 'when', option: 'A' }])).status, 409);
@@ -874,7 +880,7 @@ test('the agent is told that something sent is waiting, even with nothing left t
   await page.send([{ question: 'who', option: 'A' }]);
   const { send } = await ok(['wait', grilling]);
   await page.send([{ question: 'when', reopen: true }]);
-  assert.deepEqual(await ok(['publish', grilling], { send }), { opened: [], open: [], foreseen: [], onHold: [], nextSend: 's3' });
+  assert.deepEqual(await ok(['publish', grilling], { send }), { opened: [], open: [], foreseen: [], onHold: [], proposed: [], nextSend: 's3' });
   await page.until(() => page.question('who').state === 'decided');
   assert.equal(page.board.unfinished, true);
 });
@@ -979,11 +985,11 @@ test("the record is in the user's home, shared by the repo's worktrees, and noth
   repo(agent);
   mkdirSync(join(cwd, 'src'));
 
-  const { grilling, url } = await ok(['start'], returns);
+  const { grilling, url } = await ok(['start'], inRepo);
   for (const place of ['src', join('..', 'worktree')]) {
     assert.equal((await ok(['show', grilling], undefined, join(cwd, place))).title, returns.title);
   }
-  assert.equal((await ok(['start'], returns, join(root, 'worktree'))).grilling, `${grilling}-2`);
+  assert.equal((await ok(['start'], inRepo, join(root, 'worktree'))).grilling, `${grilling}-2`);
   assert.match(await refused(['show', grilling], undefined, root), /no grilling/);
   assert.match(await refused(['show', '../x'], undefined), /no grilling/);
 
@@ -997,9 +1003,9 @@ test("list gives this repo's unfinished grillings, the last one used first, and 
   const agent = machine(), { root, cwd, ok, opened } = agent;
   repo(agent);
   assert.deepEqual(await ok(['list']), []);
-  const one = { ...returns, questions: [who] };
-  const first = await ok(['start'], returns), done = await ok(['start'], { ...one, title: 'Done' }), last = await ok(['start'], { ...one, title: 'Names' });
-  await ok(['start'], { ...one, title: 'Not of this repo' }, root);
+  const one = { ...inRepo, questions: [who] };
+  const first = await ok(['start'], inRepo), done = await ok(['start'], { ...one, title: 'Done' }), last = await ok(['start'], { ...one, title: 'Names' });
+  await ok(['start'], { ...one, title: 'Not of this repo', writes: false }, root);
   for (const [{ grilling, url }, id] of [[done, 'who'], [first, 'when']]) {
     const page = await openPage(url);
     await page.send([{ question: id, option: 'A' }]);
@@ -1007,8 +1013,8 @@ test("list gives this repo's unfinished grillings, the last one used first, and 
     page.close();
   }
   const unfinished = [
-    { grilling: first.grilling, title: 'Returns in the shop', decided: 1, open: 2, foreseen: 0, deferred: 0 },
-    { grilling: last.grilling, title: 'Names', decided: 0, open: 1, foreseen: 0, deferred: 0 },
+    { grilling: first.grilling, title: 'Returns in the shop', decided: 1, open: 2, foreseen: 0, deferred: 0, proposed: 0 },
+    { grilling: last.grilling, title: 'Names', decided: 0, open: 1, foreseen: 0, deferred: 0, proposed: 0 },
   ];
   const list = async () => {
     const found = await ok(['list'], undefined, join(root, 'worktree'));
@@ -1029,12 +1035,12 @@ test("list gives this repo's unfinished grillings, the last one used first, and 
 
 test('a grilling is resumed from another worktree, with what was decided, sent and prepared', async () => {
   const agent = machine(), { root, ok, refused, opened } = agent, git = repo(agent), commit = git('rev-parse', 'HEAD');
-  const { grilling, url } = await ok(['start'], { ...returns, questions: [...returns.questions, name] }), page = await openPage(url);
+  const { grilling, url } = await ok(['start'], { ...inRepo, questions: [...returns.questions, name] }), page = await openPage(url);
   await page.send([{ question: 'when', option: 'B' }]);
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   // The session ends with a send read and not handled, and something prepared.
   await page.send([{ question: 'who', text: 'Anyone, with the email' }]);
-  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'], comments: { when: { c1: { text: 'And if' } } } };
+  const unhandled = await ok(['wait', grilling]), drafts = { ...nothing, answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'], comments: { when: { c1: { text: 'And if' } } } };
   assert.equal((await page.prepare(drafts)).status, 200);
   page.close();
   await opened();
@@ -1059,25 +1065,243 @@ test('a grilling is resumed from another worktree, with what was decided, sent a
   assert.match(await refused(['open', 'nope'], undefined, there), /no grilling/);
 });
 
+// The returns grilling inside a repo, with the first question decided by a send the agent has read.
+async function decidedInRepo({ writes = true } = {}) {
+  const agent = machine();
+  repo(agent);
+  const started = await agent.ok(['start'], { ...returns, writes }), page = await openPage(started.url);
+  return { ...agent, ...started, page, ...await decideWhen({ ...agent, ...started, page }) };
+}
+async function decideWhen({ ok, grilling, page }) {
+  await page.send([{ question: 'when', option: 'B' }]);
+  return { send: (await ok(['wait', grilling])).send };
+}
+const refund = { id: 'refund', name: 'Refund', definition: 'The money that goes back to the customer.', avoid: ['Payback', 'Return'], from: ['when'] };
+const writtenRefund = { ...refund, file: 'GLOSSARY.md' };
+
+test('inside a repo, the user says at the start whether terms and ADRs are written there', async () => {
+  const agent = machine(), { root, ok, refused } = agent;
+  repo(agent);
+  assert.match(await refused(['start'], returns), /[Aa]sk the user.*"writes"/);
+  assert.match(await refused(['start'], { ...returns, writes: 'yes' }), /"writes"/);
+  for (const writes of [true, false]) assert.equal((await openPage((await ok(['start'], { ...returns, writes })).url)).board.writes, writes);
+  // Outside one there is nothing to choose.
+  assert.equal((await openPage((await ok(['start'], returns, root)).url)).board.writes, false);
+  assert.match(await refused(['start'], inRepo, root), /outside a repo/i);
+});
+
+test('a question that is asked says its topic, which groups the decisions', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  assert.deepEqual(page.board.questions.map(q => q.topic), ['Money', 'Money', 'Money']);
+  const cents = { id: 'cents', title: 'Who keeps the odd cent?', ...choice('A', 'The customer') };
+  for (const topic of [undefined, ' ', 3]) assert.match(await refused(['publish', grilling], { questions: [{ ...cents, topic }] }), /"cents".*topic/);
+  // A foreseen one can wait for it.
+  await ok(['publish', grilling], { questions: [{ id: 'mails', title: 'Which emails?', dependsOn: ['who'] }] });
+});
+
+test('a term is on the board once it is written in the repo, with where', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  assert.match(await refused(['publish', grilling], { send, terms: [refund] }), /"refund".*"file"/);
+  const questions = [{ id: 'mails', title: 'Which emails?', dependsOn: ['who'] }];
+  for (const [wrong, message] of [
+    [{ id: '' }, /id/], [{ name: ' ' }, /name/], [{ definition: undefined }, /definition/], [{ avoid: 'Payback' }, /avoid/], [{ avoid: [''] }, /avoid/],
+    [{ from: [] }, /from/], [{ from: ['nope'] }, /"nope"/], [{ from: ['mails'] }, /"mails"/], [{ sent: {} }, /sent/],
+  ]) assert.match(await refused(['publish', grilling], { send, questions, terms: [{ ...writtenRefund, ...wrong }] }), message);
+  await ok(['publish', grilling], { send, terms: [writtenRefund] });
+  await page.until(b => b.terms.length);
+  assert.deepEqual(page.board.terms, [{ ...writtenRefund, sent: null, progress: null }]);
+
+  // Repeating its id rewrites it, and keeps what is left out.
+  assert.match(await refused(['publish', grilling], { terms: [{ id: 'refund', definition: 'Money back.' }] }), /"file"/);
+  await ok(['publish', grilling], { terms: [{ id: 'refund', definition: 'Money back.', file: 'GLOSSARY.md' }] });
+  await page.until(b => b.terms[0].definition === 'Money back.');
+  assert.deepEqual([page.board.terms.length, page.board.terms[0].avoid], [1, refund.avoid]);
+  assert.match(await refused(['publish', grilling], { dropTerms: ['nope'] }), /"nope"/);
+  await ok(['publish', grilling], { dropTerms: ['refund'] });
+  await page.until(b => !b.terms.length);
+});
+
+test('a term stays only in the record outside a repo, or when the user chose so', async () => {
+  const outside = await begin();
+  for (const { ok, refused, grilling, page, send } of [await decidedInRepo({ writes: false }), { ...outside, ...await decideWhen(outside) }]) {
+    assert.match(await refused(['publish', grilling], { send, terms: [writtenRefund] }), /nothing is written/);
+    await ok(['publish', grilling], { send, terms: [refund] });
+    await page.until(b => b.terms.length);
+    assert.equal(page.board.terms[0].file, null);
+  }
+});
+
+test('the user corrects a term, and the agent writes it again before the send is handled', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, terms: [writtenRefund] });
+  const wording = { name: 'Money back', definition: 'What the customer gets back.', avoid: ['Refund'] };
+  for (const bad of ['No', [null], [{ term: 'nope', ...wording }], [{ term: 'refund', ...wording, name: ' ' }], [{ term: 'refund', ...wording, avoid: 'Refund' }], [{ term: 'refund', ...wording, file: 'x' }]]) {
+    assert.equal((await page.give({ corrections: bad })).status, 409, JSON.stringify(bad));
+  }
+  assert.equal((await page.give({ corrections: [{ term: 'refund', ...wording }] })).status, 200);
+  assert.equal((await page.give({ corrections: [{ term: 'refund', ...wording }] })).status, 409);
+  await page.until(b => b.terms[0].sent);
+  assert.deepEqual([page.board.terms[0].name, page.board.terms[0].sent, page.board.terms[0].progress], ['Refund', wording, 'queued']);
+
+  const read = await ok(['wait', grilling]);
+  assert.deepEqual(read.corrections, [{ term: 'refund', ...wording, before: { name: refund.name, definition: refund.definition, avoid: refund.avoid }, file: 'GLOSSARY.md' }]);
+  assert.match(await refused(['publish', grilling], { send: read.send }), /corrected.*"refund".*"file"/);
+  await ok(['publish', grilling], { send: read.send, terms: [{ id: 'refund', file: 'GLOSSARY.md' }] });
+  await page.until(b => b.terms[0].name === 'Money back');
+  assert.deepEqual(page.board.terms, [{ ...writtenRefund, ...wording, sent: null, progress: null }]);
+});
+
+test('a correction that nothing is written for is in the record once its send is handled', async () => {
+  const { ok, grilling, page, send } = await decidedInRepo({ writes: false });
+  await ok(['publish', grilling], { send, terms: [refund] });
+  await page.give({ corrections: [{ term: 'refund', name: 'Money back', definition: 'What they get.', avoid: [] }] });
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  await page.until(b => b.terms[0].name === 'Money back');
+});
+
+test('a term the user is correcting is not taken off the board', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, terms: [writtenRefund] });
+  const wording = { name: 'Money back', definition: 'What they get.', avoid: [] };
+  await page.prepare({ corrections: { refund: wording, nope: wording } });
+  assert.deepEqual((await page.prepared()).corrections, { refund: wording });
+  assert.match(await refused(['publish', grilling], { dropTerms: ['refund'] }), /"refund".*correct/);
+  await page.give({ corrections: [{ term: 'refund', ...wording }] });
+  assert.deepEqual((await page.prepared()).corrections, {});
+  assert.match(await refused(['publish', grilling], { dropTerms: ['refund'] }), /"refund".*correct/);
+  // A correction the agent hasn't handled keeps the grilling in the list.
+  await page.send([{ question: 'who', option: 'A' }, { question: 'lost', option: 'A' }]);
+  const read = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send: read.send, dropTerms: ['refund'] });
+  await page.until(b => !b.terms.length);
+  assert.deepEqual(await ok(['list']), []);
+});
+
+const scan = { id: 'scan', title: 'Pay on the carrier scan', text: 'We pay when the carrier scans the parcel, so that nobody waits.', why: 'In a year somebody will ask why we pay before we look.', from: ['when'] };
+const approve = (adr, version = 1) => ({ adr, version, approve: true }), discard = (adr, version = 1) => ({ adr, version, discard: true });
+
+test('an ADR is proposed on the board, and written only once the user approves it', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  for (const [wrong, message] of [
+    [{ id: '' }, /id/], [{ title: '' }, /title/], [{ text: ' ' }, /text/], [{ why: undefined }, /why/], [{ from: [] }, /from/], [{ from: ['nope'] }, /"nope"/], [{ from: ['who'] }, /"who".*decided/],
+    [{ file: 'docs/adr/0001-scan.md' }, /"scan".*approve/], [{ state: 'approved' }, /Only what the user sends approves/], [{ approve: true }, /Only what the user sends approves/],
+  ]) assert.match(await refused(['publish', grilling], { send, adrs: [{ ...scan, ...wrong }] }), message);
+  const published = await ok(['publish', grilling], { send, adrs: [scan] });
+  assert.deepEqual(published.proposed, ['scan']);
+  await page.until(b => b.adrs.length);
+  assert.deepEqual(page.board.adrs, [{ ...scan, version: 1, state: 'proposed', file: null, sent: null, progress: null }]);
+
+  for (const bad of ['No', [null], [approve('nope')], [approve('scan', 2)], [{ ...approve('scan'), discard: true }], [{ adr: 'scan', version: 1 }]]) assert.equal((await page.give({ adrs: bad })).status, 409, JSON.stringify(bad));
+  assert.equal((await page.give({ adrs: [approve('scan')] })).status, 200);
+  assert.equal((await page.give({ adrs: [discard('scan')] })).status, 409);
+  await page.until(b => b.adrs[0].sent);
+  assert.deepEqual([page.board.adrs[0].state, page.board.adrs[0].sent, page.board.adrs[0].progress], ['proposed', { approve: true }, 'queued']);
+  const read = await ok(['wait', grilling]);
+  assert.deepEqual([read.approves, read.discards], [[{ adr: 'scan', title: scan.title, text: scan.text }], []]);
+  // Reading it isn't handling it.
+  assert.match(await refused(['publish', grilling], { adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] }), /approve/);
+  assert.match(await refused(['publish', grilling], { send: read.send }), /approved.*"scan".*"file"/);
+  const done = await ok(['publish', grilling], { send: read.send, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] });
+  assert.deepEqual(done.proposed, []);
+  await page.until(b => b.adrs[0].state === 'written');
+  assert.equal(page.board.adrs[0].file, 'docs/adr/0001-scan.md');
+  assert.match(await refused(['publish', grilling], { adrs: [{ id: 'scan', text: 'Other' }] }), /"scan".*written/);
+  assert.equal((await page.give({ adrs: [discard('scan')] })).status, 409);
+});
+
+test('the user discards an ADR, and can approve it later', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, adrs: [scan] });
+  await page.give({ adrs: [discard('scan')] });
+  const first = await ok(['wait', grilling]);
+  assert.deepEqual([first.approves, first.discards], [[], [{ adr: 'scan', title: scan.title }]]);
+  assert.match(await refused(['publish', grilling], { send: first.send, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] }), /approve/);
+  assert.deepEqual((await ok(['publish', grilling], { send: first.send })).proposed, []);
+  await page.until(b => b.adrs[0].state === 'discarded');
+  assert.equal((await page.give({ adrs: [discard('scan')] })).status, 409);
+  assert.equal((await page.give({ adrs: [approve('scan')] })).status, 200);
+  const { send: second } = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send: second, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] });
+  await page.until(b => b.adrs[0].state === 'written');
+});
+
+test('the user approves the text they read, and a rewritten ADR waits for them again', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, adrs: [scan] });
+  await page.prepare({ adrs: { scan: { version: 1, approve: true }, nope: { version: 1, approve: true } } });
+  assert.deepEqual((await page.prepared()).adrs, { scan: { version: 1, approve: true } });
+  await ok(['publish', grilling], { adrs: [{ id: 'scan', text: 'We pay on the first scan.' }] });
+  await page.until(b => b.adrs[0].version === 2);
+  // What they had prepared was about another text.
+  assert.deepEqual((await page.prepared()).adrs, {});
+  assert.equal((await page.give({ adrs: [approve('scan')] })).status, 409);
+  await page.give({ adrs: [approve('scan', 2)] });
+  assert.match(await refused(['publish', grilling], { adrs: [{ id: 'scan', text: 'Third' }] }), /"scan".*sent/);
+  const read = await ok(['wait', grilling]);
+  // The approval is only for that text.
+  assert.match(await refused(['publish', grilling], { send: read.send, adrs: [{ id: 'scan', text: 'Third', file: 'docs/adr/0001-scan.md' }] }), /approve/);
+  assert.deepEqual((await ok(['publish', grilling], { send: read.send, adrs: [{ id: 'scan', text: 'Third' }] })).proposed, ['scan']);
+});
+
+test('an approved ADR whose question is reopened is not written until it is decided again', async () => {
+  const { ok, refused, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, terms: [writtenRefund], adrs: [scan] });
+  await page.give({ adrs: [approve('scan')], answers: [{ question: 'when', reopen: true }] });
+  const first = await ok(['wait', grilling]);
+  // The agent is told what came from the question.
+  assert.deepEqual([first.reopens[0].terms, first.reopens[0].adrs], [[{ term: 'refund', name: 'Refund' }], [{ adr: 'scan', title: scan.title, state: 'approved' }]]);
+  await ok(['publish', grilling], { send: first.send });
+  await page.until(b => b.adrs[0].state === 'approved');
+  await page.send([{ question: 'when', option: 'B' }]);
+  const second = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send: second.send }), /approved.*"scan".*"file"/);
+  await ok(['publish', grilling], { send: second.send, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] });
+});
+
+test('an ADR stays only in the record outside a repo, or when the user chose so', async () => {
+  const outside = await begin();
+  for (const { ok, refused, grilling, page, send } of [await decidedInRepo({ writes: false }), { ...outside, ...await decideWhen(outside) }]) {
+    await ok(['publish', grilling], { send, adrs: [scan] });
+    await page.give({ adrs: [approve('scan')] });
+    const read = await ok(['wait', grilling]);
+    assert.match(await refused(['publish', grilling], { send: read.send, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] }), /nothing is written/);
+    await ok(['publish', grilling], { send: read.send });
+    await page.until(b => b.adrs[0].state === 'approved');
+    assert.equal(page.board.adrs[0].file, null);
+  }
+});
+
+test('an ADR the user has not answered keeps the grilling in the list', async () => {
+  const { ok, grilling, page, send } = await decidedInRepo();
+  await ok(['publish', grilling], { send, adrs: [scan] });
+  await page.send([{ question: 'who', option: 'A' }, { question: 'lost', option: 'A' }]);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open, g.foreseen, g.proposed]), [[grilling, 0, 0, 1]]);
+  await page.give({ adrs: [discard('scan')] });
+  assert.equal((await ok(['list'])).length, 1);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  assert.deepEqual(await ok(['list']), []);
+});
+
 test('what the user prepares stays apart from the record until they send it', async () => {
   const { ok, url, grilling, page } = await begin();
-  assert.deepEqual(await page.prepared(), { answers: {}, axes: null, comments: {} });
+  assert.deepEqual(await page.prepared(), nothing);
   // A change leaves the rest alone, so two browsers don't write over each other.
   for (const change of [{ answers: { who: { text: 'Any' } } }, { answers: { when: { option: 'A' } } }, { axes: ['Cost'] }, { answers: { who: { text: 'Any customer' } } }]) await page.prepare(change);
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' }, when: { option: 'A' } }, axes: ['Cost'], comments: {} });
+  assert.deepEqual(await page.prepared(), { ...nothing, answers: { who: { text: 'Any customer' }, when: { option: 'A' } }, axes: ['Cost'] });
   await page.prepare({ answers: { when: null }, axes: null });
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null, comments: {} });
+  assert.deepEqual(await page.prepared(), { ...nothing, answers: { who: { text: 'Any customer' } } });
   assert.doesNotMatch(JSON.stringify(await ok(['show', grilling])), /Any customer/);
   assert.equal(await ok(['wait', grilling, '1']), null);
   // What is sent is taken out, and the rest stays.
   await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
   await page.send([{ question: 'when', option: 'B' }]);
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: ['Cost'], comments: {} });
+  assert.deepEqual(await page.prepared(), { ...nothing, answers: { who: { text: 'Any customer' } }, axes: ['Cost'] });
   await page.send([], ['Cost']);
   assert.equal((await page.prepared()).axes, null);
   // Even when the page was still telling what it had before the send.
   await page.prepare({ answers: { when: { option: 'B' } }, axes: ['Cost'] });
-  assert.deepEqual(await page.prepared(), { answers: { who: { text: 'Any customer' } }, axes: null, comments: {} });
+  assert.deepEqual(await page.prepared(), { ...nothing, answers: { who: { text: 'Any customer' } } });
   // Only the page prepares.
   assert.equal((await fetch(new URL('/drafts', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
 });
