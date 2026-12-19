@@ -1,10 +1,11 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { accepted, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, lastVersion, merge } from './drafts.mjs';
+import { accepted, canAsk, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, lastVersion, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
-// Whether the decisions are on screen, over the question and its thread.
-let deciding = false;
+// What is on screen over the question and its thread: the 'decisions', what there
+// is to see before the 'end', or null.
+let over = null;
 // Whether its prototype is on screen, over the question and beside its thread;
 // the variant the user switched to, by question; and what they say that their next
 // comment is about: { variant }, with null for all of them, or null for the
@@ -23,13 +24,15 @@ let comments = Object.create(null);
 // The terms the user corrected and what they said of the ADRs, by id, not sent:
 // what changes of { name, definition, avoid }, and { version, approve } or { version, discard }.
 let corrections = Object.create(null), verdicts = Object.create(null);
+// The assumptions they want to decide, by id, not sent.
+let asks = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
 // The changes to it that the server may lack, as it takes them, or null; and
 // whether it is being told.
 let untold = null, telling = false;
-// The questions whose answer, those whose thread, and the terms and ADRs that are
-// on their way to the server, if any. Until they get there, or fail to, they can't be edited.
+// The questions whose answer, those whose thread, and the terms, ADRs and
+// assumptions that are on their way to the server, if any. Until they get there, or fail to, they can't be edited.
 let sending = null;
 // The blocks of the list the user folded or unfolded, and whether they hid it all.
 const unfolded = new Map();
@@ -39,7 +42,9 @@ let listHidden = false;
 const $ = id => document.getElementById(id);
 const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/, (gap, name) => values[name] ?? gap);
 const question = id => board.questions.find(q => q.id === id);
-const answerable = q => q.state === 'open' && !q.sent;
+// Once the user finishes, the board is only read.
+const isOver = () => board.finished || Boolean(board.finishing);
+const answerable = q => q.state === 'open' && !q.sent && !isOver();
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
@@ -47,14 +52,16 @@ const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUI
 const added = id => { const box = inBox(id); return unsent(id).filter(c => c.id !== box.id); };
 const written = id => unsent(id).filter(c => c.text.trim());
 const commented = () => board.questions.filter(q => written(q.id).length);
-const toSend = () => Object.keys(prepared).length + commented().flatMap(q => written(q.id)).length + Object.keys(corrections).length + Object.keys(verdicts).length + (preparedAxes ? 1 : 0);
-const canSend = () => board.connected && !sending;
+const toSend = () => Object.keys(prepared).length + commented().flatMap(q => written(q.id)).length + Object.keys(corrections).length + Object.keys(verdicts).length + Object.keys(asks).length + (preparedAxes ? 1 : 0);
+const canSend = () => board.connected && !sending && !isOver();
+// Why nothing can be sent without an agent.
+const away = () => t(board.paused ? 'isPaused' : 'noAgent');
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
 const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided');
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
-const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0);
-const adrsToAnswer = () => board.adrs.filter(a => a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
+const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
+const adrsToAnswer = () => board.adrs.filter(a => !isOver() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring and reopening are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
 const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.accept ? accepted(q.prototype, answer).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
@@ -85,6 +92,7 @@ const ICONS = {
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
   hasPrototype: 'M2 3h12v10H2zM2 6h12',
+  paused: 'M5.5 3.5v9M10.5 3.5v9',
 };
 ICONS.willDefer = ICONS.deferred;
 ICONS.willBuild = ICONS.willDiscardPrototype = ICONS.hasPrototype;
@@ -225,7 +233,7 @@ function showAnswer() {
 const moves = q => [moveButton(q), nextLink()];
 // Defers the question, or reopens it, and takes it back.
 function moveButton(q) {
-  if (q.sent || q.state === 'foreseen') return null;
+  if (q.sent || q.state === 'foreseen' || isOver()) return null;
   const move = q.state === 'open' ? 'defer' : 'reopen', ready = Boolean(prepared[q.id]?.[move]);
   return h('span', { class: 'move' }, ready && [icon(moveIn({ [move]: true })), t(moveIn({ [move]: true }))],
     h('button', { class: 'link', 'data-key': 'move', onclick: () => prepare(q.id, ready ? null : { [move]: true }) }, t(ready ? 'undo' : move)));
@@ -312,7 +320,7 @@ function showPrototype(again = false) {
 // What the options are rated on: the axes that are coming, or the way to change them.
 function ratedOn() {
   const axes = board.sentAxes ?? preparedAxes, name = board.axesProgress ?? 'prepared';
-  return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
+  return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && !isOver() && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
 }
 
 function editAxes() {
@@ -326,7 +334,7 @@ function editAxes() {
 
 // An update of the board fills the question again only if it changes it.
 let shown = null;
-const signature = () => JSON.stringify([selected, { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
+const signature = () => JSON.stringify([selected, isOver(), { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
 
 // ── The thread ── What was said about the question, what the user adds before
 // sending it, and the box they write in, which stays the same one. With a
@@ -355,7 +363,7 @@ function aims(q, locked) {
 
 let talk = { question: null, shows: null, ids: [] };
 function showThread() {
-  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
+  const q = question(selected), locked = isOver() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
   const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
   $('thread-title').textContent = t('thread');
   if (another) {
@@ -378,7 +386,7 @@ function showThread() {
   fill('thread-actions',
     h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
     h('button', { class: 'link', 'data-key': 'draw', 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('drawIt'), added: true } }) }, t('askDrawing')),
-    h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : t('noAgent'), board.connected && n > 1 && ` (${n})`));
+    h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : away(), board.connected && n > 1 && ` (${n})`));
 }
 
 const message = (m, q) => h('div', { class: `message by-${m.from}`, 'data-message': m.id },
@@ -403,50 +411,89 @@ function picture(svg) {
 
 // What is new in a thread is read once its question is on screen.
 function markRead() {
-  if (!deciding && question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
+  if (!over && question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
 }
 document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 
-// ── The decisions ── What was decided, in cards by topic, with the ADRs and the
-// glossary beside them. They take the place of the question and its thread.
+// ── The decisions, and the end ── What was decided, in cards by topic. Beside it,
+// the ADRs and the glossary or, before the user finishes, what the agent took as
+// given and what is left. They take the place of the question and its thread.
 const term = id => board.terms.find(one => one.id === id);
 const adr = id => board.adrs.find(one => one.id === id);
+const assumption = id => board.assumptions.find(one => one.id === id);
 const asCorrected = id => ({ ...term(id), ...(term(id).sent ?? corrections[id]) });
 const verdictIn = verdict => verdict.approve ? 'willApprove' : 'willDiscard';
 
-function reviewDecisions(open) {
-  const focused = $('decisions').contains(document.activeElement);
-  if (deciding === open) return;
-  deciding = open;
+function see(what) {
+  const focused = $('decisions').contains(document.activeElement), from = over;
+  if (over === what) return;
+  over = what;
   showDecisions();
-  if (focused) $('to-decisions').focus();
+  showSend();
+  if (focused) document.querySelector(from === 'end' ? '[data-key=to-end]' : '#to-decisions')?.focus();
   markRead();
 }
-$('to-decisions').addEventListener('click', () => { if (board) reviewDecisions(!deciding); });
+const toggle = what => see(over === what ? null : what);
+$('to-decisions').addEventListener('click', () => { if (board) toggle('decisions'); });
 
 const card = (name, title, n, ...children) => h('section', { class: `card ${name}` }, h('h3', {}, title, h('small', {}, n)), ...children);
 // Filled again only when it changes, so that a text being selected stays so.
 let decided = null;
 function showDecisions() {
   const questions = board.questions.filter(q => q.state === 'decided'), waits = adrsToAnswer().length > 0;
-  document.body.classList.toggle('deciding', deciding);
-  $('decisions').hidden = !deciding;
-  $('to-decisions').setAttribute('aria-expanded', String(deciding));
+  document.body.classList.toggle('deciding', Boolean(over));
+  $('decisions').hidden = !over;
+  $('to-decisions').setAttribute('aria-expanded', String(over === 'decisions'));
   $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('replied', t('adrWaits'))] : []));
-  const shows = JSON.stringify([board.questions.map(q => [q.id, q.state, q.progress]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, questions.map(q => prepared[q.id])]);
-  if (!deciding || decided === shows) return;
+  const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay(), Boolean(sending)]);
+  if (!over || decided === shows) return;
   decided = shows;
   const topics = [...new Set(questions.map(q => q.topic))].sort((a, b) => !a - !b);
   // The ones that wait for the user go first.
-  const adrs = [...board.adrs].sort((a, b) => (b.state === 'proposed') - (a.state === 'proposed'));
-  $('decisions').setAttribute('aria-label', t('decisions'));
+  const adrs = [...board.adrs].sort((a, b) => (b.state === 'proposed') - (a.state === 'proposed')), name = over === 'end' ? endName() : t('decisions');
+  $('decisions').setAttribute('aria-label', name);
   fill('decisions',
-    h('header', {}, h('h2', {}, t('decisions')), h('p', {}, t(board.writes ? 'written' : 'notWritten')), h('button', { class: 'link', 'data-key': 'back', onclick: () => reviewDecisions(false) }, t('back'))),
+    h('header', {}, h('h2', {}, name), over === 'decisions' && h('p', {}, t(board.writes ? 'written' : 'notWritten')), h('button', { class: 'link', 'data-key': 'back', onclick: () => see(null) }, t('back')), over === 'end' && ending()),
     h('div', { class: 'topics' }, !questions.length && h('p', {}, t('nothingDecided')),
       topics.map(topic => { const some = questions.filter(q => q.topic === topic); return card('topic', topic || t('otherTopics'), some.length, some.map(decision)); })),
-    h('div', { class: 'papers' },
+    h('div', { class: 'papers' }, over === 'end' ? leftovers() : [
       adrs.length > 0 && card('adrs', t('adrs'), adrs.length, adrs.map(showAdr)),
-      board.terms.length > 0 && card('terms', t('glossary'), board.terms.length, board.terms.map(showTerm))));
+      board.terms.length > 0 && card('terms', t('glossary'), board.terms.length, board.terms.map(showTerm))]));
+}
+
+const inState = state => board.questions.filter(q => q.state === state);
+const endName = () => t(board.finished ? 'isFinished' : inState('open').length ? 'pauseOrFinish' : 'finish');
+
+// What finishing does, what has to come before it, and the buttons. Once
+// finished, what comes next and the way to go on with the grilling.
+function ending() {
+  const open = inState('open').length, key = inState('open').filter(q => q.importance === 'key').length, n = toSend();
+  if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t('finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
+  if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), `${t('finishing')}. `, t(board.finishing)));
+  const first = n ? t('unsentFirst', { n }) : onItsWay() ? t('handledFirst') : null, ready = canSend() && !first;
+  return h('div', { class: 'ending' },
+    h('p', {}, open ? t('openNow', { n: open }) : t('nothingOpen')),
+    key > 0 && h('p', { class: 'warning' }, t('keyOpen', { n: key })),
+    first && h('p', { class: 'warning' }, first),
+    h('div', { class: 'moves' },
+      !board.paused && h('button', { class: 'other', 'data-key': 'pause', onclick: pause }, t('pause')),
+      h('button', { class: 'send', 'data-key': 'finish', 'aria-disabled': String(!ready), onclick: () => { if (ready) end({ finish: true }); } }, board.connected ? open ? t('finishDeferring', { n: open }) : t('finish') : away())));
+}
+
+function leftovers() {
+  const left = (name, title, questions) => questions.length > 0 && card(name, t(title), questions.length, questions.map(pointer)), adrs = board.adrs.filter(a => a.state === 'proposed');
+  return [
+    left('still-open', 'stillOpen', inState('open')),
+    board.assumptions.length > 0 && card('assumptions', t('assumptions'), board.assumptions.length, board.assumptions.map(showAssumption)),
+    adrs.length > 0 && card('adrs', t('unapproved'), adrs.length, !isOver() && h('p', {}, t('unapprovedHint')), adrs.map(showAdr)),
+    left('', 'neverAsked', inState('foreseen')), left('', 'deferred', inState('deferred'))];
+}
+const pointer = q => h('button', { class: 'decision', 'data-key': `left-${q.id}`, onclick: () => select(q.id) }, h('span', {}, h('small', {}, `Q${q.number}`), q.title), pill(q));
+
+function showAssumption(one) {
+  return h('article', { class: 'assumption' }, h('h4', {}, one.text), h('p', {}, one.why),
+    (one.sent || asks[one.id]) ? h('div', { class: 'moves' }, said(one, t('willAsk'), () => prepareAsk(one.id, null)))
+      : !isOver() && h('div', { class: 'moves' }, h('button', { class: 'link', 'data-key': `ask-${one.id}`, onclick: () => prepareAsk(one.id, true) }, t('decideIt'))));
 }
 
 function decision(q) {
@@ -470,7 +517,7 @@ function showAdr(a) {
     source(a.from), file(a),
     a.onHold && h('p', {}, `${t('missing')} `, spaced(a.from.map(question).filter(q => q.state !== 'decided').map(link), ' · ')),
     verdict ? h('div', { class: 'moves' }, said(a, t(verdictIn(verdict)), () => prepareVerdict(a.id, null)))
-      : ['proposed', 'discarded'].includes(a.state) && h('div', { class: 'moves' }, !a.onHold && answer('approve', { approve: true }), a.state === 'proposed' && answer('discard', { discard: true })));
+      : ['proposed', 'discarded'].includes(a.state) && !isOver() && h('div', { class: 'moves' }, !a.onHold && answer('approve', { approve: true }), a.state === 'proposed' && answer('discard', { discard: true })));
 }
 
 function showTerm(one) {
@@ -479,7 +526,7 @@ function showTerm(one) {
     avoid.length > 0 && h('p', { class: 'avoid' }, t('avoid'), avoid.map(word => h('s', {}, word))),
     source(one.from), file(one),
     h('div', { class: 'moves' }, changed && said(one, t(one.sent ? one.progress : 'corrected'), () => prepareCorrection(one.id, null)),
-      !one.sent && h('button', { class: 'link', 'data-key': `correct-${one.id}`, onclick: () => editTerm(one.id) }, t('correct'))));
+      !one.sent && !isOver() && h('button', { class: 'link', 'data-key': `correct-${one.id}`, onclick: () => editTerm(one.id) }, t('correct'))));
 }
 
 function editTerm(id) {
@@ -500,8 +547,8 @@ function editTerm(id) {
 
 // ── What the agent is doing ──
 function showAgent() {
-  const { working } = board, waits = onItsWay() > 0;
-  const status = !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(waits ? 'unread' : 'waiting');
+  const { working } = board, waits = onItsWay() > 0, ends = board.finishing ? 'finishing' : board.reopening ? 'goingOn' : board.finished ? 'isFinished' : null;
+  const status = board.paused ? t('isPaused') : ends && (board.connected || ends === 'isFinished') ? t(ends) : !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(waits ? 'unread' : board.proposesFinish ? 'proposesFinish' : 'waiting');
   document.body.classList.toggle('working', Boolean(working));
   // Screen readers say it each time it is filled, so only when it changes.
   if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
@@ -513,24 +560,33 @@ function showClock() {
 }
 setInterval(showClock, 1000);
 
-// With no agent, what happened, what becomes of the user's work and how to go
-// on. With nothing left to decide or to say, an agent that goes isn't missed.
-function showLost() {
-  const lost = !board.connected && (toSend() > 0 || board.unfinished), appears = lost && $('lost').hidden;
-  $('lost').hidden = !lost;
-  if (!lost) return;
-  const sent = onItsWay(), n = toSend();
-  fill('lost-work', sent > 0 && h('p', {}, icon('saved'), t('sentSaved', { n: sent })), n > 0 && h('p', {}, icon('prepared'), t('notSent', { n })));
-  // Screen readers say the warning each time it is filled, so only when it appears.
-  if (!appears) return;
-  fill('lost-what', icon('lost'), h('p', {}, h('strong', {}, t('noAgent')), ' ', t('noAgentWhy')));
+// What to type to the agent to go on with the grilling.
+function resumeCommand() {
   const command = h('code', {}, `/grill-board ${board.grilling}`);
   const copy = h('button', { class: 'link', onclick: async () => {
     // If the browser doesn't let it be copied, it is left selected.
     getSelection().selectAllChildren(command);
     if (await navigator.clipboard.writeText(command.textContent).then(() => true, () => false)) copy.textContent = t('copied');
   } }, t('copy'));
-  fill('resume', h('p', {}, t('resume')), h('div', {}, command, copy));
+  return h('div', { class: 'resume' }, h('p', {}, t('resume')), h('div', {}, command, copy));
+}
+
+// With no agent, what happened, what becomes of the user's work and how to go
+// on. Once the grilling is finished, an agent that goes isn't missed. Paused, it
+// is the user who sent it away, so nothing has failed.
+let told = null;
+function showLost() {
+  const why = board.paused ? 'isPaused' : !board.connected && (toSend() > 0 || board.unfinished) ? 'noAgent' : null, appears = why !== told;
+  told = why;
+  $('lost').hidden = !why;
+  $('lost').classList.toggle('paused', why === 'isPaused');
+  if (!why) return;
+  const sent = onItsWay(), n = toSend();
+  fill('lost-work', sent > 0 && h('p', {}, icon('saved'), t('sentSaved', { n: sent })), n > 0 && h('p', {}, icon('prepared'), t('notSent', { n })));
+  // Screen readers say the warning each time it is filled, so only when it appears.
+  if (!appears) return;
+  fill('lost-what', icon(board.paused ? 'paused' : 'lost'), h('p', {}, h('strong', {}, t(why)), ' ', t(board.paused ? 'pausedWhy' : 'noAgentWhy')));
+  fill('resume', resumeCommand());
 }
 
 // ── The footer and the review ──
@@ -538,11 +594,14 @@ function showSend() {
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = canSend() && n > 0;
   reviewing &&= n > 0;
   showLost();
+  const toEnd = h('button', { class: 'other', 'data-key': 'to-end', 'aria-expanded': String(over === 'end'), onclick: () => toggle('end') }, endName());
+  const goesOn = board.connected && !sending && !board.reopening;
   fill('footer',
-    h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
+    h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isOver() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     // Not disabled for the browser, which would take the focus off it.
-    h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(); } }, t(board.connected ? 'sendAll' : 'noAgent')));
+    h('div', { class: 'ends' }, toEnd, board.finished ? h('button', { class: 'send', 'data-key': 'go-on', 'aria-disabled': String(!goesOn), onclick: () => { if (goesOn) end({ reopen: true }); } }, t('goOn'))
+      : h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(); } }, board.connected ? t('sendAll') : away())));
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
@@ -551,8 +610,9 @@ function showSend() {
   fill('review', h('h2', {}, t('review')),
     rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
     commented().sort((a, b) => a.number - b.number).flatMap(q => written(q.id).map(c => row(`c-${c.id}`, [t('commentOn', { question: `Q${q.number} ${q.title}` }), onWhat(c.on)].filter(Boolean).join(' · '), c.text, () => select(q.id), () => removeComment(q.id, c)))),
-    Object.keys(corrections).map(id => ({ id, ...asCorrected(id) })).map(({ id, name, definition }) => row(`t-${id}`, t('correctionOf', { term: term(id).name }), `${name}: ${definition}`, () => reviewDecisions(true), () => prepareCorrection(id, null))),
-    Object.entries(verdicts).map(([id, verdict]) => row(`a-${id}`, t('adrNamed', { title: adr(id).title }), t(verdictIn(verdict)), () => reviewDecisions(true), () => prepareVerdict(id, null))),
+    Object.keys(corrections).map(id => ({ id, ...asCorrected(id) })).map(({ id, name, definition }) => row(`t-${id}`, t('correctionOf', { term: term(id).name }), `${name}: ${definition}`, () => see('decisions'), () => prepareCorrection(id, null))),
+    Object.entries(verdicts).map(([id, verdict]) => row(`a-${id}`, t('adrNamed', { title: adr(id).title }), t(verdictIn(verdict)), () => see('decisions'), () => prepareVerdict(id, null))),
+    Object.keys(asks).map(id => row(`s-${id}`, assumption(id).text, t('willAsk'), () => see('end'), () => prepareAsk(id, null))),
     preparedAxes && row('axes', t('axes'), preparedAxes.join(', '), editAxes, () => prepareAxes(board.axes)));
 }
 
@@ -565,7 +625,7 @@ function goTo(id) {
 
 function select(id) {
   goTo(id);
-  reviewDecisions(false);
+  see(null);
   showQuestion();
   showThread();
   showList();
@@ -573,7 +633,7 @@ function select(id) {
 }
 
 const storeKey = () => `grill-board ${board.id}`;
-const keepHere = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes, comments, corrections, adrs: verdicts, untold }));
+const keepHere = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes, comments, corrections, adrs: verdicts, asks, untold }));
 const keptHere = () => JSON.parse(localStorage.getItem(storeKey()));
 
 function keep(change) {
@@ -602,12 +662,12 @@ async function tellServer() {
   telling = false;
 }
 
-function usePrepared({ answers, axes, comments: kept, corrections: terms, adrs }) {
+function usePrepared({ answers, axes, comments: kept, corrections: terms, adrs, asks: wanted }) {
   comments = Object.assign(Object.create(null), kept);
   for (const id of Object.keys(comments)) leaveComments(id, (commentId, comment) => comment);
   // What the user undid is kept as null.
   const given = all => Object.assign(Object.create(null), Object.fromEntries(Object.entries(all ?? {}).filter(([, one]) => one)));
-  [prepared, corrections, verdicts] = [answers, terms, adrs].map(given);
+  [prepared, corrections, verdicts, asks] = [answers, terms, adrs, wanted].map(given);
   preparedAxes = axes;
 }
 
@@ -663,7 +723,7 @@ function prepareAxes(names) {
   showSend();
 }
 
-// What the user says of a term or an ADR, or null to take it back.
+// What the user says of a term, an ADR or an assumption, or null to take it back.
 function prepareOn(kind, kept, id, given) {
   if (sending?.[kind].includes(id)) return;
   if (given) kept[id] = given; else delete kept[id];
@@ -674,25 +734,39 @@ function prepareOn(kind, kept, id, given) {
 }
 const prepareCorrection = (id, changed) => prepareOn('corrections', corrections, id, changed && canCorrect(term(id), changed) ? changed : null);
 const prepareVerdict = (id, verdict) => prepareOn('adrs', verdicts, id, verdict);
+const prepareAsk = (id, asked) => prepareOn('asks', asks, id, asked);
 
 // Everything prepared, or only the thread of one question.
 async function send(only) {
   const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer })), threads = only ? [only] : commented().map(q => q.id);
   const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text, on: c.on })));
   const corrected = only ? [] : Object.entries(corrections).map(([id, changed]) => ({ term: id, ...changed })), judged = only ? [] : Object.entries(verdicts).map(([id, verdict]) => ({ adr: id, ...verdict }));
-  const show = () => { showAnswer(); showThread(); showSend(); };
-  sending = { answers: answers.map(a => a.question), threads, corrections: corrected.map(c => c.term), adrs: judged.map(a => a.adr) };
+  const wanted = only ? [] : Object.keys(asks);
+  await deliver('sends', { answers, comments: toSay, corrections: corrected, adrs: judged, asks: wanted, axes: (!only && preparedAxes) || undefined },
+    { answers: answers.map(a => a.question), threads, corrections: corrected.map(c => c.term), adrs: judged.map(a => a.adr), asks: wanted });
+}
+// Once sent, the board comes back with all of it, which is what takes it out of
+// what is prepared.
+async function deliver(path, body, parts) {
+  const show = () => { showAnswer(); showThread(); showDecisions(); showSend(); };
+  sending = { answers: [], threads: [], corrections: [], adrs: [], asks: [], ...parts };
   show();
-  const response = await post('sends', { answers, comments: toSay, corrections: corrected, adrs: judged, axes: (!only && preparedAxes) || undefined });
-  // Once sent, the board comes back with all of it, which is what takes it out
-  // of what is prepared.
+  const response = await post(path, body);
   sending = null;
   failed = !response?.ok;
   show();
 }
+// Finishes the grilling, or opens it again.
+const end = given => deliver('sends', given);
+async function pause() {
+  await deliver('pause', {});
+  if (!failed) see(null);
+}
 
 function update(next) {
   const first = !board, was = !first && question(selected)?.state;
+  // Once it goes on, the question is back on screen.
+  if (board?.finished && !next.finished && over === 'end') over = null;
   board = next;
   document.documentElement.lang = board.language;
   document.documentElement.dir = new Intl.Locale(board.language).getTextInfo?.().direction ?? 'ltr';
@@ -711,6 +785,7 @@ function update(next) {
   for (const id of Object.keys(comments)) leaveComments(id, commentId => question(id) && !question(id).thread.some(m => m.id === commentId));
   for (const id of Object.keys(corrections)) if (!canCorrect(term(id), corrections[id])) delete corrections[id];
   for (const id of Object.keys(verdicts)) if (!canJudge(adr(id), verdicts[id])) delete verdicts[id];
+  for (const id of Object.keys(asks)) if (!canAsk(assumption(id))) delete asks[id];
   tellServer();
   // Once the question on screen is decided, the next one to answer takes its
   // place, unless the user is in its thread.
@@ -721,6 +796,8 @@ function update(next) {
   showToggle();
   showAgent();
   showList();
+  // One that is finished opens on how it ended.
+  if (first && board.finished) over = 'end';
   showDecisions();
   showSend();
   markRead();
@@ -728,7 +805,7 @@ function update(next) {
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (reviewing) { reviewing = false; showSend(); } else if (deciding) reviewDecisions(false); else if (looking) look(false);
+  if (reviewing) { reviewing = false; showSend(); } else if (over) see(null); else if (looking) look(false);
 });
 document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes, #term')) { reviewing = false; showSend(); } });
 
@@ -756,5 +833,5 @@ events.addEventListener('message', e => update(JSON.parse(e.data)));
 // same address. The browser goes on trying by itself.
 events.addEventListener('error', () => {
   const saved = all => all.map(one => ({ ...one, progress: one.progress && 'saved' }));
-  if (board?.connected) update({ ...board, connected: false, working: null, axesProgress: board.axesProgress && 'saved', questions: saved(board.questions).map(q => ({ ...q, thread: saved(q.thread) })), terms: saved(board.terms), adrs: saved(board.adrs) });
+  if (board?.connected) update({ ...board, connected: false, working: null, ...Object.fromEntries(['axesProgress', 'finishing', 'reopening'].map(name => [name, board[name] && 'saved'])), questions: saved(board.questions).map(q => ({ ...q, thread: saved(q.thread) })), terms: saved(board.terms), adrs: saved(board.adrs), assumptions: saved(board.assumptions) });
 });

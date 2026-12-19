@@ -97,7 +97,7 @@ The local page where a grilling takes place: its questions, their threads, its p
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
-What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, prototypes to build or discard, other axes, corrections to terms, ADRs to approve or discard, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
+What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, prototypes to build or discard, other axes, corrections to terms, ADRs to approve or discard, assumptions to turn into questions, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open. Finishing the grilling, or opening it again, is a send of its own.
 _Avoid_: submission, batch, message
 
 **Thread**:
@@ -140,10 +140,18 @@ _Avoid_: undo, revert, change the answer
 An ADR the agent suggests on the board, with the text it would have. It is written in the repo only once the user approves that text, and another text needs another approval. Glossary terms need none: they are written as they are agreed, and the user corrects them.
 _Avoid_: draft ADR, pending ADR
 
+**Pause**:
+Leaving a grilling for another day, which only the user does, from the board. It changes no question: the agent stops waiting, and the grilling goes on when one is back.
+_Avoid_: stop, suspend, close
+
+**Finish**:
+Ending a grilling, which only the user does, from the board; the agent can propose it once nothing is open. The open questions become deferred, and the board is only read from then on. The user can open the grilling again, and with it only the questions that finishing deferred.
+_Avoid_: close, complete, confirm
+
 **Split-off question**:
 A question taken out of a grilling to be decided in one of its own, always in another session. The spec of the first grilling lists it as out of scope.
 _Avoid_: sub-grilling, child grilling, deferred question
 
 **Assumption**:
-Something the agent took as given without asking, shown to the user before the grilling ends so they can turn it into a question.
+Something the agent took as given without asking, shown to the user before they finish the grilling so they can turn it into a question.
 _Avoid_: default, implicit decision

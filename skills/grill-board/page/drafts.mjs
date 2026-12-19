@@ -2,14 +2,15 @@
 
 // What the user has prepared and not sent, and how a change to it joins what was
 // kept. The page and the server keep it the same way: the answers by question,
-// the comments by question and id, the terms corrected and the ADRs answered by
-// id, and the axes. A change has only what changed, with null for what the user
+// the comments by question and id, the terms corrected, the ADRs answered and the
+// assumptions to decide by id, and the axes. A change has only what changed, with null for what the user
 // undid, so that the rest can come from elsewhere.
 export const merge = (kept, change) => ({
   ...kept, ...change,
   answers: { ...kept?.answers, ...change?.answers },
   corrections: { ...kept?.corrections, ...change?.corrections },
   adrs: { ...kept?.adrs, ...change?.adrs },
+  asks: { ...kept?.asks, ...change?.asks },
   comments: Object.fromEntries(Object.keys({ ...kept?.comments, ...change?.comments }).map(id => [id, { ...kept?.comments?.[id], ...change?.comments?.[id] }])),
 });
 
@@ -41,3 +42,6 @@ export const canCorrect = (term, changed) => Boolean(term) && !term.sent && Obje
 // one whose question is in the air.
 export const isAbout = (verdict, { state, version, onHold }) => verdict.version === version && !(verdict.approve && onHold) && (state === 'proposed' || (state === 'discarded' && Boolean(verdict.approve)));
 export const canJudge = (adr, verdict) => Boolean(adr) && !adr.sent && isAbout(verdict, adr);
+
+// Whether the user can still ask to decide an assumption.
+export const canAsk = assumption => Boolean(assumption) && !assumption.sent;
