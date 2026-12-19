@@ -91,7 +91,7 @@ const answerOf = ({ option, text }) => option ? { option } : { text };
 const sendWith = (record, isIt) => record.sends.find(s => !s.handled && isIt(s));
 const sendOf = (record, id) => sendWith(record, s => s.answers.some(a => a.question === id));
 const sendOfAxes = record => sendWith(record, s => s.axes);
-const progressOf = s => !s ? null : s.taken ? 'working' : 'queued';
+const progressOf = (s, { connected, working }) => !s ? null : s.taken && working ? 'working' : s.taken || !connected ? 'saved' : 'queued';
 
 function sentAnswer(record, id) {
   const answer = sendOf(record, id)?.answers.find(a => a.question === id);
@@ -127,6 +127,7 @@ function handle(record) {
 }
 
 export const hasSend = record => Boolean(firstUnhandled(record));
+export const isTaken = record => Boolean(firstUnhandled(record)?.taken);
 
 // The agent takes the send it has to handle: the same one until it publishes
 // that it has. Reading it again starts the work on it over.
@@ -293,8 +294,10 @@ function rounds(record) {
   });
 }
 
-// The record as the page and the agent read it.
-export function view(record) {
+// The record as the page and the agent read it. `agent` says whether one is
+// connected and whether one works on the send that was taken. If nobody does, it
+// is saved for the next one.
+export function view(record, agent = { connected: false, working: false }) {
   return {
     id: record.id,
     title: record.title,
@@ -303,9 +306,9 @@ export function view(record) {
     texts: { ...shippedTexts('en'), ...shippedTexts(record.language), ...record.texts },
     axes: record.axes,
     sentAxes: sendOfAxes(record)?.axes ?? null,
-    axesProgress: progressOf(sendOfAxes(record)),
-    working: firstUnhandled(record)?.taken ?? null,
+    axesProgress: progressOf(sendOfAxes(record), agent),
+    working: (agent.working && firstUnhandled(record)?.taken) || null,
     rounds: rounds(record),
-    questions: record.questions.map(question => ({ ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id)) })),
+    questions: record.questions.map(question => ({ ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent) })),
   };
 }

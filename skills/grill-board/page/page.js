@@ -24,6 +24,7 @@ const question = id => board.questions.find(q => q.id === id);
 const open = () => board.questions.filter(q => q.state === 'open');
 const answerable = q => q.state === 'open' && !q.sent;
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
+const toSend = () => Object.keys(prepared).length + (preparedAxes ? 1 : 0);
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
 const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided');
 const words = (q, answer) => answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
@@ -44,6 +45,8 @@ const ICONS = {
   decided: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M5.2 8.3l2 2 3.7-4.2',
   working: 'M13.8 8A5.8 5.8 0 118 2.2',
   queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
+  saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
+  lost: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M3.6 3.6l8.8 8.8',
   undo: 'M4 4l8 8M12 4l-8 8',
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
@@ -199,7 +202,7 @@ const signature = () => JSON.stringify([selected, question(selected), ...[...que
 // ── What the agent is doing ──
 function showAgent() {
   const { working } = board, unread = board.sentAxes || open().some(q => q.sent);
-  const status = working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(unread ? 'unread' : 'waiting');
+  const status = !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(unread ? 'unread' : 'waiting');
   document.body.classList.toggle('working', Boolean(working));
   // Screen readers say it each time it is filled, so only when it changes.
   if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
@@ -211,15 +214,36 @@ function showClock() {
 }
 setInterval(showClock, 1000);
 
+// With no agent, what happened, what becomes of the user's work and how to go
+// on. With nothing left to decide, an agent that goes isn't missed.
+function showLost() {
+  const lost = !board.connected && board.questions.some(q => ['open', 'foreseen'].includes(q.state)), appears = lost && $('lost').hidden;
+  $('lost').hidden = !lost;
+  if (!lost) return;
+  const sent = open().filter(q => q.sent).length + (board.sentAxes ? 1 : 0), n = toSend();
+  fill('lost-work', sent > 0 && h('p', {}, icon('saved'), t('sentSaved', { n: sent })), n > 0 && h('p', {}, icon('prepared'), t('notSent', { n })));
+  // Screen readers say the warning each time it is filled, so only when it appears.
+  if (!appears) return;
+  fill('lost-what', icon('lost'), h('p', {}, h('strong', {}, t('noAgent')), ' ', t('noAgentWhy')));
+  const command = h('code', {}, `/grill-board ${board.grilling}`);
+  const copy = h('button', { class: 'link', onclick: async () => {
+    // If the browser doesn't let it be copied, it is left selected.
+    getSelection().selectAllChildren(command);
+    if (await navigator.clipboard.writeText(command.textContent).then(() => true, () => false)) copy.textContent = t('copied');
+  } }, t('copy'));
+  fill('resume', h('p', {}, t('resume')), h('div', {}, command, copy));
+}
+
 // ── The footer and the review ──
 function showSend() {
-  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = rows.length + (preparedAxes ? 1 : 0);
+  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = board.connected && !sending && n > 0;
   reviewing &&= n > 0;
+  showLost();
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : left ? t('unanswered', { n: left }) : t('allAnswered')),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     // Not disabled for the browser, which would take the focus off it.
-    h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(Boolean(sending) || !n), onclick: () => { if (!sending && n) send(); } }, t('sendAll')));
+    h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(); } }, t(board.connected ? 'sendAll' : 'noAgent')));
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
@@ -353,4 +377,11 @@ addEventListener('storage', e => {
 
 // What the server has of what was prepared, read once, when the page opens.
 const drafts = await fetch('drafts').then(response => response.ok ? response.json() : null).catch(() => null);
-new EventSource('events').addEventListener('message', e => update(JSON.parse(e.data)));
+const events = new EventSource('events');
+events.addEventListener('message', e => update(JSON.parse(e.data)));
+// Without the server there is no agent either, until one starts it again at the
+// same address. The browser goes on trying by itself.
+events.addEventListener('error', () => {
+  const saved = progress => progress && 'saved';
+  if (board?.connected) update({ ...board, connected: false, working: null, axesProgress: saved(board.axesProgress), questions: board.questions.map(q => ({ ...q, progress: saved(q.progress) })) });
+});

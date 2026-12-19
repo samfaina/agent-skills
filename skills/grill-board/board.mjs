@@ -16,6 +16,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { isAlive } from './alive.mjs';
 import { create, listed, Refused, view } from './record.mjs';
 
 const print = value => console.log(JSON.stringify(value, null, 2));
@@ -100,9 +101,13 @@ async function serverOf(folder) {
   throw new Refused(`The board's server didn't start. Its log is ${logFile}`);
 }
 
+// The process of the agent's session, which Claude Code tells its commands, so
+// that the server notices when it closes. Without one it goes by the agent's silence.
+const session = isAlive(Number(process.env.CLAUDE_PID) || NaN) ? process.env.CLAUDE_PID : '';
+
 async function ask(folder, path, input) {
   const url = new URL(path, await serverOf(folder));
-  const response = await fetch(url, input && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+  const response = await fetch(url, input && { method: 'POST', headers: { 'content-type': 'application/json', 'grill-board-session': session }, body: JSON.stringify(input) });
   const answer = await response.json();
   if (!response.ok) throw new Refused(answer.error);
   return answer;
@@ -126,6 +131,8 @@ function openBrowser(url) {
 
 async function openBoard(folder) {
   const url = await serverOf(folder);
+  // So that the page doesn't open saying that there is no agent.
+  await ask(folder, 'agent/hello', {});
   openBrowser(url);
   print({ grilling: basename(folder), url });
 }
