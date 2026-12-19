@@ -14,7 +14,7 @@
   "decided": "Decidida",
   "prepared": "Respondida, sin enviar",
   "sent": "Enviada. Quedará decidida cuando el agente la lea",
-  "agentWaits": "El agente espera tus respuestas",
+  "waiting": "Esperando tus respuestas",
   "agentHasSend": "El agente tiene tus respuestas",
   "unanswered": "Sin responder: {n}",
   "allAnswered": "Todo respondido",

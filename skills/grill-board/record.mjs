@@ -28,7 +28,7 @@ export function create(input) {
   if (!isText(title)) refuse('The grilling needs a title.');
   checkTexts(language, texts);
   if (!isList(questions) || !questions.length) refuse('The first round needs at least one question.');
-  return publish({ id: randomUUID(), title, language, texts, numbered: 0, questions: [], sends: [] }, { questions });
+  return publish({ id: randomUUID(), title, language, texts, lastNumber: 0, questions: [], sends: [] }, { questions });
 }
 
 // ── The page's fixed texts ── The skill ships some languages, and the agent
@@ -99,10 +99,13 @@ export function nextSend(before) {
 }
 
 // ── What the agent publishes ──
-function readQuestion(input) {
+function readQuestion(input, old) {
   const what = `Question "${input?.id}"`;
   onlyFields(what, input, ['id', 'title', 'body', 'options', 'recommended', 'dependsOn'], ONLY_THE_USER);
-  const { id, title, body = '', options = [], recommended = null, dependsOn = [] } = input;
+  // Rewriting a question keeps what is left out, but new options need their own
+  // recommendation.
+  const { recommended: oldRecommended, ...rest } = old ?? {};
+  const { id, title, body = '', options = [], recommended = input.options ? null : oldRecommended ?? null, dependsOn = [] } = { ...rest, ...input };
   if (!isText(id)) refuse('Every question needs an id.');
   if (!isText(title)) refuse(`${what} needs a title.`);
   if (typeof body !== 'string') refuse(`${what}: its body must be a text.`);
@@ -132,27 +135,27 @@ function checkDependencies(record) {
 
 export function publish(before, input) {
   onlyFields('What you publish', input, ['send', 'questions', 'drop'], ONLY_THE_USER);
-  const record = structuredClone(before), { send: handled, questions = [], drop = [] } = input;
+  const record = structuredClone(before), { send: handledSend, questions = [], drop = [] } = input;
   if (!isList(questions) || !isList(drop)) refuse('"questions" and "drop" must be lists.');
-  if (handled !== undefined) {
+  if (handledSend !== undefined) {
     const next = firstUnhandled(record);
-    if (next?.id !== handled) refuse(`There is no send "${handled}" to handle. ${next ? `The one to handle is "${next.id}".` : 'All of them are handled.'}`);
+    if (next?.id !== handledSend) refuse(`There is no send "${handledSend}" to handle. ${next ? `The one to handle is "${next.id}".` : 'All of them are handled.'}`);
     handle(record);
   }
   for (const id of drop) {
     if (!idsIn(record, 'foreseen').includes(id)) refuse(`Question "${id}" can't be dropped: it isn't a foreseen question.`);
     record.questions.splice(record.questions.indexOf(find(record, id)), 1);
   }
-  for (const question of questions.map(readQuestion)) {
-    const old = find(record, question.id);
-    if (!old) record.questions.push({ number: ++record.numbered, round: null, decision: null, ...question });
+  for (const given of questions) {
+    const old = find(record, given?.id), question = readQuestion(given, old);
+    if (!old) record.questions.push({ number: ++record.lastNumber, round: null, decision: null, ...question });
     else if (stateOf(old) === 'foreseen') Object.assign(old, question);
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
   checkDependencies(record);
   // What opens without a send joins the round the user is answering, if any.
   const last = Math.max(0, ...record.questions.map(q => q.round));
-  const joins = handled === undefined && record.questions.some(q => q.round === last && stateOf(q) === 'open');
+  const joins = handledSend === undefined && record.questions.some(q => q.round === last && stateOf(q) === 'open');
   for (const question of ready(record)) {
     if (!question.options.length) refuse(`Question "${question.id}" opens now, so it needs options and the one you recommend.`);
     question.round = joins ? last : last + 1;

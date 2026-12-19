@@ -3,7 +3,7 @@
 let board = null, selected = null, reviewing = false, failed = false, sending = false;
 // What is prepared, by question: { option } or { text }. The browser keeps it
 // until it is sent, so a reload loses nothing.
-let prepared = {};
+let prepared = Object.create(null);
 
 // ── Pieces ──
 const $ = id => document.getElementById(id);
@@ -11,7 +11,7 @@ const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/, (gap, name
 const question = id => board.questions.find(q => q.id === id);
 const open = () => board.questions.filter(q => q.state === 'open');
 const answerable = q => q.state === 'open' && !q.sent;
-const toAnswer = () => open().filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
+const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
 const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided');
 const words = (q, answer) => answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
@@ -86,7 +86,7 @@ function showQuestion() {
     h('div', { class: 'scroll' }, h('div', { class: 'column' },
       h('p', { class: 'number' }, `Q${q.number}`), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q),
       q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
-        : [given && h('p', { class: `given ${q.state}` }, icon(q.sent ? 'sent' : 'decided', t(q.sent ? 'sent' : 'decided')), words(q, given)),
+        : [given && h('p', { class: `given ${q.state}` }, stateIcon(q), words(q, given)),
           h('div', { class: 'options' }, q.options.map(option))])),
     h('div', { class: 'actions' }, h('div', { class: 'column' },
       answerable(q) && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
@@ -113,7 +113,7 @@ const signature = () => JSON.stringify([selected, question(selected), ...[...que
 function showSend() {
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length;
   reviewing &&= rows.length > 0;
-  $('status').textContent = t(open().some(q => q.sent) ? 'agentHasSend' : 'agentWaits');
+  $('status').textContent = t(open().some(q => q.sent) ? 'agentHasSend' : 'waiting');
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : left ? t('unanswered', { n: left }) : t('allAnswered')),
     rows.length > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n: rows.length })),
@@ -132,7 +132,8 @@ function select(id) {
   showList();
 }
 
-const store = () => localStorage.setItem(`grill-board ${board.id}`, JSON.stringify(prepared));
+const storeKey = () => `grill-board ${board.id}`;
+const store = () => localStorage.setItem(storeKey(), JSON.stringify(prepared));
 
 function prepare(id, answer, typing = false) {
   if (answer) prepared[id] = answer; else delete prepared[id];
@@ -163,7 +164,7 @@ function update(next) {
   document.documentElement.dir = new Intl.Locale(board.language).getTextInfo?.().direction ?? 'ltr';
   document.title = $('title').textContent = board.title;
   $('list').setAttribute('aria-label', t('questions'));
-  if (first) prepared = JSON.parse(localStorage.getItem(`grill-board ${board.id}`)) ?? {};
+  if (first) Object.assign(prepared, JSON.parse(localStorage.getItem(storeKey())));
   for (const id of Object.keys(prepared)) if (!question(id) || !answerable(question(id))) delete prepared[id];
   store();
   // Once the question on screen is decided, the next one to answer takes its place.

@@ -80,8 +80,8 @@ async function serverOf(folder) {
   let gone = false;
   child.on('exit', () => { gone = true; }).on('error', () => { gone = true; }).unref();
   // One that exits may have found that another command's server was there first.
-  for (let last = false, end = Date.now() + 15_000; !last; await sleep(50)) {
-    last = gone || Date.now() > end;
+  for (let lastTry = false, end = Date.now() + 15_000; !lastTry; await sleep(50)) {
+    lastTry = gone || Date.now() > end;
     const url = await address(folder);
     if (url) return url;
   }

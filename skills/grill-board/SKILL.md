@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `grill-board` themselves.
 
-The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, the answers they hand you at once, wakes you up. Only a send decides a question.
+The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, the answers they hand you at once, wakes you up. Only a send decides a question, and only the page sends: everything you do on the board goes through `board.mjs`.
 
 Whatever the user wrote after the skill name is the idea to grill them about. With nothing, ask for it and wait.
 
@@ -79,8 +79,8 @@ node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
 EOF
 ```
 
-- `send` says this send is handled. The board then decides its questions and opens the ones that waited for them, as the next round.
-- `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`. Give every question in `opens` its final wording and its options here, in view of the answers.
+- `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
+- `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless.
 - An answer in the user's own words may leave something unsettled, or ask you something. Reply or ask what is missing in a new question that depends on it.
 

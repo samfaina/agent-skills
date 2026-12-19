@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -92,7 +92,7 @@ async function openPage(url) {
   page.until = check => until(() => page.board && check(page.board) && page.board, `the page to show ${check}`);
   page.question = id => page.board.questions.find(q => q.id === id);
   page.states = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.state]));
-  page.send = answers => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers }) });
+  page.send = answers => fetch(new URL('/sends', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin }, body: JSON.stringify({ answers }) });
   await page.until(() => true);
   return page;
 }
@@ -175,6 +175,19 @@ test('the agent adds questions nobody foresaw, and rewrites or drops the foresee
   assert.equal(page.question('lost').title, 'Who claims a parcel lost after the scan?');
 });
 
+test('rewriting a foreseen question keeps what it leaves out', async () => {
+  const { ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, { id: 'mails', title: 'Which emails?', body: 'Today, none.', dependsOn: ['lost'] }] });
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  const published = await ok(['publish', grilling], { send, questions: [{ id: 'lost', title: 'Who claims it?' }, { id: 'mails', options: options('Two', 'One'), recommended: 'A' }] });
+  assert.deepEqual([published.opened, published.foreseen], [['lost'], ['mails']]);
+  await page.until(() => page.question('lost').state === 'open');
+  assert.deepEqual([page.question('lost').title, page.question('lost').options, page.question('lost').dependsOn], ['Who claims it?', lost.options, ['when']]);
+  assert.deepEqual([page.question('mails').title, page.question('mails').body, page.question('mails').dependsOn], ['Which emails?', 'Today, none.', ['lost']]);
+  // New options need their own recommendation.
+  assert.match(await refused(['publish', grilling], { questions: [{ id: 'mails', options: options('Three') }] }), /recommended/);
+});
+
 test('only what the user sent decides a question', async () => {
   const { ok, refused, grilling, page } = await begin();
   for (const field of [{ state: 'decided' }, { decision: { option: 'B' } }, { answer: 'B' }, { sent: { option: 'B' } }]) {
@@ -228,15 +241,15 @@ test('the agent is told what is wrong with a question, and nothing is published'
   assert.equal(page.board.questions.length, 3);
 
   // A foreseen question can go without options until it opens.
-  await ok(['publish', grilling], { questions: [{ id: 'lost', title: 'Who claims it?', dependsOn: ['when'] }] });
+  await ok(['publish', grilling], { questions: [{ id: 'mails', title: 'Which emails?', dependsOn: ['when'] }] });
   // Nor does an option need a detail.
   await ok(['publish', grilling], { questions: [{ ...late, options: [{ key: 'A', title: 'Refuse it' }] }] });
   await page.until(() => page.question('late'));
   assert.deepEqual(page.question('late').options, [{ key: 'A', title: 'Refuse it', detail: '' }]);
   await page.send([{ question: 'when', option: 'B' }]);
   const { send } = await ok(['wait', grilling]);
-  assert.match(await refused(['publish', grilling], { send }), /"lost".*options/);
-  assert.deepEqual((await ok(['publish', grilling], { send, questions: [lost] })).opened, ['lost']);
+  assert.match(await refused(['publish', grilling], { send }), /"mails".*options/);
+  assert.deepEqual((await ok(['publish', grilling], { send, questions: [{ id: 'mails', options: options('Two'), recommended: 'A' }] })).opened, ['lost', 'mails']);
 });
 
 test('requests for another host or from another site are rejected', async () => {
@@ -257,6 +270,8 @@ test('requests for another host or from another site are rejected', async () => 
     assert.equal(await status({ 'sec-fetch-site': 'same-site' }, path), 403);
     assert.equal(await status({ origin: 'http://localhost:3000' }, path), 403);
   }
+  // Only a browser says where it comes from, so a command can't send for the user.
+  assert.equal(await status({ 'content-type': 'application/json' }, '/sends', 'POST'), 403);
   // A plain form can post without saying it is JSON.
   assert.equal(await status({ 'content-type': 'text/plain' }, '/sends', 'POST'), 415);
 
@@ -306,6 +321,20 @@ test('commands that find the server gone at the same time end up with one', asyn
   await Promise.all([ok(['show', grilling]), ok(['show', grilling]), ok(['publish', grilling], { questions: [cents] }), ok(['wait', grilling, '1'])]);
   assert.equal((await ok(['show', grilling])).questions.length, 4);
   assert.equal((await openPage(url)).question('cents').state, 'open');
+});
+
+test('a board whose port was taken meanwhile moves to another', async () => {
+  const { ok, url, grilling, page } = await begin();
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  // It takes connections and never answers.
+  const sockets = [], squatter = createServer(socket => sockets.push(socket.on('error', () => {}))).listen(new URL(url).port, '127.0.0.1');
+  try {
+    assert.equal((await ok(['show', grilling])).title, returns.title);
+  } finally {
+    squatter.close();
+    sockets.forEach(socket => socket.destroy());
+  }
 });
 
 test('wait ends with nothing after the seconds it is given', async () => {

@@ -51,6 +51,8 @@ const routes = {
     response.on('close', () => pages.delete(response));
   },
   'POST /sends': async (request, response) => {
+    // A browser always says where a POST comes from, and the agent's commands don't.
+    if (!request.headers.origin) return json(response, 403, { error: 'Only the page can send.' });
     const input = await readJson(request);
     save(send(record, input));
     json(response, 200, { send: record.sends.at(-1).id });
@@ -109,7 +111,7 @@ server.on('listening', () => writeFileSync(addressFile, JSON.stringify({ port: s
 // at once, and then that one stays; or by something else, and then any port will do.
 const port = existsSync(addressFile) ? JSON.parse(readFileSync(addressFile, 'utf8')).port : 0;
 server.once('error', async () => {
-  const holder = await fetch(`http://127.0.0.1:${port}/agent/grilling`).then(answer => answer.json()).catch(() => null);
+  const holder = await fetch(`http://127.0.0.1:${port}/agent/grilling`, { signal: AbortSignal.timeout(2000) }).then(answer => answer.json()).catch(() => null);
   if (holder?.folder === folder) process.exit();
   server.listen(0, '127.0.0.1');
 });

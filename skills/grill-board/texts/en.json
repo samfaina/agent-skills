@@ -14,7 +14,7 @@
   "decided": "Decided",
   "prepared": "Answered, not sent",
   "sent": "Sent. It is decided once the agent has read it",
-  "agentWaits": "The agent is waiting for your answers",
+  "waiting": "Waiting for your answers",
   "agentHasSend": "The agent has your answers",
   "unanswered": "Unanswered: {n}",
   "allAnswered": "Everything is answered",
