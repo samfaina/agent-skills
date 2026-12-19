@@ -120,7 +120,7 @@ EOF
 
 A question the user was already asked stays as it is, apart from its ratings when the axes change, until they reopen it, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
-Then wait for the next send, as in step 4. Repeat until nothing is open or foreseen, as `publish` tells you. What it lists in `onHold` waits for a deferred question, so it isn't left to decide.
+Then wait for the next send, as in step 4. Repeat until `publish` tells you that nothing is `open` or `foreseen` and `nextSend` is `null`: otherwise the user has sent something else meanwhile. What it lists in `onHold` waits for a deferred question, so it isn't left to decide.
 
 ### Threads
 
@@ -135,14 +135,14 @@ Every question has a thread, where the user asks and comments without deciding a
 
 - Give each question in `comments` one reply, which covers everything said there, in plain text. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
 - **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
-- When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and say so in the reply.
+- When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and ask in the reply to defer the old one.
 - **Drawings:** when the user asks for one, put it in `drawing`. When words fall short, such as for a flow, a layout or how parts relate, offer one in the reply and draw it once they ask. It is an SVG with `xmlns` and `viewBox`, shown as an image over white: about 400 wide, with text of 14 or more, everything inside the `viewBox`, and no scripts, links or outside files. Use single quotes for its attributes, so that they need no escaping in JSON, and write `&amp;` and `&lt;` in its texts.
 
 ### Deferred and reopened questions
 
 Only the user defers a question or reopens it, from the page. You can suggest either in its thread.
 
-- **Deferred:** go on without it, and don't ask it again or take an answer for granted. Each foreseen question that waits for it stays in `onHold`. When one can be asked without that answer, rewrite it with a `dependsOn` that leaves the deferred one out. The rest open if the user reopens it.
+- **Deferred:** go on without it, and don't ask it again or take an answer for granted. Each foreseen question that waits for it stays in `onHold`. When one can be asked without that answer, rewrite it with a `dependsOn` that leaves the deferred one out. The rest go on waiting, until the user reopens it and decides it.
 - **Reopened:** it is open again once you handle the send, and `previous` is what they had decided. You can rewrite it in that same `publish`, in view of what changed since, and not later.
 
 A question that the user reopens, answers again or defers can have `affects`: the decisions that depend on it, directly or through others, each with its answer. Go over them with the user in a reply to that question, which the board requires:
@@ -150,7 +150,9 @@ A question that the user reopens, answers again or defers can have `affects`: th
 - **When it is reopened,** say what each of them takes from the old answer, and which ones would no longer fit with another.
 - **When it has a new answer, or is deferred,** say of each one whether it still holds and why. Ask the user to reopen the ones that don't, and don't work from those meanwhile.
 
-They stay decided until the user reopens them. An open question that no longer fits can't be rewritten: publish a corrected one that says which one it replaces, and ask the user to defer the old one.
+They stay decided until the user reopens them. The other way round, an answer with `undecided` was given while those questions, which it depends on, had none: say in a reply to it, also required, whether it holds whatever they end up being.
+
+An open question that no longer fits can't be rewritten: publish a corrected one that says which one it replaces, and ask the user to defer the old one.
 
 ## 6. Close
 

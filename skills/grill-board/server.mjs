@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { fits, merge } from './page/drafts.mjs';
+import { canGive, merge } from './page/drafts.mjs';
 import { hasSend, isCommentSent, isTaken, load, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
@@ -67,10 +67,10 @@ setInterval(watchAgent, 1000);
 // doesn't see it. What was sent is taken out, even if the page says so late.
 const readDrafts = () => merge({ axes: null }, existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : {});
 function keepDrafts({ answers, axes, comments }) {
-  const { questions, sentAxes } = view(record), canGive = (id, answer) => questions.some(q => q.id === id && !q.sent && fits(answer, q.state));
+  const { questions, sentAxes } = view(record);
   const unsent = questions.map(q => [q.id, Object.entries(comments[q.id] ?? {}).filter(([id, comment]) => comment?.text.trim() && !isCommentSent(record, id))]);
   write(draftsFile, {
-    answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && canGive(id, answer))),
+    answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && canGive(questions.find(q => q.id === id), answer))),
     axes: sentAxes ? null : axes,
     comments: Object.fromEntries(unsent.filter(([, list]) => list.length).map(([id, list]) => [id, Object.fromEntries(list)])),
   });

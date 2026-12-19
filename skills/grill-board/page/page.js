@@ -1,6 +1,6 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { fits, merge } from './drafts.mjs';
+import { canGive, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // What is prepared, by question: { option }, { text }, { defer } or { reopen }. The browser and the
@@ -27,7 +27,6 @@ const $ = id => document.getElementById(id);
 const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/, (gap, name) => values[name] ?? gap);
 const question = id => board.questions.find(q => q.id === id);
 const answerable = q => q.state === 'open' && !q.sent;
-const canGive = (id, answer) => Boolean(question(id)) && !question(id).sent && fits(answer, question(id).state);
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
@@ -62,7 +61,6 @@ const ICONS = {
   queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
   deferred: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
-  willDefer: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
   willReopen: 'M5.6 2.8L2.6 5.8l3 3M2.6 5.8h6.6a3.7 3.7 0 010 7.4H5.4',
   lost: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M3.6 3.6l8.8 8.8',
   comment: 'M2.5 3.5h11V11H8l-3 2.6V11H2.5z',
@@ -71,6 +69,7 @@ const ICONS = {
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
 };
+ICONS.willDefer = ICONS.deferred;
 function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
@@ -149,7 +148,7 @@ const spaced = (nodes, gap) => nodes.flatMap((node, i) => i ? [gap, node] : [nod
 
 function origin(q) {
   const from = q.dependsOn.map(question), to = opensWith(q.id);
-  const decision = d => d.decision && h('strong', {}, `: ${words(d, d.decision)}`);
+  const decision = d => d.decision ? h('strong', {}, `: ${words(d, d.decision)}`) : q.state !== 'foreseen' && `: ${t('undecided')}`;
   return h('div', { class: 'origin' },
     from.length ? h('p', {}, `${t('comesFrom')} `, spaced(from.map(d => h('span', {}, link(d), decision(d))), ' · ')) : h('p', {}, t('independent')),
     to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')));
@@ -312,7 +311,7 @@ setInterval(showClock, 1000);
 // With no agent, what happened, what becomes of the user's work and how to go
 // on. With nothing left to decide or to say, an agent that goes isn't missed.
 function showLost() {
-  const lost = !board.connected && (toSend() > 0 || board.questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || unhandled(q).length)), appears = lost && $('lost').hidden;
+  const lost = !board.connected && (toSend() > 0 || board.unfinished), appears = lost && $('lost').hidden;
   $('lost').hidden = !lost;
   if (!lost) return;
   const sent = board.questions.filter(q => q.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0), n = toSend();
@@ -477,7 +476,7 @@ function update(next) {
   }
   // The server takes out what was sent by itself.
   if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
-  for (const id of Object.keys(prepared)) if (!canGive(id, prepared[id])) delete prepared[id];
+  for (const id of Object.keys(prepared)) if (!canGive(question(id), prepared[id])) delete prepared[id];
   for (const id of Object.keys(comments)) leaveComments(id, commentId => question(id) && !question(id).thread.some(m => m.id === commentId));
   tellServer();
   // Once the question on screen is decided, the next one to answer takes its

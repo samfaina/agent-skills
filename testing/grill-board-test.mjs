@@ -768,7 +768,7 @@ test('the user defers an open question, and the grilling goes on without it', as
   assert.deepEqual([send.answers, send.defers, send.opens], [[], [{ question: 'when', number: 1, title: 'When is the money returned?' }], []]);
   const published = await ok(['publish', grilling], { send: send.send });
   // What waits for it can't open, so it isn't left to decide.
-  assert.deepEqual(published, { opened: [], open: ['who'], foreseen: ['guests'], onHold: ['lost', 'claim'] });
+  assert.deepEqual(published, { opened: [], open: ['who'], foreseen: ['guests'], onHold: ['lost', 'claim'], nextSend: null });
   await page.until(() => page.question('when').state === 'deferred');
   assert.deepEqual([page.question('when').decision, page.question('when').sent, page.question('lost').onHold, page.question('guests').onHold], [null, null, true, false]);
   assert.equal((await page.send([{ question: 'when', option: 'A' }])).status, 409);
@@ -844,13 +844,39 @@ test('the user reopens a deferred question, and can defer one that was decided',
   assert.deepEqual(page.states(), { when: 'decided', who: 'open', lost: 'open', mails: 'open' });
 
   // Deferring it leaves the decisions that came from it in the air too.
-  await settle(board, [{ question: 'mails', option: 'B' }]);
+  await settle(board, [{ question: 'mails', option: 'B' }], { replies: [{ question: 'mails', text: 'It holds whoever claims it' }] });
   await page.send([{ question: 'lost', defer: true }]);
   const later = await ok(['wait', grilling]);
   assert.deepEqual(later.defers.map(d => [d.question, d.previous, d.affects.map(a => a.question)]), [['lost', 'The shop', ['mails']]]);
   assert.match(await refused(['publish', grilling], { send: later.send }), /"mails".*"lost".*repl/);
   await ok(['publish', grilling], { send: later.send, replies: [{ question: 'lost', text: 'Q4 stands' }] });
   await page.until(() => page.question('lost').state === 'deferred');
+});
+
+test('an answer whose base is no longer decided says so, and the agent goes over it', async () => {
+  const board = await begin(), { ok, refused, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'A' }]);
+  await page.send([{ question: 'when', reopen: true }]);
+  const first = await ok(['wait', grilling]);
+  // It was open, so the user can answer it before the agent has read that its base is in doubt.
+  await page.send([{ question: 'lost', option: 'A' }]);
+  assert.equal((await ok(['publish', grilling], { send: first.send })).nextSend, 's3');
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.answers.map(a => a.undecided), [[{ question: 'when', number: 1, title: 'When is the money returned?' }]]);
+  assert.match(await refused(['publish', grilling], { send: second.send }), /"lost".*"when".*repl/);
+  assert.equal((await ok(['publish', grilling], { send: second.send, replies: [{ question: 'lost', text: 'It holds with A and with B' }] })).nextSend, null);
+  await page.until(() => page.question('lost').state === 'decided');
+});
+
+test('the agent is told that something sent is waiting, even with nothing left to decide', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { ok, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'A' }]);
+  await page.send([{ question: 'who', option: 'A' }]);
+  const { send } = await ok(['wait', grilling]);
+  await page.send([{ question: 'when', reopen: true }]);
+  assert.deepEqual(await ok(['publish', grilling], { send }), { opened: [], open: [], foreseen: [], onHold: [], nextSend: 's3' });
+  await page.until(() => page.question('who').state === 'decided');
+  assert.equal(page.board.unfinished, true);
 });
 
 test('only a decided or a deferred question is reopened, and only once', async () => {
@@ -1418,6 +1444,7 @@ test('in a browser, the user defers a question, and reopens a decision seeing wh
   await shows('#thread', 'Q3 only fits with A.');
   await user.click('#affects .link');
   await shows('.number', 'Q3');
+  await shows('.origin', 'Q1 When is the money returned?: not decided');
 });
 
 test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {

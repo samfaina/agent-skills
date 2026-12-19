@@ -53,6 +53,7 @@
   "willDefer": "To be deferred",
   "reopen": "Reopen",
   "willReopen": "To be reopened",
+  "undecided": "not decided",
   "previous": "Before, you decided: {answer}",
   "affects": "These decisions depend on it, and the agent goes over them with you:",
   "prepared": "Answered, not sent",

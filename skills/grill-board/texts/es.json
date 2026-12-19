@@ -53,6 +53,7 @@
   "willDefer": "Se aplazará",
   "reopen": "Reabrir",
   "willReopen": "Se reabrirá",
+  "undecided": "sin decidir",
   "previous": "Antes decidiste: {answer}",
   "affects": "Estas decisiones dependen de ella, y el agente las repasará contigo:",
   "prepared": "Respondida, sin enviar",

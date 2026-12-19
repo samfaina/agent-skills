@@ -117,7 +117,7 @@ How much a question deserves the user's attention: key, taste, minor or normal. 
 _Avoid_: priority, level, type
 
 **Deferred question**:
-A question the grilling leaves undecided, because the user put it off or finished with it open. Unlike a deferred ticket, it has no place in an order and waits for nothing.
+A question the grilling leaves undecided, because the user put it off or finished with it open. Unlike a deferred ticket, it has no place in an order and waits for nothing. The foreseen questions that depend on it are on hold: they can't open unless the user reopens it.
 _Avoid_: skipped question, open question
 
 **Reopen**:
