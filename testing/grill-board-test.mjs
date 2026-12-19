@@ -22,11 +22,6 @@ const IDLE_SECONDS = 2;
 const pages = [], urls = new Set();
 const headless = findBrowser(), noBrowser = !headless && 'there is no Chrome, Edge or Chromium here. CHROME_PATH can say where one is';
 
-// The browser is a script that writes down the address it was told to open.
-const browser = join(work, 'browser.mjs');
-writeFileSync(browser, `import { writeFileSync } from 'node:fs';
-writeFileSync(process.argv[2], process.argv[3]);`);
-
 // With neither a page nor an agent, every server stops by itself. A request
 // would keep it up, so this only looks at whether its port still answers.
 const listening = (url, host = '127.0.0.1') => new Promise(resolve => {
@@ -52,7 +47,9 @@ function machine() {
   mkdirSync(home);
   mkdirSync(cwd);
   const env = { ...process.env, HOME: home, USERPROFILE: home, GRILL_BOARD_IDLE_SECONDS: String(IDLE_SECONDS),
-    BROWSER: `"${process.execPath}" "${browser}" "${opened}"` };
+    // It writes down the address it was told to open. The shell does it by itself: on
+    // Windows, a console program started here would leave an empty terminal window behind.
+    BROWSER: `>"${opened}" echo` };
 
   // Runs one of the agent's commands. Its JSON, or its text, goes in on stdin.
   function agent(args, input, from = cwd) {
@@ -75,7 +72,7 @@ function machine() {
     assert.equal(result.code, 1, `expected a refusal, got: ${result.stdout}`);
     return result.stderr;
   }
-  return { root, home, cwd, env, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8'), 'the browser to open') };
+  return { root, home, cwd, env, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8').replaceAll('"', '').trim(), 'the browser to open') };
 }
 
 const draftsAt = async url => (await fetch(new URL('/drafts', url))).json();
