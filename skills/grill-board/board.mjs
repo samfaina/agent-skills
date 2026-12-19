@@ -1,10 +1,10 @@
 // The agent's side of the board. Each command prints JSON, or what is wrong on
-// stderr. [file] holds the JSON to read; without it, the JSON comes in on stdin.
+// stderr. [file] holds the JSON or the text to read; without it, it comes in on stdin.
 //
 //   node board.mjs start [file]                Create a grilling, publish its first round and open the page
 //   node board.mjs publish <grilling> [file]   Publish questions, and that a send is handled
 //   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds
-//   node board.mjs report <grilling> <text>    Tell the user what you are doing with the send you read
+//   node board.mjs report <grilling> [file]    Tell the user what you are doing with the send you read
 //   node board.mjs show <grilling>             Print every question with its state and its answer
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -18,10 +18,12 @@ import { create, Refused } from './record.mjs';
 
 const print = value => console.log(JSON.stringify(value, null, 2));
 
+const readText = async file => (file ? readFileSync(file, 'utf8') : await text(process.stdin)).replace(/^\uFEFF/, '');
+
 async function readInput(file) {
-  const input = file ? readFileSync(file, 'utf8') : await text(process.stdin);
+  const input = await readText(file);
   try {
-    return JSON.parse(input.replace(/^\uFEFF/, ''));
+    return JSON.parse(input);
   } catch (error) {
     throw new Refused(`That isn't valid JSON: ${error.message}`);
   }
@@ -129,8 +131,9 @@ const commands = {
     }
     print(send ?? null);
   },
-  async report(grilling, text) {
-    print(await ask(folderOf(grilling), 'agent/report', { text }));
+  async report(grilling, file) {
+    const folder = folderOf(grilling);
+    print(await ask(folder, 'agent/report', { text: await readText(file) }));
   },
   async show(grilling) {
     print(await ask(folderOf(grilling), 'agent/record'));

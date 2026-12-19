@@ -1,11 +1,14 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-let board = null, selected = null, reviewing = false, failed = false, sending = false;
+let board = null, selected = null, reviewing = false, failed = false;
 // What is prepared, by question: { option } or { text }. The browser keeps it
 // until it is sent, so a reload loses nothing.
 let prepared = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
+// The questions of the send on its way to the server, if any. Until it gets
+// there, or fails to, they can't be edited.
+let sending = null;
 // The blocks of the list the user folded or unfolded, and whether they hid it all.
 const unfolded = new Map();
 let listHidden = false;
@@ -140,7 +143,7 @@ function showQuestion() {
   fill('answers',
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [given && h('p', { class: `given ${q.state}` }, stateIcon(q), words(q, given)),
-        q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }),
+        q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
         h('div', { class: 'options' }, q.options.map(option))]);
   // The box the user types in stays the same one while they can type in it. A new
   // one would lose the cursor, what can be undone and a letter half composed.
@@ -148,7 +151,7 @@ function showQuestion() {
     fill('actions',
       !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
       q.progress && h('p', {}, t(q.progress)),
-      h('p', { id: 'next' }));
+      h('p', { id: 'next' }, nextLink()));
     if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
   }
   if (another) for (const area of ['.ask', '.scroll']) document.querySelector(area).scrollTop = 0;
@@ -158,10 +161,16 @@ function showQuestion() {
 
 // What changes in the question while it is being answered.
 function showAnswer() {
-  const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option, next = toAnswer().find(other => other.id !== selected);
+  const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option;
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
-  fill('next', next && h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })));
+  if ($('own')) $('own').readOnly = Boolean(sending?.includes(q.id));
+  fill('next', nextLink());
+}
+
+function nextLink() {
+  const next = toAnswer().find(other => other.id !== selected);
+  return next ? h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })) : null;
 }
 
 // What the options are rated on: the axes that are coming, or the way to change them.
@@ -185,8 +194,8 @@ const signature = () => JSON.stringify([selected, question(selected), ...[...que
 
 // ── What the agent is doing ──
 function showAgent() {
-  const { working } = board, sent = board.sentAxes || open().some(q => q.sent);
-  const status = working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(sent ? 'unread' : 'waiting');
+  const { working } = board, unread = board.sentAxes || open().some(q => q.sent);
+  const status = working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(unread ? 'unread' : 'waiting');
   document.body.classList.toggle('working', Boolean(working));
   // Screen readers say it each time it is filled, so only when it changes.
   if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
@@ -205,7 +214,8 @@ function showSend() {
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : left ? t('unanswered', { n: left }) : t('allAnswered')),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
-    h('button', { class: 'send', 'data-key': 'send', disabled: sending || !n, onclick: send }, t('sendAll')));
+    // Not disabled for the browser, which would take the focus off it.
+    h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(Boolean(sending) || !n), onclick: () => { if (!sending && n) send(); } }, t('sendAll')));
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
@@ -227,6 +237,7 @@ const storeKey = () => `grill-board ${board.id}`;
 const store = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes }));
 
 function prepare(id, answer, typing = false) {
+  if (sending?.includes(id)) return;
   if (answer) prepared[id] = answer; else delete prepared[id];
   failed = false;
   store();
@@ -249,13 +260,15 @@ function prepareAxes(names) {
 
 async function send() {
   const answers = Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer }));
-  sending = true;
+  sending = Object.keys(prepared);
+  showAnswer();
   showSend();
   const response = await fetch('sends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers, axes: preparedAxes ?? undefined }) }).catch(() => null);
   // Once sent, the board comes back with these answers in it, which is what
   // takes them out of what is prepared.
-  sending = false;
+  sending = null;
   failed = !response?.ok;
+  showAnswer();
   showSend();
 }
 

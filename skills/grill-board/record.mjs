@@ -90,7 +90,7 @@ const answerOf = ({ option, text }) => option ? { option } : { text };
 const sendWith = (record, isIt) => record.sends.find(s => !s.handled && isIt(s));
 const sendOf = (record, id) => sendWith(record, s => s.answers.some(a => a.question === id));
 const sendOfAxes = record => sendWith(record, s => s.axes);
-const progressOf = sent => !sent ? null : sent.taken ? 'working' : 'queued';
+const progressOf = s => !s ? null : s.taken ? 'working' : 'queued';
 
 function sentAnswer(record, id) {
   const answer = sendOf(record, id)?.answers.find(a => a.question === id);

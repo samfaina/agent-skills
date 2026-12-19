@@ -17,7 +17,7 @@ export function findBrowser({ CHROME_PATH, PATH = '', ProgramFiles, 'ProgramFile
   return places.find(existsSync);
 }
 
-const KEYS = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Escape: 27, Tab: 9 };
+const KEYS = { ArrowLeft: 37 };
 
 // Opens an address, with a profile of its own in `profile`, and gives what a
 // user does on the page and what they see.
@@ -82,7 +82,6 @@ export async function browse(program, profile, address) {
     type: text => call('Input.insertText', { text }),
     // What a dead key or an input method shows before the letter is finished.
     compose: text => call('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }),
-    screenshot: async () => Buffer.from((await call('Page.captureScreenshot')).data, 'base64'),
     async close() {
       const exited = new Promise(resolve => child.exitCode === null ? child.on('exit', resolve) : resolve());
       call('Browser.close').catch(() => {});

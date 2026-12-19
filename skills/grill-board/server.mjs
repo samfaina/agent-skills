@@ -71,7 +71,7 @@ const routes = {
     save(report(record, input));
     json(response, 200, view(record).working);
   },
-  // Answers as soon as there is a send, or null after a while: the command asks
+  // The agent takes a send as soon as there is one, or gets null after a while: the command asks
   // again, and finds out that way if the server is gone.
   'POST /agent/wait': async (request, response) => {
     const { seconds } = await readJson(request);
@@ -81,7 +81,7 @@ const routes = {
       save(take(record));
       json(response, 200, takenSend(record));
     };
-    const timer = setTimeout(() => json(response, 200, null), Math.min(POLL, (seconds ?? Infinity) * 1000));
+    const timer = setTimeout(() => { waiting.delete(answer); json(response, 200, null); }, Math.min(POLL, (seconds ?? Infinity) * 1000));
     response.on('close', () => { clearTimeout(timer); waiting.delete(answer); });
     waiting.add(answer);
     answer();

@@ -87,7 +87,7 @@ textarea::placeholder{color:var(--muted)}
 /* The footer and the review */
 footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 22px;border-top:1px solid var(--line);font-size:15px}
 footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}footer>.failed{color:var(--bad)}
-.send{padding:5px 13px;border-radius:4px;background:var(--send);color:#1a1200;font-weight:500}.send:disabled{background:var(--hover);color:var(--muted)}
+.send{padding:5px 13px;border-radius:4px;background:var(--send);color:#1a1200;font-weight:500}.send[aria-disabled=true]{background:var(--hover);color:var(--muted);cursor:default}
 #review{position:fixed;inset-inline-end:22px;bottom:62px;width:470px;max-height:70vh;overflow:auto;padding:16px 20px;background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}
 #review h2{font-size:16px;font-weight:600}
 .row{display:flex;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.row:first-of-type{margin-top:8px}

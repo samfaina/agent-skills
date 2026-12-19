@@ -1,6 +1,7 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Each test
-// gets a home folder of its own. No network, no model, no packages.
+// requests over HTTP and the agent's commands, with a scripted agent. One test
+// drives the page itself, in a headless browser if there is one. Each test gets
+// a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
 import { after, describe, test } from 'node:test';
@@ -53,12 +54,12 @@ function machine() {
   const env = { ...process.env, HOME: home, USERPROFILE: home, GRILL_BOARD_IDLE_SECONDS: String(IDLE_SECONDS),
     BROWSER: `"${process.execPath}" "${browser}" "${opened}"` };
 
-  // Runs one of the agent's commands. Its JSON goes in on stdin.
+  // Runs one of the agent's commands. Its JSON, or its text, goes in on stdin.
   function agent(args, input, from = cwd) {
     const child = spawn(process.execPath, [command, ...args], { cwd: from, env, timeout: 15_000 });
     const out = { stdout: '', stderr: '' };
     for (const s of ['stdout', 'stderr']) child[s].setEncoding('utf8').on('data', text => { out[s] += text; });
-    child.stdin.end(input === undefined ? '' : JSON.stringify(input));
+    child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input) ?? '');
     return new Promise(resolve => child.on('close', code => resolve({ code, ...out })));
   }
   async function ok(...args) {
@@ -240,7 +241,7 @@ test('the page shows what the agent is doing, since when, and which questions it
   const { ok, refused, grilling, page } = await begin();
   const progress = () => Object.fromEntries(page.board.questions.map(q => [q.id, q.progress]));
   assert.equal(page.board.working, null);
-  assert.match(await refused(['report', grilling, 'Thinking']), /no send/i);
+  assert.match(await refused(['report', grilling], 'Thinking'), /no send/i);
 
   await page.send([{ question: 'when', option: 'B' }], ['Cost']);
   await page.until(() => page.question('when').sent);
@@ -252,11 +253,11 @@ test('the page shows what the agent is doing, since when, and which questions it
   assert.ok(since >= before && since <= Date.now());
   assert.deepEqual([page.board.working.text, page.board.axesProgress, progress().when], [null, 'working', 'working']);
 
-  await ok(['report', grilling, 'Looking for who pays the carrier']);
+  await ok(['report', grilling], "Looking for who pays the carrier's bill\n");
   await page.until(b => b.working.text);
   // The time goes on from when the agent took the send.
-  assert.deepEqual(page.board.working, { since, text: 'Looking for who pays the carrier' });
-  for (const text of [[], [' '], ['a'.repeat(81)], ['Two\nlines']]) assert.match(await refused(['report', grilling, ...text]), /80/);
+  assert.deepEqual(page.board.working, { since, text: "Looking for who pays the carrier's bill" });
+  for (const text of ['', ' ', 'a'.repeat(81), 'Two\nlines']) assert.match(await refused(['report', grilling], text), /80/);
 
   await page.send([{ question: 'who', option: 'A' }]);
   await page.until(() => page.question('who').sent);
@@ -530,23 +531,33 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const focus = key => user.read(k => document.querySelector(`[data-key="${k}"]`).focus(), key);
+  const focused = () => user.read(() => document.activeElement.dataset.key);
   const stateIn = id => user.read(key => document.querySelector(`[data-key="${key}"] [role=img]`)?.getAttribute('aria-label'), id);
 
   await shows('#status', 'Waiting for your answers');
   await user.click('[data-option=B]');
   await user.click('.send');
+  await user.until(() => !document.querySelector('#own'));
+  assert.equal(await focused(), 'send');
+  await focus('next');
   const first = await ok(['wait', grilling]);
   assert.deepEqual(first.answers.map(a => [a.question, a.option]), [['when', 'B']]);
   await shows('#status', 'The agent is working');
   assert.match(await text('#clock'), /^0:0\d$/);
   await user.until(() => document.querySelector('#clock').textContent >= '0:02');
-  await ok(['report', grilling, 'Looking for who pays the carrier']);
+  assert.equal(await focused(), 'next');
+  await ok(['report', grilling], 'Looking for who pays the carrier');
   await shows('#status', 'Looking for who pays the carrier');
   assert.match(await stateIn('when'), /agent is on it/);
   assert.equal(await user.read(() => document.querySelector('#own')), null);
 
   // An update arrives in the middle of a text, even of an accented letter.
   await user.click('[data-key=who]');
+  await focus('edit-axes');
+  await ok(['publish', grilling], { questions: [{ id: 'limit', title: 'Is there a limit?', dependsOn: ['who'] }] });
+  await shows('main', 'Is there a limit?');
+  assert.equal(await focused(), 'edit-axes');
   await user.click('#own');
   await user.type('Anyone with email');
   await user.press('ArrowLeft', 5);
@@ -558,8 +569,13 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   await user.type('l ');
   assert.deepEqual(await user.read(() => [document.activeElement.id, document.activeElement.value, document.activeElement.selectionStart]), ['own', 'Anyone with él email', 15]);
 
-  // What is sent meanwhile waits, and can't be edited.
+  // What is sent meanwhile waits, and can't be edited, not even on its way to the server.
+  await user.read(() => { const { fetch } = window; window.fetch = async (...request) => { await new Promise(go => setTimeout(go, 1000)); return fetch(...request); }; });
   await user.click('.send');
+  await user.click('#own');
+  await user.type(' and a phone');
+  await user.click('[data-option=A]');
+  assert.equal(await user.read(() => document.querySelector('#own').value), 'Anyone with él email');
   await user.until(() => !document.querySelector('#own'));
   assert.match(await stateIn('who'), /^Queued/);
   assert.match(await text('#actions'), /Queued/);
@@ -569,7 +585,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   await ok(['publish', grilling], { send: first.send });
   const second = await ok(['wait', grilling]);
   assert.deepEqual(second.answers.map(a => a.answer), ['Anyone with él email']);
-  await ok(['publish', grilling], { send: second.send, drop: ['guests'] });
+  await ok(['publish', grilling], { send: second.send, drop: ['guests', 'limit'] });
   await shows('#status', 'Waiting for your answers');
   assert.equal(await stateIn('who'), 'Decided');
   assert.equal(await text('#clock'), '');
