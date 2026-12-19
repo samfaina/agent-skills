@@ -22,13 +22,14 @@ const find = (record, id) => record.questions.find(q => q.id === id);
 const stateOf = question => question.decision ? 'decided' : question.round ? 'open' : 'foreseen';
 const idsIn = (record, state) => record.questions.filter(q => stateOf(q) === state).map(q => q.id);
 
-export function create(input) {
+// `commit` is the one the repo is at, if there is one.
+export function create(input, commit) {
   onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'questions']);
   const { title, language, texts = {}, questions } = input, axes = readAxes(input.axes);
   if (!isText(title)) refuse('The grilling needs a title.');
   checkTexts(language, texts);
   if (!isList(questions) || !questions.length) refuse('The first round needs at least one question.');
-  return publish({ id: randomUUID(), title, language, texts, axes, lastNumber: 0, questions: [], sends: [] }, { questions });
+  return publish({ id: randomUUID(), title, commit, language, texts, axes, lastNumber: 0, questions: [], sends: [] }, { questions });
 }
 
 // ── The axes ── What the options of every question are rated on, except the
@@ -291,6 +292,7 @@ export function view(record) {
   return {
     id: record.id,
     title: record.title,
+    commit: record.commit ?? null,
     language: record.language,
     texts: { ...shippedTexts('en'), ...shippedTexts(record.language), ...record.texts },
     axes: record.axes,

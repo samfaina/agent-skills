@@ -1,11 +1,14 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
 let board = null, selected = null, reviewing = false, failed = false;
-// What is prepared, by question: { option } or { text }. The browser keeps it
-// until it is sent, so a reload loses nothing.
+// What is prepared, by question: { option } or { text }. The browser and the
+// server keep it until it is sent, so neither closing the tab nor opening the
+// board in another browser loses anything.
 let prepared = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
+// Whether the server lacks what is prepared, and whether it is being told.
+let unsaved = false, saving = false;
 // The questions of the send on its way to the server, if any. Until it gets
 // there, or fails to, they can't be edited.
 let sending = null;
@@ -234,7 +237,31 @@ function select(id) {
 }
 
 const storeKey = () => `grill-board ${board.id}`;
-const store = () => localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes }));
+const stored = () => JSON.parse(localStorage.getItem(storeKey()));
+
+function store() {
+  localStorage.setItem(storeKey(), JSON.stringify({ answers: prepared, axes: preparedAxes, saved: Date.now() }));
+  unsaved = true;
+  save();
+}
+
+// Tells the server, one change after another. What it can't be told now goes
+// with the next change or the next update of the board.
+async function save() {
+  if (saving) return;
+  saving = true;
+  while (unsaved) {
+    unsaved = false;
+    const response = await fetch('drafts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: localStorage.getItem(storeKey()) }).catch(() => null);
+    if (!response?.ok) { unsaved = true; break; }
+  }
+  saving = false;
+}
+
+function usePrepared(drafts) {
+  prepared = Object.assign(Object.create(null), drafts?.answers);
+  preparedAxes = drafts?.axes ?? null;
+}
 
 function prepare(id, answer, typing = false) {
   if (sending?.includes(id)) return;
@@ -280,13 +307,15 @@ function update(next) {
   document.title = $('title').textContent = board.title;
   $('list').setAttribute('aria-label', t('questions'));
   if (first) {
-    const kept = JSON.parse(localStorage.getItem(storeKey()));
-    Object.assign(prepared, kept?.answers);
-    preparedAxes = kept?.axes ?? null;
+    const here = stored();
+    unsaved = here !== null && (here.saved ?? 0) > (drafts?.saved ?? -1);
+    usePrepared(unsaved ? here : drafts);
   }
+  // The server has already taken out what was sent. Only what the user changes
+  // is stored, so that a tab left open never writes over another's.
   if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
   for (const id of Object.keys(prepared)) if (!question(id) || !answerable(question(id))) delete prepared[id];
-  store();
+  save();
   // Once the question on screen is decided, the next one to answer takes its place.
   if (!question(selected) || (was === 'open' && question(selected).state !== 'open')) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
   if (signature() === shown) showAnswer(); else showQuestion();
@@ -299,4 +328,16 @@ function update(next) {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && reviewing) { reviewing = false; showSend(); } });
 document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes')) { reviewing = false; showSend(); } });
 
+// Another tab of this board changed what is prepared.
+addEventListener('storage', e => {
+  if (!board || e.key !== storeKey() || !e.newValue) return;
+  usePrepared(stored());
+  if ($('own')) $('own').value = prepared[selected]?.text ?? '';
+  showAnswer();
+  showList();
+  showSend();
+});
+
+// What the server kept of what was prepared, read once, when the page opens.
+const drafts = await fetch('drafts').then(response => response.ok ? response.json() : null).catch(() => null);
 new EventSource('events').addEventListener('message', e => update(JSON.parse(e.data)));
