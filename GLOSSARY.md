@@ -97,12 +97,20 @@ The local page where a grilling takes place: its questions, their threads, its p
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
-What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, other axes, corrections to terms, ADRs to approve or discard, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
+What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, prototypes to build or discard, other axes, corrections to terms, ADRs to approve or discard, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
 _Avoid_: submission, batch, message
 
 **Thread**:
-What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question.
+What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question. The changes the user wants in its prototype, and what each new version changed, are said there too.
 _Avoid_: chat, conversation, discussion
+
+**Prototype**:
+Throwaway work the user looks at on the board to decide one question, built with Matt Pocock's `prototype`. The agent can propose it, but builds it only once the user asks for it on the board. It changes in versions, until the user accepts one of its variants or discards it.
+_Avoid_: mockup, demo, preview
+
+**Variant**:
+One of the forms a prototype shows, which the user switches between. It can be one of the question's options or a new one. Accepting a variant decides the question.
+_Avoid_: alternative, version (which is the whole prototype at one point), design
 
 **Foreseen question**:
 A question the agent expects to ask but can't yet, because it depends on one not decided yet. It may never be asked, and answers can open questions nobody foresaw.

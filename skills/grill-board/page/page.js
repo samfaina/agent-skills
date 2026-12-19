@@ -1,16 +1,23 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { canCorrect, canGive, canJudge, merge } from './drafts.mjs';
+import { canCorrect, canGive, canJudge, isShown, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // Whether the decisions are on screen, over the question and its thread.
 let deciding = false;
-// What is prepared, by question: { option }, { text }, { defer } or { reopen }. The browser and the
+// Whether its prototype is on screen, over the question and beside its thread;
+// the variant the user switched to, by question; and what they say that their next
+// comment is about, as `on` says it. Until they do, it is about what is on screen.
+let looking = false, aim;
+const picked = Object.create(null);
+// What is prepared, by question: { option }, { text }, { defer }, { reopen }, and on its prototype
+// { build, inPage }, { discard } or { accept, version }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
 let prepared = Object.create(null);
-// The comments not sent, by question and id: { text, added }. One that wasn't
-// added to the thread yet is in the box.
+// The comments not sent, by question and id: { text, added, on }. One that wasn't
+// added to the thread yet is in the box. One on a prototype says in `on` the
+// version and the variant it is about, or null for all of them.
 let comments = Object.create(null);
 // The terms the user corrected and what they said of the ADRs, by id, not sent:
 // what changes of { name, definition, avoid }, and { version, approve } or { version, discard }.
@@ -47,9 +54,9 @@ const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0);
 const adrsToAnswer = () => board.adrs.filter(a => a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
-// Deferring and reopening are prepared and sent like an answer.
-const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : null;
-const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
+// Deferring and reopening are prepared and sent like an answer, and so is asking for a prototype or discarding it.
+const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.build ? 'willBuild' : answer?.discard ? 'willDrop' : null;
+const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.accept ? q.prototype.versions[answer.version - 1].variants.find(v => v.key === answer.accept).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
 
 // Everything the agent or the user writes goes in as text, never as HTML.
 function h(tag, props = {}, ...children) {
@@ -58,7 +65,7 @@ function h(tag, props = {}, ...children) {
     if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
     else if (value !== false && value != null) element.setAttribute(name, value === true ? '' : value);
   }
-  element.append(...children.flat().filter(child => child !== null && child !== false));
+  element.append(...children.flat().filter(child => child != null && child !== false));
   return element;
 }
 
@@ -76,8 +83,10 @@ const ICONS = {
   undo: 'M4 4l8 8M12 4l-8 8',
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
+  hasPrototype: 'M2 3h12v10H2zM2 6h12',
 };
 ICONS.willDefer = ICONS.deferred;
+ICONS.willBuild = ICONS.willDrop = ICONS.hasPrototype;
 function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
@@ -96,7 +105,7 @@ const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.im
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
   const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
-    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred'].includes(q.state) ? q.state : null);
+    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred'].includes(q.state) ? q.state : q.state === 'open' && isShown(q.prototype) ? 'hasPrototype' : null);
   return name && icon(name, t(name));
 }
 
@@ -172,7 +181,7 @@ let filled = null;
 function showQuestion() {
   const another = filled !== selected;
   filled = selected;
-  const q = question(selected), given = q.decision ?? (q.state === 'open' ? q.sent : null), locked = !answerable(q);
+  const q = question(selected), given = q.decision ?? (q.state === 'open' && !q.sent?.build && !q.sent?.discard ? q.sent : null), locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
   fill('ask',
@@ -189,7 +198,8 @@ function showQuestion() {
   if (another || locked || !$('own')) {
     fill('actions',
       !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
-      q.progress && h('p', {}, moveIn(q.sent) && `${t(moveIn(q.sent))}. `, t(q.progress)),
+      q.progress && !(q.sent?.build && isBuilding(q)) && h('p', {}, moveIn(q.sent) && `${t(moveIn(q.sent))}. `, t(q.progress)),
+      h('div', { id: 'proto' }, prototypeLine(q)),
       h('p', { id: 'affects' }, affected(q)),
       h('p', { id: 'next' }, moves(q)));
     if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
@@ -201,12 +211,14 @@ function showQuestion() {
 
 // What changes in the question while it is being answered.
 function showAnswer() {
-  const q = question(selected), chosen = (q.decision ?? q.sent ?? prepared[q.id])?.option;
+  const q = question(selected), given = q.decision ?? q.sent ?? prepared[q.id], chosen = given?.option ?? given?.accept;
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
   if ($('own')) $('own').readOnly = Boolean(sending?.answers.includes(q.id));
+  fill('proto', prototypeLine(q));
   fill('affects', affected(q));
   fill('next', moves(q));
+  showPrototype();
 }
 
 const moves = q => [moveButton(q), nextLink()];
@@ -230,6 +242,71 @@ function nextLink() {
   return next ? h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })) : null;
 }
 
+// ── The prototype ── Under the question, the way to ask for one, to see it and to
+// give it up. Seen, it takes the place of the question, with its thread beside it.
+const lastVersion = q => isShown(q.prototype) ? q.prototype.versions.at(-1) : null;
+function variantOf(q) {
+  const { variants } = lastVersion(q), named = key => variants.find(v => v.key === key);
+  return named(picked[q.id]) ?? named(q.decision?.accept) ?? named(q.recommended) ?? variants[0];
+}
+const isBuilding = q => (q.sent?.build && q.progress === 'working') || q.thread.some(m => m.on && m.progress === 'working');
+const buildingLine = q => isBuilding(q) && h('p', { class: 'building' }, icon('working'), t('building'));
+const dropButton = q => h('button', { class: 'link', 'data-key': 'drop-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('dropPrototype'));
+
+// What the user prepared about it, with the way to take it back, or null.
+function preparedOn(q) {
+  const given = prepared[q.id];
+  if (q.sent || !(given?.build || given?.discard || given?.accept)) return null;
+  return h('p', {}, icon(moveIn(given) ?? 'prepared'), given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given),
+    given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepare(q.id, { build: true, inPage: e.target.checked }) }), t('inPage')),
+    h('button', { class: 'link', 'data-key': 'undo-prototype', onclick: () => prepare(q.id, null) }, t('undo')));
+}
+
+function prototypeLine(q) {
+  const version = lastVersion(q), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
+  const given = preparedOn(q), none = !q.prototype || q.prototype.state === 'discarded';
+  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', onclick: () => prepare(q.id, { build: true }) }, t(q.proposal ? 'buildIt' : 'askBuild'));
+  return [buildingLine(q), see, given, !given && answerable(q) && (none ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
+    : !version && h('p', {}, t('askedFor'), dropButton(q)))].filter(Boolean);
+}
+
+function look(open) {
+  const focused = $('prototype').contains(document.activeElement);
+  looking = open;
+  aim = undefined;
+  showAnswer();
+  showThread();
+  if (focused) document.querySelector('[data-key=see-prototype]')?.focus();
+}
+
+// The frame is made again only for another version or variant, so that an update
+// doesn't start over what the user is trying.
+let framed = null;
+function showPrototype(again = false) {
+  const q = question(selected), version = lastVersion(q);
+  looking &&= Boolean(version);
+  document.body.classList.toggle('looking', looking);
+  $('prototype').hidden = !looking;
+  if (!looking) return;
+  const variant = variantOf(q), given = preparedOn(q), name = t('prototypeVersion', { n: version.version });
+  $('prototype').setAttribute('aria-label', name);
+  fill('prototype-bar',
+    h('div', { class: 'variants', role: 'group', 'aria-label': t('variants') }, version.variants.map(v => h('button', { 'data-key': `variant-${v.key}`, 'aria-pressed': String(v === variant), onclick: () => { picked[q.id] = v.key; aim = undefined; showPrototype(true); showThread(); } }, h('b', {}, v.key), ` ${v.title}`))),
+    h('span', {}, name));
+  fill('prototype-actions', buildingLine(q), given,
+    q.sent && h('p', {}, icon(q.progress), `${words(q, q.sent)}. `, t(q.progress)), q.decision && h('p', {}, icon('decided'), words(q, q.decision)),
+    !given && answerable(q) && [h('button', { class: 'send-only', 'data-key': 'accept', onclick: () => prepare(q.id, { accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), dropButton(q)],
+    h('button', { class: 'link', 'data-key': 'close-prototype', onclick: () => look(false) }, t('back')));
+  const shows = `${q.number}/${version.version}?variant=${encodeURIComponent(variant.key)}`;
+  if (framed === shows && !again) return;
+  framed = shows;
+  // Its code runs with an origin of its own, and can't reach this page, open another or send a form.
+  if (!version.url) return fill('frame', h('iframe', { sandbox: 'allow-scripts', title: `${name}: ${variant.title}`, src: `prototypes/${shows}` }));
+  const address = new URL(version.url);
+  address.searchParams.set('variant', variant.key);
+  fill('frame', h('p', {}, t('inApp'), ' ', h('a', { class: 'link', href: address.href, target: '_blank', rel: 'noreferrer' }, t('openVariant', { variant: variant.title }))));
+}
+
 // What the options are rated on: the axes that are coming, or the way to change them.
 function ratedOn() {
   const axes = board.sentAxes ?? preparedAxes, name = board.axesProgress ?? 'prepared';
@@ -250,10 +327,29 @@ let shown = null;
 const signature = () => JSON.stringify([selected, { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
 
 // ── The thread ── What was said about the question, what the user adds before
-// sending it, and the box they write in, which stays the same one.
+// sending it, and the box they write in, which stays the same one. With a
+// prototype, the user says whether each comment is about the question or about it.
+const onWhat = on => on ? `v${on.version} · ${on.variant ?? t('aboutAll')}` : null;
+function aimOf(q) {
+  const box = inBox(q.id);
+  return box.text ? box.on ?? null : aim !== undefined ? aim : looking ? { version: lastVersion(q).version, variant: variantOf(q).key } : null;
+}
+function aimAt(q, on) {
+  const { id, text } = inBox(q.id);
+  aim = on;
+  if (text) prepareComments(q.id, { [id]: { text, ...(on && { on }) } }); else showThread();
+}
+function aims(q, locked) {
+  const last = lastVersion(q), now = aimOf(q);
+  if (!last) return null;
+  const choice = (key, label, on) => h('button', { 'data-key': `about-${key}`, disabled: locked, 'aria-pressed': String(on ? now?.variant === on.variant : !now), title: on?.variant ? last.variants.find(v => v.key === on.variant).title : null, onclick: () => aimAt(q, on) }, label);
+  const { version } = last;
+  return [h('span', {}, t('about')), choice('question', t('aboutQuestion'), null), ...last.variants.map(({ key }) => choice(`variant-${key}`, key, { version, variant: key })), choice('all', t('aboutAll'), { version, variant: null })];
+}
+
 let talk = { question: null, shows: null, ids: [] };
 function showThread() {
-  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked]);
+  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q)?.version]);
   const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
   $('thread-title').textContent = t('thread');
   if (another) {
@@ -264,12 +360,14 @@ function showThread() {
   if ($('comment').value !== inBox(q.id).text) $('comment').value = inBox(q.id).text;
   $('comment').readOnly = locked;
   if (another || talk.shows !== shows) {
-    fill('thread', !ids.length && h('p', {}, t('threadHint')), q.thread.map(message), added(q.id).map(c => pending(q.id, c, locked)));
+    fill('thread', !ids.length && h('p', {}, t('threadHint')), q.thread.map(m => message(m, q)), added(q.id).map(c => pending(q.id, c, locked)));
     // What is new comes into view: the reply, or else the last thing said.
     const last = q.newReply ? q.thread.findLast(m => m.from === 'agent').id : ids.at(-1);
     if (another || ids.some(id => !talk.ids.includes(id))) $('thread').querySelector(`[data-message="${last}"]`)?.scrollIntoView({ block: 'nearest' });
     talk = { question: q.id, shows, ids };
   }
+  $('about').setAttribute('aria-label', t('about'));
+  fill('about', aims(q, locked));
   const n = written(q.id).length, ready = canSend() && n > 0, canAdd = !locked && Boolean(inBox(q.id).text.trim());
   fill('thread-actions',
     h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
@@ -277,10 +375,12 @@ function showThread() {
     h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : t('noAgent'), board.connected && n > 1 && ` (${n})`));
 }
 
-const message = m => h('div', { class: `message by-${m.from}`, 'data-message': m.id },
-  h('b', {}, t(m.from), m.progress && icon(m.progress, t(m.progress))), h('p', {}, m.text), m.drawing ? picture(m.drawing) : null);
+const message = (m, q) => h('div', { class: `message by-${m.from}`, 'data-message': m.id },
+  h('b', {}, t(m.from), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
+  m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
+  !looking && m.version === lastVersion(q)?.version && m.version !== undefined && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
-  h('p', {}, c.text), !locked && h('button', { class: 'undo', 'data-key': `remove-${c.id}`, onclick: () => { removeComment(id, c); $('comment').focus(); } }, icon('undo', t('undo'))));
+  h('p', {}, c.on && h('small', {}, onWhat(c.on)), c.text), !locked && h('button', { class: 'undo', 'data-key': `remove-${c.id}`, onclick: () => { removeComment(id, c); $('comment').focus(); } }, icon('undo', t('undo'))));
 
 // A drawing is the agent's SVG as an image: its code doesn't run, and it loads nothing.
 function picture(svg) {
@@ -444,15 +544,21 @@ function showSend() {
     h('button', { class: 'undo', 'data-key': `undo-${key}`, onclick: undo }, icon('undo', t('undo'))));
   fill('review', h('h2', {}, t('review')),
     rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
-    commented().sort((a, b) => a.number - b.number).flatMap(q => written(q.id).map(c => row(`c-${c.id}`, t('commentOn', { question: `Q${q.number} ${q.title}` }), c.text, () => select(q.id), () => removeComment(q.id, c)))),
+    commented().sort((a, b) => a.number - b.number).flatMap(q => written(q.id).map(c => row(`c-${c.id}`, [t('commentOn', { question: `Q${q.number} ${q.title}` }), onWhat(c.on)].filter(Boolean).join(' · '), c.text, () => select(q.id), () => removeComment(q.id, c)))),
     Object.keys(corrections).map(id => ({ id, ...asCorrected(id) })).map(({ id, name, definition }) => row(`t-${id}`, t('correctionOf', { term: term(id).name }), `${name}: ${definition}`, () => reviewDecisions(true), () => prepareCorrection(id, null))),
     Object.entries(verdicts).map(([id, verdict]) => row(`a-${id}`, t('adrNamed', { title: adr(id).title }), t(verdictIn(verdict)), () => reviewDecisions(true), () => prepareVerdict(id, null))),
     preparedAxes && row('axes', t('axes'), preparedAxes.join(', '), editAxes, () => prepareAxes(board.axes)));
 }
 
 // ── What the user does ──
-function select(id) {
+function goTo(id) {
   selected = id;
+  looking = false;
+  aim = undefined;
+}
+
+function select(id) {
+  goTo(id);
   reviewDecisions(false);
   showQuestion();
   showThread();
@@ -527,12 +633,15 @@ function prepareComments(id, change) {
   showList();
   showSend();
 }
-$('comment').addEventListener('input', e => prepareComments(selected, { [inBox(selected).id]: e.target.value ? { text: e.target.value } : null }));
+$('comment').addEventListener('input', e => {
+  const on = aimOf(question(selected));
+  prepareComments(selected, { [inBox(selected).id]: e.target.value ? { text: e.target.value, ...(on && { on }) } : null });
+});
 // What was in the box goes up to the thread, before any other, and the box is
 // ready for the next one.
 function addComment(id, others) {
-  const { id: box, text } = inBox(id);
-  prepareComments(id, { [box]: text.trim() ? { text, added: true } : null, ...others });
+  const { id: box, text, on } = inBox(id);
+  prepareComments(id, { [box]: text.trim() ? { text, added: true, ...(on && { on }) } : null, ...others });
   $('comment').focus();
 }
 const removeComment = (id, comment) => prepareComments(id, { [comment.id]: null });
@@ -563,7 +672,7 @@ const prepareVerdict = (id, verdict) => prepareOn('adrs', verdicts, id, verdict)
 // Everything prepared, or only the thread of one question.
 async function send(only) {
   const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer })), threads = only ? [only] : commented().map(q => q.id);
-  const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text })));
+  const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text, on: c.on })));
   const corrected = only ? [] : Object.entries(corrections).map(([id, changed]) => ({ term: id, ...changed })), judged = only ? [] : Object.entries(verdicts).map(([id, verdict]) => ({ adr: id, ...verdict }));
   const show = () => { showAnswer(); showThread(); showSend(); };
   sending = { answers: answers.map(a => a.question), threads, corrections: corrected.map(c => c.term), adrs: judged.map(a => a.adr) };
@@ -600,7 +709,7 @@ function update(next) {
   // Once the question on screen is decided, the next one to answer takes its
   // place, unless the user is in its thread.
   const talking = () => question(selected).newReply || inBox(selected).text || document.activeElement === $('comment');
-  if (!question(selected) || (was === 'open' && question(selected).state !== 'open' && !talking())) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
+  if (!question(selected) || (was === 'open' && question(selected).state !== 'open' && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
   if (signature() === shown) showAnswer(); else showQuestion();
   showThread();
   showToggle();
@@ -613,7 +722,7 @@ function update(next) {
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (reviewing) { reviewing = false; showSend(); } else if (deciding) reviewDecisions(false);
+  if (reviewing) { reviewing = false; showSend(); } else if (deciding) reviewDecisions(false); else if (looking) look(false);
 });
 document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes, #term')) { reviewing = false; showSend(); } });
 

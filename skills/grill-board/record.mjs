@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { fits, isAbout } from './page/drafts.mjs';
+import { fits, isAbout, isShown } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -13,6 +13,7 @@ const isList = Array.isArray;
 const isObject = value => value !== null && typeof value === 'object' && !isList(value);
 
 const ONLY_THE_USER = ' Only what the user sends decides, defers or reopens a question.';
+const ONLY_THE_USER_ACCEPTS = ' Only what the user sends asks for a prototype, accepts a variant or discards it.';
 const ONLY_THE_USER_APPROVES = ' Only what the user sends approves or discards an ADR.';
 function onlyFields(what, value, allowed, why = '') {
   if (!isObject(value)) refuse(`${what} must be an object.`);
@@ -29,19 +30,20 @@ const idsIn = (record, state) => record.questions.filter(q => stateOf(q) === sta
 
 // `commit` is the one the repo is at, if there is one.
 export function create(input, { inRepo, commit }) {
-  onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'writes', 'questions']);
-  const { title, language, texts = {}, writes = false, questions } = input, axes = readAxes(input.axes);
+  onlyFields('The grilling', input, ['title', 'language', 'texts', 'axes', 'writes', 'questions', 'prototypes']);
+  const { title, language, texts = {}, writes = false, questions, prototypes } = input, axes = readAxes(input.axes);
   if (!isText(title)) refuse('The grilling needs a title.');
   if (inRepo && typeof input.writes !== 'boolean') refuse('Ask the user whether glossary terms and ADRs are written in the repo, and give their answer in "writes", true or false.');
   if (!inRepo && writes !== false) refuse('Outside a repo nothing is written, so leave "writes" out.');
   checkTexts(language, texts);
   if (!isList(questions) || !questions.length) refuse('The first round needs at least one question.');
-  return publish({ id: randomUUID(), title, commit, language, texts, axes, writes, lastNumber: 0, questions: [], terms: [], adrs: [], sends: [] }, { questions });
+  return publish({ id: randomUUID(), title, commit, language, texts, axes, writes, lastNumber: 0, questions: [], terms: [], adrs: [], sends: [] }, { questions, prototypes });
 }
 
 // What a question has before anything happens to it. `deferred` says who left it
-// undecided, and `previous` what was decided before it was reopened.
-const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, thread: [], newReply: false });
+// undecided, and `previous` what was decided before it was reopened. `proposal`
+// is why the agent would build a prototype, until the user asks for it.
+const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, proposal: null, prototype: null, thread: [], newReply: false });
 
 // A record as it was saved. An older one lacks what there wasn't yet.
 export function load(saved) {
@@ -131,7 +133,7 @@ export function send(before, input) {
   if (axes !== undefined) sent.axes = readAxes(axes);
   for (const answer of answers) {
     const { question: id } = answer ?? {}, question = onBoard(record, id), given = readAnswer(question, answer);
-    if (!fits(given, stateOf(question))) refuse(`Question "${id}" ${given.reopen ? "is neither decided nor deferred, so it can't be reopened" : "isn't open"}.`);
+    if (!fits(given, { ...question, state: stateOf(question) })) refuse(`Question "${id}" ${given.reopen ? "is neither decided nor deferred, so it can't be reopened" : "isn't open, or its prototype isn't the one this answers"}.`);
     if (sentAnswer(record, id)) refuse(`Question "${id}" was already sent.`);
     sent.answers.push({ question: id, ...given });
   }
@@ -141,17 +143,23 @@ export function send(before, input) {
   return record;
 }
 
-function readAnswer({ id, options }, { option, text, defer, reopen }) {
-  if ([option, text, defer, reopen].filter(given => given !== undefined).length === 1) {
+function readAnswer({ id, options }, { option, text, defer, reopen, build, inPage, discard, accept, version }) {
+  if ([option, text, defer, reopen, build, discard, accept].filter(given => given !== undefined).length === 1) {
     if (defer === true) return { defer };
     if (reopen === true) return { reopen };
+    if (build === true) return { build, ...(inPage === true && { inPage }) };
+    if (discard === true) return { discard };
+    if (isText(accept)) return { accept, version };
     if (options.some(o => o.key === option)) return { option };
     if (isText(text)) return { text: text.trim() };
   }
-  refuse(`Question "${id}" needs one of its options, a text, or to be deferred or reopened.`);
+  refuse(`Question "${id}" needs one of its options, a variant of its prototype, a text, or to be deferred or reopened.`);
 }
 
-const words = ({ options }, { option, text }) => option ? options.find(o => o.key === option).title : text;
+const words = ({ options, prototype }, { option, accept, version, text }) => option ? options.find(o => o.key === option).title
+  : accept ? prototype.versions[version - 1].variants.find(v => v.key === accept).title : text;
+// What the user says of a prototype without deciding its question.
+const isAboutPrototype = answer => Boolean(answer.build || answer.discard);
 
 const reopensIn = (send, id) => Boolean(send?.answers.some(a => a.question === id && a.reopen));
 
@@ -159,6 +167,8 @@ const reopensIn = (send, id) => Boolean(send?.answers.some(a => a.question === i
 function apply(question, answer) {
   const { decision, previous } = question;
   if (answer.defer) question.deferred = 'user';
+  else if (answer.build) Object.assign(question, { proposal: null, prototype: { state: 'asked', inPage: Boolean(answer.inPage), versions: question.prototype?.versions ?? [] } });
+  else if (answer.discard) question.prototype.state = 'discarded';
   // In words, since the agent can write other options now.
   else if (answer.reopen) Object.assign(question, { decision: null, deferred: null, previous: decision ? words(question, decision) : previous });
   else Object.assign(question, { decision: answerOf(answer), previous: null });
@@ -177,16 +187,20 @@ function affectedBy(record, id) {
 
 // ── The threads ── The user comments on any question, whatever its state, and
 // the agent replies. Nothing in a thread decides its question. A comment is in
-// its thread as soon as it is sent, and says in which send it goes.
+// its thread as soon as it is sent, and says in which send it goes. One on a
+// prototype says in `on` which version it is about, and which variant or, with
+// null, that it is about all of them.
 function addComment(record, sent, comment) {
-  const { question: id, id: commentId, text } = comment ?? {}, question = onBoard(record, id);
+  const { question: id, id: commentId, text, on } = comment ?? {}, question = onBoard(record, id);
   if (!isText(commentId) || !isText(text)) refuse(`A comment on question "${id}" needs an id and a text.`);
   if (isCommentSent(record, commentId)) refuse('That comment was already sent.');
-  question.thread.push({ id: commentId, from: 'user', text: text.trim(), send: sent.id });
+  const version = question.prototype?.versions[on?.version - 1];
+  if (on !== undefined && !(version && (on.variant === null || version.variants.some(v => v.key === on.variant)))) refuse(`A comment on question "${id}" is about a prototype that isn't there.`);
+  question.thread.push({ id: commentId, from: 'user', text: text.trim(), ...(on && { on: { version: on.version, variant: on.variant } }), send: sent.id });
 }
 
 export const isCommentSent = (record, commentId) => record.questions.some(q => q.thread.some(m => m.id === commentId));
-const commentsIn = (record, s) => record.questions.flatMap(question => question.thread.filter(m => m.send === s.id).map(({ text }) => ({ question, text })));
+const commentsIn = (record, s) => record.questions.flatMap(question => question.thread.filter(m => m.send === s.id).map(({ text, on }) => ({ question, text, ...(on && { on }) })));
 
 function handle(record) {
   const next = firstUnhandled(record);
@@ -235,9 +249,11 @@ export function takenSend(before) {
     return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }), ...(terms.length && { terms }), ...(adrs.length && { adrs }) };
   };
   const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
-  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen).map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), answer: words(question, answer), ...history(answer) }));
+  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen && !isAboutPrototype(answer))
+    .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), ...(answer.accept && { accept: answer.accept, version: answer.version }), answer: words(question, answer), ...history(answer) }));
+  const prototypes = given.filter(({ answer }) => isAboutPrototype(answer)).map(({ answer, question }) => ({ ...about(question), ...answerOf(answer) }));
   const [defers, reopens] = ['defer', 'reopen'].map(kind => given.filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));
-  const comments = commentsIn(record, next).map(({ question, text }) => ({ ...about(question), text }));
+  const comments = commentsIn(record, next).map(({ question, ...said }) => ({ ...about(question), ...said }));
   const corrections = next.corrections.map(({ term: id }) => ({ term: id, ...wordingOf(findTerm(record, id)), before: wordingOf(findTerm(before, id)), file: findTerm(before, id).file }));
   const judged = next.adrs.map(({ adr, approve }) => ({ approve, adr: findAdr(record, adr) }));
   const approves = judged.filter(j => j.approve).map(({ adr: { id, title, text, from } }) => {
@@ -247,7 +263,7 @@ export function takenSend(before) {
   const discards = judged.filter(j => !j.approve).map(({ adr: { id, title } }) => ({ adr: id, title }));
   // With other axes, or with a question reopened since they changed, also what the agent has to rate again on them.
   const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
-  return { send: next.id, answers, defers, reopens, comments, corrections, approves, discards, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
+  return { send: next.id, answers, defers, reopens, prototypes, comments, corrections, approves, discards, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
 }
 
 // ── What the agent publishes ──
@@ -334,9 +350,13 @@ function reply(record, input) {
   const { question: id, text, drawing } = input, question = onBoard(record, id);
   if (!isText(text)) refuse(`Your reply in question "${id}" needs a text.`);
   if (drawing !== undefined && !isDrawing(drawing)) refuse(`Your reply in question "${id}": its drawing must be a whole <svg>, with xmlns="http://www.w3.org/2000/svg" and a viewBox.`);
-  // Before the comments it hasn't read yet.
+  say(record, question, { text: text.trim(), ...(drawing && { drawing: drawing.trim() }) });
+}
+
+// What the agent says goes before the comments it hasn't read yet.
+function say(record, question, message) {
   const untaken = question.thread.findIndex(m => m.send && !record.sends.find(s => s.id === m.send).taken);
-  question.thread.splice(untaken < 0 ? question.thread.length : untaken, 0, { id: randomUUID(), from: 'agent', text: text.trim(), ...(drawing && { drawing: drawing.trim() }) });
+  question.thread.splice(untaken < 0 ? question.thread.length : untaken, 0, { id: randomUUID(), from: 'agent', ...message });
   question.newReply = true;
 }
 
@@ -347,12 +367,10 @@ export function read(before, { question: id } = {}) {
   return record;
 }
 
-// Every comment of a send gets an answer, which can come before the rest of the work on it.
+// Every comment of a send gets an answer, which can come before the rest of the
+// work on it. A new version of a prototype answers only the changes asked for on it.
 function checkReplies(record, sendId) {
-  const silent = record.questions.find(({ thread }) => {
-    const last = thread.findLastIndex(m => m.send === sendId);
-    return last >= 0 && !thread.slice(last).some(m => m.from === 'agent');
-  });
+  const silent = record.questions.find(({ thread }) => thread.some((asked, i) => asked.send === sendId && !thread.slice(i).some(m => m.from === 'agent' && (asked.on || !m.version))));
   if (silent) refuse(`The user commented on question "${silent.id}", so it needs a reply in "replies".`);
 }
 
@@ -360,12 +378,60 @@ function checkReplies(record, sendId) {
 // over the decisions that came from it with the user, in the question's thread.
 // So it does with a decision taken while what it comes from is in the air.
 function checkReview(record, { answers }, replies) {
-  for (const { question: id } of answers) {
+  for (const { question: id } of answers.filter(answer => !isAboutPrototype(answer))) {
     const affected = affectedBy(record, id).map(q => `"${q.id}"`).join(', ');
     if (affected && !replies.some(r => r.question === id)) refuse(`The decisions ${affected} depend on question "${id}", so go over them in a reply to it, in "replies".`);
     const undecided = undecidedBase(record, id).map(q => `"${q.id}"`).join(', ');
     if (undecided && stateOf(find(record, id)) === 'decided' && !replies.some(r => r.question === id)) refuse(`Question "${id}" was decided without ${undecided}, which it depends on, so say what that means in a reply to it, in "replies".`);
   }
+}
+
+// ── The prototypes ── What the user looks at to decide a question. The agent
+// proposes one, or the user thinks of it, but none is built before they ask:
+// `asked`, then `shown`, with a version each time the agent changes it, or
+// `discarded`. A version is a page the server keeps beside the record or, only if
+// the user asked for it, an address in the real one. It is said in the thread.
+// Accepting a variant is an answer to the question.
+function putPrototype(record, input) {
+  const { question: id, propose, file, url, note } = input ?? {}, what = `The prototype of question "${id}"`;
+  onlyFields(what, input, ['question', 'propose', 'file', 'url', 'variants', 'note'], ONLY_THE_USER_ACCEPTS);
+  const question = onBoard(record, id), { prototype } = question, state = stateOf(question), old = isShown(prototype) ? prototype.versions.at(-1) : null;
+  if (propose !== undefined) {
+    if (!isText(propose) || Object.keys(input).length > 2) refuse(`${what}: "propose" goes alone, and says why seeing it would settle the question.`);
+    if (!['open', 'foreseen'].includes(state)) refuse(`${what} can't be proposed: the question is ${state}.`);
+    if (prototype && prototype.state !== 'discarded') refuse(`${what} was already asked for.`);
+    question.proposal = propose.trim();
+    return;
+  }
+  if (state !== 'open') refuse(`${what} can't be shown: the question isn't open.`);
+  if (!prototype || prototype.state === 'discarded') refuse(`${what} can't be built until the user asks for it, with the button on the board. You can only "propose" it.`);
+  if (sentAnswer(record, id)) refuse(`${what} can't change now: the user has sent an answer to the question meanwhile. Tell them so in a reply instead, and read that send next.`);
+  if (!isText(note)) refuse(`${what} needs "note": what it shows or, in a new version, what changed.`);
+  if (url === undefined ? !isText(file?.html) : file !== undefined) refuse(`${what} needs "file", the path of the HTML that holds the whole of it.`);
+  if (url !== undefined && !prototype.inPage) refuse(`${what} must be a "file" of its own: the user didn't ask for it inside the real page.`);
+  if (url !== undefined && !(typeof url === 'string' && /^https?:\/\//.test(url) && URL.canParse(url))) refuse(`${what}: its "url" must be the whole address of the real page.`);
+  const version = prototype.versions.length + 1, variants = input.variants === undefined && old ? old.variants : readVariants(what, question, input.variants);
+  Object.assign(prototype, { state: 'shown', versions: [...prototype.versions, { version, variants, ...(url && { url }) }] });
+  say(record, question, { text: note.trim(), version });
+}
+
+// What the user switches between. One with the key of an option is that option.
+function readVariants(what, { options }, variants) {
+  if (!isList(variants) || !variants.length) refuse(`${what} needs "variants", a list with the key of each one.`);
+  const read = variants.map(variant => {
+    onlyFields(`${what}: a variant`, variant, ['key', 'title']);
+    const { key, title = options.find(o => o.key === key)?.title } = variant;
+    if (!isText(key) || !isText(title)) refuse(`${what}: variant "${key}" needs a key, and a title unless it is one of the options.`);
+    return { key, title };
+  });
+  if (new Set(read.map(v => v.key)).size < read.length) refuse(`${what}: two variants have the same key.`);
+  return read;
+}
+
+// The one the user asked for is built in the same step, or they are told why not.
+function checkPrototypes({ answers }, { prototypes, replies }) {
+  const silent = answers.find(a => a.build && ![...prototypes, ...replies].some(p => p.question === a.question));
+  if (silent) refuse(`The user asked for a prototype of question "${silent.question}", so give it in "prototypes", or say in a reply, in "replies", what stops you.`);
 }
 
 // ── The glossary ── The agent writes each term in the repo as it is agreed, and
@@ -482,9 +548,9 @@ function checkAdrs(record) {
 }
 
 export function publish(before, input) {
-  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies', 'terms', 'dropTerms', 'adrs'], ONLY_THE_USER);
-  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [], terms = [], dropTerms = [], adrs = [] } = input;
-  if (![questions, drop, replies, terms, dropTerms, adrs].every(isList)) refuse('"questions", "drop", "replies", "terms", "dropTerms" and "adrs" must be lists.');
+  onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies', 'terms', 'dropTerms', 'adrs', 'prototypes'], ONLY_THE_USER);
+  const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [], terms = [], dropTerms = [], adrs = [], prototypes = [] } = input;
+  if (![questions, drop, replies, terms, dropTerms, adrs, prototypes].every(isList)) refuse('"questions", "drop", "replies", "terms", "dropTerms", "adrs" and "prototypes" must be lists.');
   if (!isObject(ratings)) refuse('"ratings" must be an object, with the ratings of each question.');
   const next = handledSend === undefined ? undefined : firstUnhandled(record);
   if (handledSend !== undefined) {
@@ -506,6 +572,9 @@ export function publish(before, input) {
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
   for (const given of replies) reply(record, given);
+  for (const given of prototypes) putPrototype(record, given);
+  const twice = prototypes.find((given, i) => prototypes.findIndex(p => p.question === given.question) < i);
+  if (twice) refuse(`Question "${twice.question}" can only have one prototype at a time in "prototypes".`);
   for (const id of dropTerms) dropTerm(record, id);
   for (const given of terms) putTerm(record, given);
   for (const given of adrs) putAdr(record, given);
@@ -516,6 +585,7 @@ export function publish(before, input) {
     checkReplies(record, next.id);
     checkReview(record, next, replies);
     checkCorrections(before, record, next, { terms, replies });
+    checkPrototypes(next, { prototypes, replies });
   }
   // What opens without a send joins the round the user is answering, if any.
   const last = Math.max(0, ...record.questions.map(q => q.round));

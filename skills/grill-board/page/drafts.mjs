@@ -13,10 +13,20 @@ export const merge = (kept, change) => ({
   comments: Object.fromEntries(Object.keys({ ...kept?.comments, ...change?.comments }).map(id => [id, { ...kept?.comments?.[id], ...change?.comments?.[id] }])),
 });
 
-// Whether the user can give that answer to a question in that state.
-export const fits = (answer, state) => answer.reopen ? ['decided', 'deferred'].includes(state) : state === 'open';
+// Whether the user can see that prototype, and accept the variant they chose in
+// the version they saw.
+export const isShown = prototype => prototype?.state === 'shown';
+const hasVariant = (prototype, { accept, version }) => isShown(prototype) && version === prototype.versions.length && prototype.versions.at(-1).variants.some(v => v.key === accept);
+
+// Whether the user can give that answer to a question as it is. They ask for a
+// prototype when there is none, and discard the one there is or the one they asked for.
+export function fits(answer, { state, prototype }) {
+  if (answer.reopen) return ['decided', 'deferred'].includes(state);
+  const none = !prototype || prototype.state === 'discarded';
+  return state === 'open' && (answer.build ? none : answer.discard ? !none : answer.accept === undefined || hasVariant(prototype, answer));
+}
 // The same for a question of the board, which takes none while it has one sent.
-export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question.state);
+export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question);
 
 // Whether a correction, which has only what the user changed, still changes
 // something in a term. The term takes none while it has one sent.

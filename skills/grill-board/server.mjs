@@ -2,7 +2,7 @@
 // what the page and the agent's commands send. board.mjs starts it.
 //
 //   node server.mjs <the grilling's folder>
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
@@ -78,6 +78,40 @@ function keepDrafts({ answers, axes, comments, corrections, adrs }) {
   });
 }
 
+// ── The prototypes ── Each version is a file beside the record, named by the
+// number of its question. Its code is shut off twice: in the frame of the page,
+// and by what it is served with, so that it has an origin of its own, loads
+// nothing and sends nothing. The page's own policy keeps the frame from going
+// anywhere else, which the prototype's can't. All that gets out is a connection
+// with nothing in it, which a browser can open before it looks at the policy.
+const prototypeFile = (number, version) => join(folder, 'prototypes', `q${number}-v${version}.html`);
+const PROTOTYPE = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; webrtc 'block'";
+const PAGE = "frame-src 'self'";
+
+function writePrototypes(given, { questions }) {
+  for (const { question: id, file } of given) {
+    if (!file) continue;
+    const { number, prototype } = questions.find(q => q.id === id);
+    mkdirSync(join(folder, 'prototypes'), { recursive: true });
+    writeFileSync(prototypeFile(number, prototype.versions.length), file.html);
+  }
+}
+
+function showPrototype(path, response) {
+  const [, number, version] = path.match(/^\/prototypes\/(\d+)\/(\d+)$/) ?? [], file = number && prototypeFile(number, version);
+  if (!file || !existsSync(file)) return false;
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'content-security-policy': PROTOTYPE });
+  response.end(readFileSync(file));
+  return true;
+}
+
+// The agent's view also says where each version is, for a session that didn't write it.
+function agentView() {
+  const board = view(record, look());
+  for (const { number, prototype } of board.questions) for (const version of prototype?.versions ?? []) if (!version.url) version.file = prototypeFile(number, version.version);
+  return board;
+}
+
 const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected })}\n\n`;
 
 // The server outlives the agent's session and the page, and stops by itself
@@ -137,7 +171,7 @@ const routes = {
     json(response, 200, {});
   },
   'GET /agent/grilling': (request, response) => json(response, 200, { folder, pid: process.pid }),
-  'GET /agent/record': (request, response) => json(response, 200, view(record, look())),
+  'GET /agent/record': (request, response) => json(response, 200, agentView()),
   'POST /agent/publish': async (request, response) => {
     const input = await readJson(request), before = record, after = publish(before, input);
     const { comments, corrections } = readDrafts();
@@ -145,8 +179,9 @@ const routes = {
     if (lost !== undefined) throw new Refused(`Question "${lost}" can't be dropped: the user is writing a comment on it.`);
     const corrected = Object.keys(corrections).find(id => !after.terms.some(t => t.id === id));
     if (corrected !== undefined) throw new Refused(`Term "${corrected}" can't be dropped: the user is correcting it.`);
+    writePrototypes(input.prototypes ?? [], after);
     save(after);
-    // What the user had prepared on an ADR doesn't go with another text.
+    // What the user had prepared on an ADR or a prototype doesn't go with a newer one.
     keepDrafts(readDrafts());
     json(response, 200, summary(before, record));
   },
@@ -214,8 +249,9 @@ const server = createServer(async (request, response) => {
       watchAgent();
     }
     if (route) return await route(request, response);
+    if (request.method === 'GET' && showPrototype(path, response)) return;
     if (request.method !== 'GET' || !file) return json(response, 404, { error: 'Not found.' });
-    response.writeHead(200, { 'content-type': file[1], 'cache-control': 'no-cache' });
+    response.writeHead(200, { 'content-type': file[1], 'cache-control': 'no-cache', 'content-security-policy': PAGE });
     response.end(readFileSync(new URL(`page/${file[0]}`, import.meta.url)));
   } catch (error) {
     const status = error instanceof Refused ? 409 : error instanceof SyntaxError ? 400 : 500;

@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Six tests
+// requests over HTTP and the agent's commands, with a scripted agent. Seven tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -758,8 +758,8 @@ test('a round is finished once nothing in it is open', async () => {
 });
 
 // Sends what the page gives, and has the agent handle it with nothing else to say.
-async function settle({ ok, grilling, page }, answers, published = {}) {
-  assert.equal((await page.send(answers)).status, 200);
+async function settle({ ok, grilling, page }, answers, published = {}, comments = []) {
+  assert.equal((await page.send(answers, undefined, comments)).status, 200);
   const send = await ok(['wait', grilling]);
   return { send, published: await ok(['publish', grilling], { send: send.send, ...published }) };
 }
@@ -1309,6 +1309,206 @@ test('an ADR the user has not answered keeps the grilling in the list', async ()
   assert.deepEqual(await ok(['list']), []);
 });
 
+// The prototypes. The agent writes each version in a file of its own, outside the repo.
+const form = { id: 'form', title: 'One page or step by step?', ...choice('A', 'One page', 'Step by step') };
+const withForm = { ...returns, questions: [form, when] };
+const pageOf = text => `<!doctype html><title>Prototype</title><p>${text}</p>`;
+function draw({ root }, text) {
+  const file = join(root, `${randomUUID()}.html`);
+  writeFileSync(file, pageOf(text));
+  return file;
+}
+const variants = [{ key: 'A' }, { key: 'B' }];
+
+// Asks for a prototype of the form and has the agent build its first version.
+async function beginPrototype(given = {}) {
+  const board = await begin(withForm), { page, url } = board;
+  await settle(board, [{ question: 'form', build: true }], { prototypes: [{ question: 'form', file: draw(board, 'First'), variants, note: 'Both, with one order.', ...given }] });
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+  return { ...board, shown: version => fetch(new URL(`/prototypes/1/${version}?variant=B`, url)) };
+}
+
+test('the user asks for a prototype, and the agent builds it and shows it on the board', async () => {
+  const board = await begin(withForm), { ok, grilling, page, url } = board;
+  assert.equal((await page.send([{ question: 'form', build: true }])).status, 200);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual([send.answers, send.prototypes], [[], [{ question: 'form', number: 1, title: form.title, build: true }]]);
+  // Meanwhile the page says that it is on it, and what is sent waits.
+  await page.until(() => page.question('form').progress === 'working');
+  await page.send([{ question: 'when', option: 'B' }]);
+  await page.until(() => page.question('when').progress === 'queued');
+
+  const published = await ok(['publish', grilling], { send: send.send, prototypes: [{ question: 'form', file: draw(board, 'First'), variants: [{ key: 'A' }, { key: 'C', title: 'A chat' }], note: 'Both, with one order.' }] });
+  assert.deepEqual([published.open, published.nextSend], [['form', 'when'], 's2']);
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+  const { state, prototype, thread } = page.question('form');
+  assert.equal(state, 'open');
+  // A variant with the key of an option is that option.
+  assert.deepEqual(prototype.versions.map(v => v.variants), [[{ key: 'A', title: 'One page' }, { key: 'C', title: 'A chat' }]]);
+  assert.deepEqual(thread.map(m => [m.from, m.version, m.text]), [['agent', 1, 'Both, with one order.']]);
+  const answer = await fetch(new URL('/prototypes/1/1?variant=C', url));
+  assert.match(answer.headers.get('content-type'), /^text\/html/);
+  assert.equal(await answer.text(), pageOf('First'));
+  for (const path of ['/prototypes/1/2', '/prototypes/2/1', '/prototypes/1/..%2F..%2Frecord.json']) assert.equal((await fetch(new URL(path, url))).status, 404, path);
+  // The next session finds it there.
+  const { file } = (await ok(['show', grilling])).questions[0].prototype.versions[0];
+  assert.equal(readFileSync(file, 'utf8'), pageOf('First'));
+});
+
+test('the agent proposes a prototype, and builds none before the user agrees', async () => {
+  const board = await begin({ ...withForm, prototypes: [{ question: 'form', propose: 'You can only judge it by filling it in.' }] }), { ok, refused, grilling, page } = board;
+  assert.deepEqual([page.question('form').proposal, page.question('form').prototype], ['You can only judge it by filling it in.', null]);
+  const built = question => ({ question, file: draw(board, 'First'), variants, note: 'Both.' });
+  assert.match(await refused(['publish', grilling], { prototypes: [built('form')] }), /"form".*user.*ask/);
+  await ok(['publish', grilling], { prototypes: [{ question: 'when', propose: 'To see both dates.' }] });
+  assert.match(await refused(['publish', grilling], { prototypes: [built('when')] }), /"when".*user.*ask/);
+  // Neither does a comment agree to it.
+  await page.comment('form', 'Sounds good, build it');
+  const said = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send: said.send, prototypes: [built('form')] }), /"form".*user.*ask/);
+  await ok(['publish', grilling], { send: said.send, replies: [{ question: 'form', text: 'Ask for it under the options.' }] });
+
+  await page.send([{ question: 'form', build: true }]);
+  const { send } = await ok(['wait', grilling]);
+  // The one the user asked for is built, or the agent says why not.
+  assert.match(await refused(['publish', grilling], { send }), /"form".*prototype.*repl/);
+  await ok(['publish', grilling], { send, replies: [{ question: 'form', text: 'With which data?' }] });
+  await page.until(() => page.question('form').prototype?.state === 'asked');
+  assert.equal(page.question('form').proposal, null);
+  assert.equal((await page.send([{ question: 'form', build: true }])).status, 409);
+  assert.match(await refused(['publish', grilling], { prototypes: [{ question: 'form', propose: 'Again' }] }), /"form".*already/);
+  await ok(['publish', grilling], { prototypes: [built('form')] });
+  await page.until(() => page.question('form').prototype.state === 'shown');
+});
+
+test('a prototype runs shut off from the board and from the network', async () => {
+  const { url, shown } = await beginPrototype();
+  const policy = (await shown(1)).headers.get('content-security-policy');
+  assert.match(policy, /sandbox allow-scripts(;|$)/);
+  assert.match(policy, /default-src 'none'/);
+  // Where the frame can go is up to the page that holds it.
+  assert.match((await fetch(url)).headers.get('content-security-policy'), /frame-src 'self'/);
+  const status = await new Promise((resolve, reject) => request(new URL('/prototypes/1/1', url), { headers: { 'sec-fetch-site': 'cross-site' } }, r => resolve(r.resume().statusCode)).on('error', reject).end());
+  assert.equal(status, 403);
+});
+
+test('the user leaves changes on one variant or on the whole prototype, and a new version says what changed', async () => {
+  const board = await beginPrototype(), { ok, refused, grilling, page, shown } = board;
+  const change = (text, variant, version = 1) => ({ id: randomUUID(), question: 'form', text, on: { version, variant } });
+  for (const on of [{ version: 2, variant: 'A' }, { version: 1, variant: 'Z' }, { version: 1 }, 'A', null]) {
+    assert.equal((await page.send([], undefined, [{ ...change('No', 'A'), on }])).status, 409, JSON.stringify(on));
+  }
+  assert.equal((await page.send([], undefined, [{ ...change('No', 'A'), question: 'when' }])).status, 409);
+  assert.equal((await page.send([{ question: 'when', option: 'B' }], undefined, [change('Bigger total', 'B'), change('Less yellow', null)])).status, 200);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual(send.comments.map(c => [c.text, c.on]), [['Bigger total', { version: 1, variant: 'B' }], ['Less yellow', { version: 1, variant: null }]]);
+  await page.until(() => page.question('form').thread.at(-1).progress === 'working');
+
+  const next = { question: 'form', file: draw(board, 'Second'), note: 'The total is bigger, and the yellow is gone.' };
+  assert.match(await refused(['publish', grilling], { send: send.send }), /"form".*repl/);
+  assert.match(await refused(['publish', grilling], { send: send.send, prototypes: [{ ...next, note: undefined }] }), /"form".*note/);
+  const published = await ok(['publish', grilling], { send: send.send, prototypes: [next] });
+  // Asking for changes decides nothing.
+  assert.deepEqual(published.open, ['form']);
+  await page.until(() => page.question('form').prototype.versions.length === 2);
+  assert.deepEqual(page.question('form').thread.slice(1).map(m => [m.from, m.on ?? m.version, m.text]), [
+    ['user', { version: 1, variant: 'B' }, 'Bigger total'], ['user', { version: 1, variant: null }, 'Less yellow'], ['agent', 2, next.note]]);
+  assert.deepEqual(page.question('form').prototype.versions[1].variants.map(v => v.title), ['One page', 'Step by step']);
+  assert.deepEqual([await (await shown(1)).text(), await (await shown(2)).text()], [pageOf('First'), pageOf('Second')]);
+
+  // What they ask in words needs words, and what they said of an older version still goes.
+  await page.send([], undefined, [change('And this?', 'A'), { id: randomUUID(), question: 'form', text: 'Is it fast?' }]);
+  const asked = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send: asked.send, prototypes: [{ ...next, file: draw(board, 'Third') }] }), /"form".*repl/);
+  await ok(['publish', grilling], { send: asked.send, replies: [{ question: 'form', text: 'Yes' }] });
+});
+
+test('only the user accepts a variant, the one they saw, and that decides the question', async () => {
+  const board = await beginPrototype({ variants: [...variants, { key: 'C', title: 'A chat' }] }), { ok, refused, grilling, page } = board;
+  for (const field of ['accept', 'discard', 'state']) assert.match(await refused(['publish', grilling], { prototypes: [{ question: 'form', [field]: 'A' }] }), /Only what the user sends/);
+  const second = { question: 'form', file: draw(board, 'Second'), note: 'Clearer.' };
+  const prepared = async () => (await page.prepared()).answers;
+  await page.prepare({ answers: { form: { accept: 'C', version: 1 } } });
+  assert.deepEqual(await prepared(), { form: { accept: 'C', version: 1 } });
+  await ok(['publish', grilling], { prototypes: [second] });
+  // They haven't seen this one.
+  assert.deepEqual(await prepared(), {});
+  for (const answer of [{ accept: 'C', version: 1 }, { accept: 'Z', version: 2 }, { accept: 'C' }, { accept: 'C', version: 2, option: 'A' }]) {
+    assert.equal((await page.send([{ question: 'form', ...answer }])).status, 409, JSON.stringify(answer));
+  }
+  assert.equal((await page.send([{ question: 'when', accept: 'A', version: 1 }])).status, 409);
+  await page.send([{ question: 'form', accept: 'C', version: 2 }]);
+  assert.match(await refused(['publish', grilling], { prototypes: [{ ...second, file: draw(board, 'Third') }] }), /"form".*sent/);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual(send.answers, [{ question: 'form', number: 1, title: form.title, accept: 'C', version: 2, answer: 'A chat' }]);
+  assert.match(await refused(['publish', grilling], { send: send.send, prototypes: [second] }), /"form".*open/);
+  await ok(['publish', grilling], { send: send.send });
+  await page.until(() => page.question('form').state === 'decided');
+  assert.deepEqual(page.question('form').decision, { accept: 'C', version: 2 });
+
+  // Reopened, it goes on from where it was.
+  await settle(board, [{ question: 'form', reopen: true }]);
+  await page.until(() => page.question('form').state === 'open');
+  assert.equal(page.question('form').previous, 'A chat');
+  await ok(['publish', grilling], { prototypes: [{ ...second, variants: [{ key: 'C', title: 'A chat' }] }] });
+  await page.until(() => page.question('form').prototype.versions.length === 3);
+});
+
+test('only the user discards a prototype, and the question stays open', async () => {
+  const board = await beginPrototype(), { ok, refused, grilling, page } = board;
+  const next = { question: 'form', file: draw(board, 'Second'), variants, note: 'Again.' };
+  assert.equal((await page.send([{ question: 'when', discard: true }])).status, 409);
+  await page.send([{ question: 'form', discard: true }]);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual([send.answers, send.prototypes], [[], [{ question: 'form', number: 1, title: form.title, discard: true }]]);
+  assert.deepEqual((await ok(['publish', grilling], { send: send.send })).open, ['form', 'when']);
+  await page.until(() => page.question('form').prototype.state === 'discarded');
+  assert.match(await refused(['publish', grilling], { prototypes: [next] }), /"form".*user.*ask/);
+  // What they were writing on it still goes.
+  await settle(board, [], { replies: [{ question: 'form', text: 'Right' }] }, [{ id: randomUUID(), question: 'form', text: 'Too much', on: { version: 1, variant: null } }]);
+
+  // Asked for again, it goes on counting, and can be given up before it is built.
+  await settle(board, [{ question: 'form', build: true }], { prototypes: [next] });
+  await page.until(() => page.question('form').prototype.versions.length === 2);
+  await settle(board, [{ question: 'form', discard: true }]);
+  await settle(board, [{ question: 'form', build: true }], { replies: [{ question: 'form', text: 'Which data?' }] });
+  await settle(board, [{ question: 'form', discard: true }]);
+  await page.until(() => page.question('form').prototype.state === 'discarded');
+  await settle(board, [{ question: 'form', option: 'A' }]);
+  await page.until(() => page.question('form').state === 'decided');
+});
+
+test('a prototype is a page of its own, unless the user asks for it inside the real one', async () => {
+  const board = await beginPrototype(), { ok, refused, grilling, page, shown } = board;
+  const inApp = { question: 'form', url: 'http://localhost:3000/returns?order=1', variants, note: 'In the shop.' };
+  assert.match(await refused(['publish', grilling], { prototypes: [inApp] }), /"form".*real page/);
+  await settle(board, [{ question: 'form', discard: true }]);
+  await page.send([{ question: 'form', build: true, inPage: true }]);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual(send.prototypes, [{ question: 'form', number: 1, title: form.title, build: true, inPage: true }]);
+  for (const bad of ['javascript:alert(1)', 'returns', 3]) assert.match(await refused(['publish', grilling], { send: send.send, prototypes: [{ ...inApp, url: bad }] }), /"form".*url/);
+  await ok(['publish', grilling], { send: send.send, prototypes: [inApp] });
+  await page.until(() => page.question('form').prototype.versions.length === 2);
+  assert.equal(page.question('form').prototype.versions[1].url, inApp.url);
+  assert.equal((await shown(2)).status, 404);
+});
+
+test('the agent is told what is wrong with a prototype, and nothing is published', async () => {
+  const board = await beginPrototype(), { root, ok, refused, grilling, page } = board;
+  const good = { question: 'form', file: draw(board, 'Second'), note: 'Clearer.' }, empty = join(root, 'empty.html');
+  writeFileSync(empty, ' ');
+  const cases = [
+    [{ ...good, question: 'nope' }, /"nope"/], [null, /object/], [{ ...good, file: undefined }, /"file"/], [{ ...good, file: empty }, /"file"/], [{ ...good, file: join(root, 'none.html') }, /none\.html/], [{ ...good, file: 3 }, /"file"/],
+    [{ ...good, variants: [] }, /variants/], [{ ...good, variants: 'A' }, /variants/], [{ ...good, variants: [{ key: 'D' }] }, /"D".*title/], [{ ...good, variants: [{ key: 'A' }, { key: 'A' }] }, /same key/], [{ ...good, variants: [{ key: 'A', colour: 1 }] }, /colour/],
+    [{ ...good, propose: 'Why' }, /propose/], [{ question: 'form', propose: ' ' }, /propose/],
+  ];
+  await Promise.all(cases.map(async ([given, message]) => assert.match(await refused(['publish', grilling], { prototypes: [given] }), message, JSON.stringify(given))));
+  assert.match(await refused(['publish', grilling], { prototypes: [good, good] }), /"form".*one/);
+  assert.match(await refused(['publish', grilling], { prototypes: good }), /lists/);
+  assert.equal(page.question('form').prototype.versions.length, 1);
+  assert.equal((await ok(['show', grilling])).questions[0].prototype.versions.length, 1);
+});
+
 test('what the user prepares stays apart from the record until they send it', async () => {
   const { ok, url, grilling, page } = await begin();
   assert.deepEqual(await page.prepared(), nothing);
@@ -1803,6 +2003,131 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   await user.press('Escape');
   await user.until(() => document.querySelector('[data-key=who] [role=img]')?.ariaLabel === 'Decided');
   assert.equal(await focused(), 'decisions');
+});
+
+test('in a browser, the user asks for a prototype, switches variants, asks for changes beside it and accepts one', { skip: noBrowser }, async t => {
+  const agent = machine(), { root, ok } = agent;
+  const { grilling, url } = await ok(['start'], { ...withForm, prototypes: [{ question: 'form', propose: 'You can only judge it by filling it in.' }] });
+  const user = await browse(headless, join(root, 'profile'), url);
+  t.after(() => user.close());
+  const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
+  const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const sees = selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility({ visibilityProperty: true })), selector);
+  const pending = () => user.read(() => [...document.querySelectorAll('#thread .pending')].map(p => p.textContent));
+  const aims = () => user.read(() => [...document.querySelectorAll('#about button')].map(b => [b.textContent, b.ariaPressed]).filter(([, pressed]) => pressed === 'true').map(([name]) => name));
+
+  // It is agreed to like an answer, and can be taken back.
+  await shows('#proto', 'You can only judge it by filling it in.');
+  assert.equal(await sees('#about button'), false);
+  await user.click('[data-key=build]');
+  await shows('#footer', 'Ready to send: 1');
+  await user.click('[data-key=undo-prototype]');
+  await shows('#footer', 'Unanswered: 2');
+  await user.click('[data-key=build]');
+  await user.click('[data-key=in-page]');
+  assert.equal((await until(async () => (await draftsAt(url)).answers.form?.inPage !== undefined && draftsAt(url), 'the server to keep it')).answers.form.inPage, true);
+  await user.click('[data-key=in-page]');
+  await user.click('.send');
+  const first = await ok(['wait', grilling]);
+  assert.deepEqual(first.prototypes.map(p => [p.question, p.build, p.inPage]), [['form', true, undefined]]);
+  await shows('#proto', 'The agent is building the prototype');
+  await user.click('[data-key=when]');
+  await user.click('[data-option=B]');
+  await user.click('.send');
+  await user.until(() => document.querySelector('[data-key=when] [role=img]')?.ariaLabel.startsWith('Queued'));
+  await user.click('[data-key=form]');
+
+  // Its code says what it managed to do, to whoever listens. Nothing must reach the board or the outside.
+  // The browser can open a connection before its policy stops what would go through it, so what counts is what arrives.
+  let calls = 0;
+  const outside = createServer(socket => socket.on('data', () => { calls++; }).on('error', () => {}));
+  await new Promise(resolve => outside.listen(0, '127.0.0.1', resolve));
+  t.after(() => outside.close());
+  const away = `http://127.0.0.1:${outside.address().port}/`, file = join(root, 'acts.html');
+  writeFileSync(file, `<!doctype html><title>Prototype</title><p>Return</p><script>(async () => {
+    const tries = {
+      board: () => parent.document.title, top: () => { top.location = '${away}top'; }, store: () => localStorage.length,
+      sends: () => fetch('${url}sends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"answers":[{"question":"form","option":"A"}]}' }),
+      blind: () => fetch('${url}sends', { method: 'POST', mode: 'no-cors', body: '{}' }), record: () => fetch('${url}agent/record'), fetch: () => fetch('${away}fetch', { mode: 'no-cors' }),
+      image: () => new Promise((yes, no) => Object.assign(new Image(), { onload: yes, onerror: no, src: '${away}image' })),
+    };
+    const did = [];
+    for (const [name, attempt] of Object.entries(tries)) try { await attempt(); did.push(name); } catch {}
+    window.open('${away}open');
+    document.body.append(Object.assign(document.createElement('iframe'), { src: '${away}frame' }));
+    const form = Object.assign(document.createElement('form'), { action: '${away}form' });
+    document.body.append(form), form.submit();
+    parent.postMessage({ did, variant: new URLSearchParams(location.search).get('variant') }, '*');
+    if (location.search.endsWith('B')) setTimeout(() => { location = '${away}away?secret'; }, 200);
+  })();</script>`);
+  await user.read(() => { window.said = []; addEventListener('message', e => window.said.push(e.data)); });
+  await ok(['publish', grilling], { send: first.send, prototypes: [{ question: 'form', file, variants, note: 'Both, with <b>one</b> order.' }] });
+  await shows('#thread', 'Both, with <b>one</b> order.');
+  await user.click('[data-key=see-prototype]');
+  assert.deepEqual([await sees('#prototype iframe'), await sees('main'), await sees('aside')], [true, false, true]);
+  assert.deepEqual(await user.until(() => window.said[0]), { did: [], variant: 'A' });
+  assert.equal(await user.read(() => document.querySelector('#prototype iframe').offsetWidth > 500 && document.querySelector('#prototype iframe').offsetHeight > 500), true);
+  await user.click('[data-key=variant-B]');
+  assert.deepEqual(await user.until(() => window.said[1]), { did: [], variant: 'B' });
+  await sleep(1000);
+  assert.deepEqual([calls, await user.read(() => location.pathname)], [0, '/']);
+  assert.equal((await ok(['show', grilling])).questions[0].sent, null);
+
+  // Several changes, each on what the user says. What they write stays on its variant when they switch.
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(await aims(), ['B']);
+  await user.click('#comment');
+  await user.type('Bigger total');
+  await user.click('[data-key=variant-A]');
+  assert.deepEqual(await aims(), ['B']);
+  await user.click('[data-key=add]');
+  assert.deepEqual(await aims(), ['A']);
+  await user.click('[data-key=about-all]');
+  await user.click('#comment');
+  await user.type('Less yellow');
+  assert.deepEqual([await pending(), await aims()], [['v1 · BBigger total'], ['The whole prototype']]);
+  // An update leaves alone the prototype and what they are writing.
+  await user.read(() => { window.frame = document.querySelector('#prototype iframe'); });
+  await ok(['publish', grilling], { send: second.send });
+  await user.until(() => document.querySelector('[data-key=when] [role=img]')?.ariaLabel === 'Decided');
+  assert.deepEqual(await user.read(() => [window.frame === document.querySelector('#prototype iframe') && window.frame.isConnected, document.activeElement.id, document.querySelector('#comment').value]), [true, 'comment', 'Less yellow']);
+  await shows('#footer', 'Ready to send: 2');
+  await user.click('[data-key=accept]');
+  await shows('#prototype', 'To be accepted: One page');
+  await user.click('[data-key=review]');
+  await shows('#review', 'v1 · B');
+  await user.press('Escape');
+  await user.click('[data-key=send-only]');
+  const third = await ok(['wait', grilling]);
+  assert.deepEqual([third.answers, third.comments.map(c => [c.text, c.on])], [[], [['Bigger total', { version: 1, variant: 'B' }], ['Less yellow', { version: 1, variant: null }]]]);
+  await shows('#prototype', 'The agent is building the prototype');
+
+  // The new version takes its place, says what changed, and isn't the one that was to be accepted.
+  await ok(['publish', grilling], { send: third.send, prototypes: [{ question: 'form', file: draw(agent, 'Second'), note: 'The total is bigger.', variants: [...variants, { key: 'C', title: 'A chat' }] }] });
+  await user.until(() => document.querySelector('#prototype iframe').src.includes('/prototypes/1/2'));
+  await shows('#thread', 'Prototype v2');
+  await shows('#thread', 'The total is bigger.');
+  await shows('#footer', 'Unanswered: 1');
+  await user.click('[data-key=drop-prototype]');
+  await shows('#prototype', 'The prototype will be discarded');
+  await user.click('#prototype [data-key=undo-prototype]');
+  await user.until(() => document.querySelector('[data-key=accept]'));
+  await user.press('Escape');
+  assert.deepEqual([await sees('#prototype'), await sees('main'), await aims()], [false, true, ['The question']]);
+  await user.click('[data-key=see-prototype]');
+  await user.click('[data-key=variant-C]');
+  await user.click('[data-key=accept]');
+  await user.click('.send');
+  const fourth = await ok(['wait', grilling]);
+  assert.deepEqual(fourth.answers.map(a => [a.accept, a.version, a.answer]), [['C', 2, 'A chat']]);
+  await ok(['publish', grilling], { send: fourth.send });
+  await shows('#footer', 'Nothing left to answer');
+  await user.click('[data-key=form]');
+  await shows('#answers', 'A chat');
+  // Decided, it can still be seen, and nothing in it can be changed.
+  await user.click('[data-key=see-prototype]');
+  assert.deepEqual([await sees('#prototype iframe'), await sees('[data-key=accept]'), await sees('[data-key=drop-prototype]')], [true, false, false]);
+  assert.equal(await text('[data-key=variant-C][aria-pressed=true]'), 'C A chat');
 });
 
 test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {
