@@ -132,7 +132,7 @@ A question the user was already asked stays as it is, apart from its ratings whe
 
 Then wait for the next send, as in step 4. Repeat until the user [finishes](#6-finish) or [pauses](#pause): having nothing open ends nothing, and the user may still comment, reopen a question or answer an ADR.
 
-**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about and the [assumptions](#assumptions) on the board are up to date. What `publish` lists in `onHold` waits for a deferred question, so it isn't left to decide. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
+**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about and the [assumptions](#assumptions) on the board are up to date. In what `publish` prints, `onHold` waits for a deferred question, so it isn't left to decide, `proposed` lists the ADRs that wait for the user, and `nextSend` is a send they made meanwhile, which your next `wait` gives you. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
 
 ### Threads
 
@@ -265,7 +265,7 @@ Don't wait for another send after that. The board gives the command to go on wit
 
 Ask whether to commit them to a branch apart, `prototype/<grilling>`, so that the work after this can refer to them. **Without a yes, commit nothing.** With it:
 
-- Work in a temporary worktree (`git worktree add -b prototype/<grilling> <temporary folder> HEAD`), so that the user's branch and their files stay as they are, and remove it when you finish.
+- Work in a temporary worktree (`git worktree add -b prototype/<grilling> <temporary folder> HEAD`), so that the user's branch and their files stay as they are, and remove it when you finish. If the branch is there from an earlier finish, leave `-b` out and add to it.
 - Commit there only the accepted version of each prototype: its `file`, in a `prototypes` folder and named after its question, or the files in the repo that hold the code of one with a `url`. Say in the commit message which question each settled and with which variant.
 - Don't push it. Give the user the branch and the commit, for the spec to name.
 
@@ -292,6 +292,8 @@ Then [wait for a send](#4-wait-for-a-send) and go on from there. When nothing is
 
 ### A finished grilling
 
-When the record has `finished`, the board takes nothing from you, and only the user opens the grilling again. Skip the steps above: `open` the page, tell them that its "Go on with this grilling" button, in the language of the board, does it, and wait. If what they want is only what was decided, read it from the record and write it, with no need for the board.
+When the record has `finishing`, the user finished and the other session didn't get to it: compare the record with the repo, as step 2 says, without publishing anything, `open` the page and `wait`, which gives you that send to [finish](#6-finish).
+
+When it has `finished`, the board takes nothing from you, and only the user opens the grilling again. Load `grilling` and read the record, skip the rest of the steps above, `open` the page, tell them that its "Go on with this grilling" button, in the language of the board, does it, and wait. If what they want is only what was decided, read it from the record and write it, with no need for the board.
 
 The send with `reopen` lists in `reopens` the questions that finishing deferred, and opens only those. Compare the record with the repo now, as steps 2 and 3 say, and publish what you find in the same step as the `send`: rewrite the questions in `reopens` that no longer fit, and add the ones about what changed. Then go on as with any other.

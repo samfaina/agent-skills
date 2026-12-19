@@ -41,8 +41,9 @@ export function create(input, { inRepo, commit }) {
 }
 
 // What a question has before anything happens to it. `deferred` says what left it
-// undecided, 'user' or 'finish', and `previous` what was decided before it was reopened. `proposal`
-// is why the agent would build a prototype, until the user asks for it.
+// undecided, 'user' or 'finish', and `previous` what was decided before it was
+// reopened. `proposal` is why the agent would build a prototype, until the user
+// asks for it.
 const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, proposal: null, prototype: null, thread: [], newReply: false });
 
 // A record as it was saved. An older one lacks what there wasn't yet.
@@ -308,12 +309,15 @@ export function takenSend(before) {
   return { send: next.id, ...(next.finish && { finish: true }), ...(next.reopen && { reopen: true }), answers, defers, reopens, prototypes, comments, corrections, approves, discards, asks, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
 }
 
-// ── The pause ── It changes no question. The agent is told once, so that it stops
-// waiting, and it lasts until one is back or the user sends something.
-export function pause(before, { told }) {
-  if (before.finished) refuse('The grilling is finished.');
-  return { ...before, paused: { told } };
+// ── The pause ── It changes no question, and lasts until an agent is back or the
+// user sends something. `toTell` has the sessions that don't know yet: each one
+// is told the next time it waits, so that it stops.
+export function pause(before, toTell) {
+  checkGoesOn(before);
+  return { ...before, paused: { toTell } };
 }
+export const isToTell = ({ paused }, session) => Boolean(paused?.toTell.includes(session));
+export const tell = (before, session) => ({ ...before, paused: { toTell: before.paused.toTell.filter(other => other !== session) } });
 export const unpause = before => ({ ...before, paused: null });
 
 // ── What the agent publishes ──
@@ -601,9 +605,6 @@ function checkAdrs(record) {
 // user sees before they finish. One becomes a question, with its same id, when
 // the user wants to decide it, or when the agent thinks better of it.
 const findAssumption = (record, id) => record.assumptions.find(a => a.id === id);
-function beforeItGoes(record, id) {
-  if (sendOfAsk(record, id)) refuse(`The user wants to decide assumption "${id}", so read that send first.`);
-}
 
 function putAssumption(record, input) {
   const what = `Assumption "${input?.id}"`;
@@ -618,7 +619,7 @@ function putAssumption(record, input) {
 
 function dropAssumption(record, id) {
   if (!findAssumption(record, id)) refuse(`Assumption "${id}" isn't on the board.`);
-  beforeItGoes(record, id);
+  if (sendOfAsk(record, id)) refuse(`Assumption "${id}" can't go now: the user wants to decide it, so read that send first.`);
   record.assumptions = record.assumptions.filter(a => a.id !== id);
 }
 
@@ -640,7 +641,8 @@ export function publish(before, input) {
     if (!next.taken) refuse(`Read the send "${next.id}" first, with wait.`);
     handle(record);
   }
-  if (next?.finish && Object.entries(input).some(([name, given]) => name !== 'send' && Object.keys(given).length)) refuse('The user has finished the grilling, so "send" goes alone.');
+  if (!next && sendOfFinish(record)) refuse('The user is finishing the grilling, so read that send first, with wait.');
+  if (next?.finish && (proposeFinish || [questions, drop, Object.keys(ratings), replies, terms, dropTerms, adrs, prototypes, assumptions, dropAssumptions].flat().length)) refuse('The user has finished the grilling, so "send" goes alone.');
   if (record.finished && !next?.finish) refuse('The grilling is finished, and only the user opens it again, from the board.');
   rate(before, record, ratings, next);
   for (const id of drop) {

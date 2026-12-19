@@ -133,7 +133,7 @@ A question the grilling leaves undecided, because the user put it off or finishe
 _Avoid_: skipped question, open question
 
 **Reopen**:
-Taking up again a question that was decided or deferred, which only the user does. The decisions that depend on it stay as they are, and the agent goes over them with the user, who reopens the ones that no longer fit.
+Taking up again a question that was decided or deferred, which only the user does. The decisions that depend on it stay as they are, and the agent goes over them with the user, who reopens the ones that no longer fit. Reopening a finished grilling takes up again only the questions that finishing deferred.
 _Avoid_: undo, revert, change the answer
 
 **Proposed ADR**:
@@ -141,11 +141,11 @@ An ADR the agent suggests on the board, with the text it would have. It is writt
 _Avoid_: draft ADR, pending ADR
 
 **Pause**:
-Leaving a grilling for another day, which only the user does, from the board. It changes no question: the agent stops waiting, and the grilling goes on when one is back.
+Leaving a grilling for another day, which only the user does, from the board. It changes no question: the agent stops waiting, and the grilling goes on when one is back or the user sends something.
 _Avoid_: stop, suspend, close
 
 **Finish**:
-Ending a grilling, which only the user does, from the board; the agent can propose it once nothing is open. The open questions become deferred, and the board is only read from then on. The user can open the grilling again, and with it only the questions that finishing deferred.
+Ending a grilling, which only the user does, from the board; the agent can propose it once nothing is open. The open questions become deferred, and the board is only read from then on. The user can reopen the grilling.
 _Avoid_: close, complete, confirm
 
 **Split-off question**:

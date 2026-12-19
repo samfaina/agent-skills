@@ -32,7 +32,8 @@ let preparedAxes = null;
 // whether it is being told.
 let untold = null, telling = false;
 // The questions whose answer, those whose thread, and the terms, ADRs and
-// assumptions that are on their way to the server, if any. Until they get there, or fail to, they can't be edited.
+// assumptions that are on their way to the server, if any. Until they get there,
+// or fail to, they can't be edited.
 let sending = null;
 // The blocks of the list the user folded or unfolded, and whether they hid it all.
 const unfolded = new Map();
@@ -43,8 +44,8 @@ const $ = id => document.getElementById(id);
 const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/, (gap, name) => values[name] ?? gap);
 const question = id => board.questions.find(q => q.id === id);
 // Once the user finishes, the board is only read.
-const isOver = () => board.finished || Boolean(board.finishing);
-const answerable = q => q.state === 'open' && !q.sent && !isOver();
+const isClosed = () => board.finished || Boolean(board.finishing);
+const answerable = q => q.state === 'open' && !q.sent && !isClosed();
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
@@ -53,7 +54,7 @@ const added = id => { const box = inBox(id); return unsent(id).filter(c => c.id 
 const written = id => unsent(id).filter(c => c.text.trim());
 const commented = () => board.questions.filter(q => written(q.id).length);
 const toSend = () => Object.keys(prepared).length + commented().flatMap(q => written(q.id)).length + Object.keys(corrections).length + Object.keys(verdicts).length + Object.keys(asks).length + (preparedAxes ? 1 : 0);
-const canSend = () => board.connected && !sending && !isOver();
+const canSend = () => board.connected && !sending && !isClosed();
 // Why nothing can be sent without an agent.
 const away = () => t(board.paused ? 'isPaused' : 'noAgent');
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
@@ -61,7 +62,7 @@ const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
-const adrsToAnswer = () => board.adrs.filter(a => !isOver() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
+const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring and reopening are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
 const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.accept ? accepted(q.prototype, answer).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
@@ -233,7 +234,7 @@ function showAnswer() {
 const moves = q => [moveButton(q), nextLink()];
 // Defers the question, or reopens it, and takes it back.
 function moveButton(q) {
-  if (q.sent || q.state === 'foreseen' || isOver()) return null;
+  if (q.sent || q.state === 'foreseen' || isClosed()) return null;
   const move = q.state === 'open' ? 'defer' : 'reopen', ready = Boolean(prepared[q.id]?.[move]);
   return h('span', { class: 'move' }, ready && [icon(moveIn({ [move]: true })), t(moveIn({ [move]: true }))],
     h('button', { class: 'link', 'data-key': 'move', onclick: () => prepare(q.id, ready ? null : { [move]: true }) }, t(ready ? 'undo' : move)));
@@ -320,7 +321,7 @@ function showPrototype(again = false) {
 // What the options are rated on: the axes that are coming, or the way to change them.
 function ratedOn() {
   const axes = board.sentAxes ?? preparedAxes, name = board.axesProgress ?? 'prepared';
-  return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && !isOver() && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
+  return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && !isClosed() && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
 }
 
 function editAxes() {
@@ -334,7 +335,7 @@ function editAxes() {
 
 // An update of the board fills the question again only if it changes it.
 let shown = null;
-const signature = () => JSON.stringify([selected, isOver(), { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
+const signature = () => JSON.stringify([selected, isClosed(), { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
 
 // ── The thread ── What was said about the question, what the user adds before
 // sending it, and the box they write in, which stays the same one. With a
@@ -363,7 +364,7 @@ function aims(q, locked) {
 
 let talk = { question: null, shows: null, ids: [] };
 function showThread() {
-  const q = question(selected), locked = isOver() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
+  const q = question(selected), locked = isClosed() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
   const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
   $('thread-title').textContent = t('thread');
   if (another) {
@@ -428,7 +429,6 @@ function see(what) {
   const focused = $('decisions').contains(document.activeElement), from = over;
   if (over === what) return;
   over = what;
-  showDecisions();
   showSend();
   if (focused) document.querySelector(from === 'end' ? '[data-key=to-end]' : '#to-decisions')?.focus();
   markRead();
@@ -485,7 +485,7 @@ function leftovers() {
   return [
     left('still-open', 'stillOpen', inState('open')),
     board.assumptions.length > 0 && card('assumptions', t('assumptions'), board.assumptions.length, board.assumptions.map(showAssumption)),
-    adrs.length > 0 && card('adrs', t('unapproved'), adrs.length, !isOver() && h('p', {}, t('unapprovedHint')), adrs.map(showAdr)),
+    adrs.length > 0 && card('adrs', t('unapproved'), adrs.length, !isClosed() && h('p', {}, t('unapprovedHint')), adrs.map(showAdr)),
     left('', 'neverAsked', inState('foreseen')), left('', 'deferred', inState('deferred'))];
 }
 const pointer = q => h('button', { class: 'decision', 'data-key': `left-${q.id}`, onclick: () => select(q.id) }, h('span', {}, h('small', {}, `Q${q.number}`), q.title), pill(q));
@@ -493,7 +493,7 @@ const pointer = q => h('button', { class: 'decision', 'data-key': `left-${q.id}`
 function showAssumption(one) {
   return h('article', { class: 'assumption' }, h('h4', {}, one.text), h('p', {}, one.why),
     (one.sent || asks[one.id]) ? h('div', { class: 'moves' }, said(one, t('willAsk'), () => prepareAsk(one.id, null)))
-      : !isOver() && h('div', { class: 'moves' }, h('button', { class: 'link', 'data-key': `ask-${one.id}`, onclick: () => prepareAsk(one.id, true) }, t('decideIt'))));
+      : !isClosed() && h('div', { class: 'moves' }, h('button', { class: 'link', 'data-key': `ask-${one.id}`, onclick: () => prepareAsk(one.id, true) }, t('decideIt'))));
 }
 
 function decision(q) {
@@ -517,7 +517,7 @@ function showAdr(a) {
     source(a.from), file(a),
     a.onHold && h('p', {}, `${t('missing')} `, spaced(a.from.map(question).filter(q => q.state !== 'decided').map(link), ' · ')),
     verdict ? h('div', { class: 'moves' }, said(a, t(verdictIn(verdict)), () => prepareVerdict(a.id, null)))
-      : ['proposed', 'discarded'].includes(a.state) && !isOver() && h('div', { class: 'moves' }, !a.onHold && answer('approve', { approve: true }), a.state === 'proposed' && answer('discard', { discard: true })));
+      : ['proposed', 'discarded'].includes(a.state) && !isClosed() && h('div', { class: 'moves' }, !a.onHold && answer('approve', { approve: true }), a.state === 'proposed' && answer('discard', { discard: true })));
 }
 
 function showTerm(one) {
@@ -526,7 +526,7 @@ function showTerm(one) {
     avoid.length > 0 && h('p', { class: 'avoid' }, t('avoid'), avoid.map(word => h('s', {}, word))),
     source(one.from), file(one),
     h('div', { class: 'moves' }, changed && said(one, t(one.sent ? one.progress : 'corrected'), () => prepareCorrection(one.id, null)),
-      !one.sent && !isOver() && h('button', { class: 'link', 'data-key': `correct-${one.id}`, onclick: () => editTerm(one.id) }, t('correct'))));
+      !one.sent && !isClosed() && h('button', { class: 'link', 'data-key': `correct-${one.id}`, onclick: () => editTerm(one.id) }, t('correct'))));
 }
 
 function editTerm(id) {
@@ -574,10 +574,10 @@ function resumeCommand() {
 // With no agent, what happened, what becomes of the user's work and how to go
 // on. Once the grilling is finished, an agent that goes isn't missed. Paused, it
 // is the user who sent it away, so nothing has failed.
-let told = null;
+let warned = null;
 function showLost() {
-  const why = board.paused ? 'isPaused' : !board.connected && (toSend() > 0 || board.unfinished) ? 'noAgent' : null, appears = why !== told;
-  told = why;
+  const why = board.paused ? 'isPaused' : !board.connected && board.unfinished ? 'noAgent' : null, appears = why !== warned;
+  warned = why;
   $('lost').hidden = !why;
   $('lost').classList.toggle('paused', why === 'isPaused');
   if (!why) return;
@@ -589,15 +589,17 @@ function showLost() {
   fill('resume', resumeCommand());
 }
 
-// ── The footer and the review ──
+// ── The footer and the review ── Before finishing, the user also sees what is
+// prepared, so all of it changes together.
 function showSend() {
+  showDecisions();
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = canSend() && n > 0;
   reviewing &&= n > 0;
   showLost();
   const toEnd = h('button', { class: 'other', 'data-key': 'to-end', 'aria-expanded': String(over === 'end'), onclick: () => toggle('end') }, endName());
   const goesOn = board.connected && !sending && !board.reopening;
   fill('footer',
-    h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isOver() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
+    h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isClosed() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     // Not disabled for the browser, which would take the focus off it.
     h('div', { class: 'ends' }, toEnd, board.finished ? h('button', { class: 'send', 'data-key': 'go-on', 'aria-disabled': String(!goesOn), onclick: () => { if (goesOn) end({ reopen: true }); } }, t('goOn'))
@@ -729,7 +731,6 @@ function prepareOn(kind, kept, id, given) {
   if (given) kept[id] = given; else delete kept[id];
   failed = false;
   keep({ [kind]: { [id]: given } });
-  showDecisions();
   showSend();
 }
 const prepareCorrection = (id, changed) => prepareOn('corrections', corrections, id, changed && canCorrect(term(id), changed) ? changed : null);
@@ -748,7 +749,7 @@ async function send(only) {
 // Once sent, the board comes back with all of it, which is what takes it out of
 // what is prepared.
 async function deliver(path, body, parts) {
-  const show = () => { showAnswer(); showThread(); showDecisions(); showSend(); };
+  const show = () => { showAnswer(); showThread(); showSend(); };
   sending = { answers: [], threads: [], corrections: [], adrs: [], asks: [], ...parts };
   show();
   const response = await post(path, body);
@@ -798,7 +799,6 @@ function update(next) {
   showList();
   // One that is finished opens on how it ended.
   if (first && board.finished) over = 'end';
-  showDecisions();
   showSend();
   markRead();
 }
@@ -821,7 +821,6 @@ addEventListener('storage', e => {
   showAnswer();
   showThread();
   showList();
-  showDecisions();
   showSend();
 });
 

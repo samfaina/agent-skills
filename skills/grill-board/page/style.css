@@ -120,7 +120,7 @@ img{display:block;width:100%;background:#fff}.message .failed{color:var(--bad)}
 .send-only{padding:4px 12px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-weight:500}.send-only:not([aria-disabled=true]):hover{background:var(--accent-soft)}.send-only[aria-disabled=true]{border-color:var(--line-strong)}
 #drawing{width:min(1100px,92vw);max-height:92vh}#drawing img{max-height:76vh;object-fit:contain}#drawing form{margin-top:12px}
 
-/* The decisions, in the place of the question and its thread */
+/* The decisions, or what there is to see before finishing, in the place of the question and its thread */
 .deciding :is(main,aside,#prototype){visibility:hidden}
 #decisions{grid-area:3/2/4/-1;display:grid;grid-template:auto 1fr/minmax(0,3fr) minmax(0,2fr);gap:20px 24px;align-items:start;overflow:auto;padding:22px 28px 28px;overflow-wrap:anywhere;animation:appear .2s}#decisions[hidden]{display:none}@keyframes appear{from{opacity:0;transform:translateY(8px)}}
 #decisions header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;padding:0;border:0;font-size:14px;color:var(--muted)}#decisions h2{font-size:22px;font-weight:600;color:var(--text)}#decisions header .link{margin-inline-start:auto}

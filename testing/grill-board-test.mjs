@@ -849,6 +849,8 @@ test('whoever sends after pausing goes on, and a pause with no agent is not told
 
 // The user finishes the grilling or opens it again, and the agent handles it.
 async function finish({ ok, grilling, page }, given = { finish: true }) {
+  // Once finished, no agent is left until one is asked for.
+  if (given.reopen) await ok(['open', grilling]);
   assert.equal((await page.give(given)).status, 200);
   const send = await ok(['wait', grilling]);
   return { send, published: await ok(['publish', grilling], { send: send.send }) };
@@ -889,6 +891,7 @@ test('a grilling is in the list until the user finishes it, even with everything
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   assert.deepEqual(await ok(['list']), []);
   // Opening it again counts from the moment the user sends it.
+  await ok(['open', grilling]);
   await page.give({ reopen: true });
   assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.decided]), [[grilling, 1]]);
 });
@@ -918,6 +921,7 @@ test('only the user finishes a grilling, with nothing else on its way', async ()
   await ok(['publish', grilling], { send: last.send, questions: [], drop: [] });
 
   // Finished, it is only read.
+  await ok(['open', grilling]);
   await rejected({ answers: [{ question: 'who', reopen: true }] }, /is finished/);
   await rejected({ comments: [{ id: randomUUID(), question: 'when', text: 'Wait' }] }, /is finished/);
   await rejected({ finish: true }, /is finished/);
@@ -1005,6 +1009,7 @@ test('as the grilling is opened again, the agent can rewrite the questions that 
   const board = await begin({ ...returns, questions: [when, who] }), { ok, refused, grilling, page } = board;
   await settle(board, [{ question: 'when', defer: true }]);
   await finish(board);
+  await ok(['open', grilling]);
   await page.give({ reopen: true });
   const { send } = await ok(['wait', grilling]);
   assert.match(await refused(['publish', grilling], { send, questions: [{ id: 'when', title: 'Another' }] }), /already asked/);
@@ -1012,6 +1017,53 @@ test('as the grilling is opened again, the agent can rewrite the questions that 
   await page.until(() => page.question('who').state === 'open');
   assert.deepEqual([page.question('who').title, page.question('who').options[0].ratings.Risk], ['Who can ask, now that there are guests?', 'poor']);
   assert.match(await refused(['publish', grilling], { questions: [{ id: 'who', title: 'Later' }] }), /already asked/);
+});
+
+test('a pause gets to every session, even one that was silent for long or whose server stopped meanwhile', async () => {
+  const agent = machine();
+  agent.env.GRILL_BOARD_SILENCE_SECONDS = '1';
+  session(agent.env);
+  const first = { ...agent.env }, { grilling, url } = await agent.ok(['start'], returns), page = await openPage(url);
+  // It is at work, and hasn't said anything for a while. Meanwhile, another one waits.
+  await page.until(b => !b.connected);
+  session(agent.env);
+  const waiting = agent.ok(['wait', grilling]);
+  await page.until(b => b.connected);
+  await page.pause();
+  assert.deepEqual(await waiting, { paused: true });
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  agent.env.CLAUDE_PID = first.CLAUDE_PID;
+  await agent.ok(['publish', grilling], { questions: [name] });
+  assert.deepEqual(await agent.ok(['wait', grilling]), { paused: true });
+  assert.equal((await agent.ok(['show', grilling])).paused, true);
+  // Then it is back.
+  assert.equal(await agent.ok(['wait', grilling, '1']), null);
+  assert.equal((await agent.ok(['show', grilling])).paused, false);
+});
+
+test('nothing is asked while the user finishes, and no agent is expected once they have', async () => {
+  const board = await begin(returns), { ok, refused, grilling, page } = board;
+  await page.give({ finish: true });
+  assert.match(await refused(['publish', grilling], { questions: [name] }), /finishing.*wait/);
+  const { send } = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send, proposeFinish: true }), /alone/);
+  assert.equal((await page.pause()).status, 409);
+  await ok(['publish', grilling], { send });
+  await page.until(b => b.finished && !b.connected);
+  // So the user isn't left waiting for nobody.
+  assert.equal((await page.give({ reopen: true })).status, 409);
+  await ok(['open', grilling]);
+  assert.equal((await page.give({ reopen: true })).status, 200);
+});
+
+test('what was prepared in another browser is still there when a finished grilling is opened again', async () => {
+  const board = await begin(returns), { page } = board, drafts = { ...nothing, answers: { when: { option: 'A' }, who: { text: 'Any' } }, axes: ['Cost'] };
+  await page.prepare(drafts);
+  await finish(board);
+  assert.deepEqual(await page.prepared(), drafts);
+  await finish(board, { reopen: true });
+  assert.deepEqual(await page.prepared(), drafts);
 });
 
 // The returns grilling with a chain of three decisions, each after the one before.
@@ -1524,6 +1576,7 @@ test('an ADR the user has not answered when they finish stays proposed, and they
   await finish(board);
   await page.until(b => b.finished);
   assert.deepEqual(page.board.adrs.map(a => [a.state, a.file]), [['proposed', null]]);
+  await ok(['open', grilling]);
   assert.equal((await page.give({ adrs: [approve('scan')] })).status, 409);
   await finish(board, { reopen: true });
   await page.until(b => !b.finished);
@@ -1815,10 +1868,19 @@ test('wait ends with nothing after the seconds it is given', async () => {
   assert.equal(await ok(['wait', grilling, '1']), null);
 });
 
+// Opens the board in a headless browser. It can take longer to start than a server
+// with no page stays up, so another page holds it meanwhile.
+async function openBrowser(profile, url) {
+  const held = await openPage(url), user = await browse(headless, profile, url);
+  await user.until(() => document.querySelector('#footer button'));
+  held.close();
+  return user;
+}
+
 // A short pass over the page itself, as the user sees it.
 test('in a browser, the user answers, sends and types while the agent works', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -1885,7 +1947,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
 test('in a browser, what was prepared is still there after closing the tab, after resuming, and with the board open twice', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
   const visit = async (profile, address) => {
-    const user = await browse(headless, join(root, profile), address);
+    const user = await openBrowser(join(root, profile), address);
     t.after(() => user.close());
     return user;
   };
@@ -1959,7 +2021,7 @@ test('in a browser, what was prepared is still there after closing the tab, afte
 
 test('in a browser, the user discusses a question in its thread, sends it alone and sees the drawing they asked for', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2046,7 +2108,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
 
 test('in a browser, the user defers a question, and reopens a decision seeing what depends on it', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2122,7 +2184,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   const agent = machine(), { root, ok } = agent;
   repo(agent);
   const { grilling, url } = await ok(['start'], { ...inRepo, questions: [...returns.questions, name] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const texts = selector => user.read(s => [...document.querySelectorAll(s)].map(e => e.textContent), selector);
@@ -2229,7 +2291,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
 test('in a browser, the user asks for a prototype, switches variants, asks for changes beside it and accepts one', { skip: noBrowser }, async t => {
   const agent = machine(), { root, ok } = agent;
   const { grilling, url } = await ok(['start'], { ...withForm, prototypes: [{ question: 'form', propose: 'You can only judge it by filling it in.' }] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2382,7 +2444,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   // Once back, the server has to last until the page finds it.
   env.GRILL_BOARD_IDLE_SECONDS = '5';
   const { grilling, url } = await ok(['start'], { ...returns, questions: [...returns.questions, name] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2470,8 +2532,6 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   await user.click('[data-key=finish]');
   await ok(['publish', grilling], { send: (await end).send });
   await shows('#status', 'Grilling finished');
-  (await listen(run, grilling)).kill();
-  await until(async () => !(await ok(['show', grilling])).connected, 'the agent to go');
   await shows('#decisions', `/grill-board ${grilling}`);
   assert.equal(await warned(), false);
 });
@@ -2481,7 +2541,7 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   repo(agent);
   const { grilling, url } = await ok(['start'], { ...inRepo, questions: [{ ...when, importance: 'key', wouldChange: 'More fraud.' }, who, lost] });
   await ok(['publish', grilling], { assumptions: [{ ...abroad, text: 'Only <b>Spain</b>' }] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2519,6 +2579,19 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   waiting = ok(['wait', grilling]);
   await user.click('[data-key=when]');
   await user.click('[data-option=B]');
+
+  // What is undone from the footer no longer stands in the way.
+  await user.click('[data-key=to-end]');
+  await shows('#decisions', 'Prepared and not sent: 2');
+  await user.click('[data-key=review]');
+  await user.click('[data-key=undo-q-when]');
+  await shows('#decisions', 'Prepared and not sent: 1');
+  await user.click('[data-key=undo-q-who]');
+  await user.until(() => document.querySelector('[data-key=finish]').ariaDisabled === 'false');
+  for (const [id, key] of [['who', 'A'], ['when', 'B']]) {
+    await user.click(`[data-key=${id}]`);
+    await user.click(`[data-option=${key}]`);
+  }
 
   // The assumption they want to decide goes with the rest, and can be undone.
   await user.click('[data-key=to-end]');
@@ -2559,7 +2632,9 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   assert.deepEqual(await buttons(), ['Grilling finished', 'Go on with this grilling']);
 
   // Going on opens again what finishing deferred. With nothing open, the button only finishes.
+  assert.equal(await off('go-on'), 'true');
   waiting = ok(['wait', grilling]);
+  await user.until(() => document.querySelector('[data-key=go-on]').ariaDisabled === 'false');
   await user.click('[data-key=go-on]');
   const again = await waiting;
   assert.equal(again.reopen, true);

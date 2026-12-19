@@ -1,6 +1,6 @@
 # A grilling's record lives outside the repo, and the repo wins
 
-`grill-board` saves each grilling (its questions, answers, threads and drafts) in the user's home folder, not in the repo. Only what the project should keep goes into the repo: glossary terms and the ADRs the user approves. When a saved grilling is resumed, or a split-off question starts its own, the agent compares the record with the repo as it is then. Where they disagree the repo wins, and the agent asks about what it can't settle.
+`grill-board` saves each grilling (its questions, answers, threads and drafts) in the user's home folder, not in the repo. Only what the project should keep goes into the repo: glossary terms and the ADRs the user approves and, if they agree to it at the end, the prototypes they accepted, on a branch apart. When a saved grilling is resumed, or a split-off question starts its own, the agent compares the record with the repo as it is then. Where they disagree the repo wins, and the agent asks about what it can't settle.
 
 ## Considered options
 

@@ -8,7 +8,7 @@ import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
 import { canAsk, canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
-import { hasSend, isCommentSent, isTaken, load, pause, publish, read, Refused, report, send, summary, take, takenSend, unpause, view } from './record.mjs';
+import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, summary, take, takenSend, tell, unpause, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -153,8 +153,9 @@ const routes = {
   },
   'POST /pause': (request, response) => {
     watchAgent();
-    // One at work, or between two commands, is told the next time it waits.
-    const paused = pause(record, { told: waiting.size > 0 || !agent.connected });
+    // Who waits is told now, and who is at work, however long it has been silent, later.
+    const now = [...waiting].map(waiter => waiter.session);
+    const paused = pause(record, [...lastSigns.keys()].filter(session => isOpen(session) && !now.includes(session)));
     for (const waiter of waiting) waiter.pause();
     save(paused);
     json(response, 200, {});
@@ -191,6 +192,8 @@ const routes = {
     const asked = (input.dropAssumptions ?? []).find(id => asks[id]);
     if (asked !== undefined) throw new Refused(`Assumption "${asked}" can't be dropped: the user is about to send that they want to decide it.`);
     writePrototypes(input.prototypes ?? [], after);
+    // With the grilling finished, the agent waits for nothing else.
+    if (after.finished) lastSigns.delete(sessionOf(request));
     save(after);
     // What the user had prepared on an ADR or a prototype doesn't go with a newer one.
     keepDrafts(readDrafts());
@@ -229,9 +232,9 @@ const routes = {
         json(response, 409, { error: 'The session that was waiting has closed.' });
       },
     };
-    if (record.paused?.told === false) {
+    if (isToTell(record, session)) {
       waiter.pause();
-      return save(pause(record, { told: true }));
+      return save(tell(record, session));
     }
     if (record.paused) save(unpause(record));
     const timer = setTimeout(() => { stop(); json(response, 200, null); }, Math.min(POLL, (seconds ?? Infinity) * 1000));

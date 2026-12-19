@@ -3,8 +3,8 @@
 // What the user has prepared and not sent, and how a change to it joins what was
 // kept. The page and the server keep it the same way: the answers by question,
 // the comments by question and id, the terms corrected, the ADRs answered and the
-// assumptions to decide by id, and the axes. A change has only what changed, with null for what the user
-// undid, so that the rest can come from elsewhere.
+// assumptions to decide by id, and the axes. A change has only what changed, with
+// null for what the user undid, so that the rest can come from elsewhere.
 export const merge = (kept, change) => ({
   ...kept, ...change,
   answers: { ...kept?.answers, ...change?.answers },
@@ -31,7 +31,8 @@ export function fits(answer, { state, prototype }) {
   return answer.accept === undefined || Boolean(lastVersion(prototype)?.version === answer.version && accepted(prototype, answer));
 }
 // The same for a question of the board, which takes none while it has one sent.
-export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question);
+// One that finishing deferred keeps its own for when the grilling is opened again.
+export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question.deferred === 'finish' ? { ...question, state: 'open' } : question);
 
 // Whether a correction, which has only what the user changed, still changes
 // something in a term. The term takes none while it has one sent.
