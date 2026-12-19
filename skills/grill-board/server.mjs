@@ -6,7 +6,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
-import { nextSend, publish, Refused, send, summary, view } from './record.mjs';
+import { hasSend, publish, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json');
@@ -22,7 +22,7 @@ function save(changed) {
   renameSync(`${recordFile}.new`, recordFile);
   record = changed;
   for (const page of pages) page.write(event());
-  for (const answer of [...waiting]) answer();
+  for (const answer of waiting) answer();
 }
 
 const event = () => `data: ${JSON.stringify(view(record))}\n\n`;
@@ -66,11 +66,22 @@ const routes = {
     save(publish(before, input));
     json(response, 200, summary(before, record));
   },
+  'POST /agent/report': async (request, response) => {
+    const input = await readJson(request);
+    save(report(record, input));
+    json(response, 200, view(record).working);
+  },
   // Answers as soon as there is a send, or null after a while: the command asks
   // again, and finds out that way if the server is gone.
-  'GET /agent/send': (request, response, query) => {
-    const answer = () => { const next = nextSend(record); if (next) { waiting.delete(answer); json(response, 200, next); } };
-    const timer = setTimeout(() => json(response, 200, null), Math.min(POLL, Number(query.get('seconds') || Infinity) * 1000));
+  'POST /agent/wait': async (request, response) => {
+    const { seconds } = await readJson(request);
+    const answer = () => {
+      if (!hasSend(record)) return;
+      waiting.delete(answer);
+      save(take(record));
+      json(response, 200, takenSend(record));
+    };
+    const timer = setTimeout(() => json(response, 200, null), Math.min(POLL, (seconds ?? Infinity) * 1000));
     response.on('close', () => { clearTimeout(timer); waiting.delete(answer); });
     waiting.add(answer);
     answer();
@@ -92,9 +103,9 @@ const server = createServer(async (request, response) => {
   if (isForeign(request.headers)) return json(response, 403, { error: 'Only this board and its agent can ask.' });
   if (request.method === 'POST' && request.headers['content-type'] !== 'application/json') return json(response, 415, { error: 'Send JSON.' });
   lastSeen = Date.now();
-  const [path, query] = request.url.split('?'), route = routes[`${request.method} ${path}`], file = FILES[path];
+  const [path] = request.url.split('?'), route = routes[`${request.method} ${path}`], file = FILES[path];
   try {
-    if (route) return await route(request, response, new URLSearchParams(query));
+    if (route) return await route(request, response);
     if (request.method !== 'GET' || !file) return json(response, 404, { error: 'Not found.' });
     response.writeHead(200, { 'content-type': file[1], 'cache-control': 'no-cache' });
     response.end(readFileSync(new URL(`page/${file[0]}`, import.meta.url)));

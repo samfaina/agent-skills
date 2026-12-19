@@ -4,6 +4,7 @@
 //   node board.mjs start [file]                Create a grilling, publish its first round and open the page
 //   node board.mjs publish <grilling> [file]   Publish questions, and that a send is handled
 //   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds
+//   node board.mjs report <grilling> <text>    Tell the user what you are doing with the send you read
 //   node board.mjs show <grilling>             Print every question with its state and its answer
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -124,9 +125,12 @@ const commands = {
     let send = null;
     for (let left; !send && (left = end - Date.now()) > 0;) {
       // fetch fails with a TypeError when the server goes away. Asking again starts it.
-      send = await ask(folder, `agent/send?seconds=${left / 1000}`).catch(error => { if (!(error instanceof TypeError)) throw error; });
+      send = await ask(folder, 'agent/wait', { seconds: left / 1000 }).catch(error => { if (!(error instanceof TypeError)) throw error; });
     }
     print(send ?? null);
+  },
+  async report(grilling, text) {
+    print(await ask(folderOf(grilling), 'agent/report', { text }));
   },
   async show(grilling) {
     print(await ask(folderOf(grilling), 'agent/record'));

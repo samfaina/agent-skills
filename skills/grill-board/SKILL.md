@@ -87,6 +87,16 @@ It ends when there is a send, and prints it.
 
 ## 5. Handle the send
 
+From the moment you read a send, the page shows that you are working and for how long. Say on what, before anything else and again each time you move on to something else:
+
+```bash
+node <this skill's folder>/board.mjs report <grilling> 'Looking for who pays the carrier today'
+```
+
+It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. Leave quotes and apostrophes out of it, since it goes through your shell.
+
+The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
+
 The send gives its id, each question with its answer, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`, and in `unrated` the questions you have to rate on them. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash

@@ -82,23 +82,28 @@ function checkTexts(language, texts) {
 
 // ── What the user sends ── The only way to decide a question. It is decided
 // once the agent has handled the send, so that the questions it opens can first
-// be rewritten in view of the answer.
+// be rewritten in view of the answer. The agent works on one send at a time, the
+// one it has taken, and what is sent meanwhile joins into the one that waits.
 const firstUnhandled = record => record.sends.find(s => !s.handled);
 const answerOf = ({ option, text }) => option ? { option } : { text };
 
+const sendWith = (record, isIt) => record.sends.find(s => !s.handled && isIt(s));
+const sendOf = (record, id) => sendWith(record, s => s.answers.some(a => a.question === id));
+const sendOfAxes = record => sendWith(record, s => s.axes);
+const progressOf = sent => !sent ? null : sent.taken ? 'working' : 'queued';
+
 function sentAnswer(record, id) {
-  const answer = record.sends.filter(s => !s.handled).flatMap(s => s.answers).find(a => a.question === id);
+  const answer = sendOf(record, id)?.answers.find(a => a.question === id);
   return answer ? answerOf(answer) : null;
 }
-
-const sentAxes = record => record.sends.find(s => !s.handled && s.axes)?.axes ?? null;
 
 export function send(before, input) {
   const record = structuredClone(before), { answers = [], axes } = input ?? {};
   if (!isList(answers) || (!answers.length && axes === undefined)) refuse('A send needs at least one answer, or other axes.');
-  if (axes !== undefined && sentAxes(record)) refuse('Other axes were already sent.');
-  const sent = { id: `s${record.sends.length + 1}`, handled: false, answers: [], ...(axes !== undefined && { axes: readAxes(axes) }) };
-  record.sends.push(sent);
+  if (axes !== undefined && sendOfAxes(record)) refuse('Other axes were already sent.');
+  let sent = sendWith(record, s => !s.taken);
+  if (!sent) record.sends.push(sent = { id: `s${record.sends.length + 1}`, handled: false, taken: null, answers: [] });
+  if (axes !== undefined) sent.axes = readAxes(axes);
   for (const answer of answers) {
     const { question: id, option, text } = answer ?? {};
     const question = find(record, id);
@@ -120,10 +125,28 @@ function handle(record) {
   for (const question of record.questions.filter(needsRatings)) for (const option of question.options) option.ratings = keepAxes(option.ratings, record.axes);
 }
 
-// The send the agent has to handle: the same one until it publishes that it has.
-export function nextSend(before) {
+export const hasSend = record => Boolean(firstUnhandled(record));
+
+// The agent takes the send it has to handle: the same one until it publishes
+// that it has. Reading it again starts the work on it over.
+export function take(before) {
+  const record = structuredClone(before);
+  firstUnhandled(record).taken = { since: Date.now(), text: null };
+  return record;
+}
+
+// What the agent says it is doing with the send it has taken.
+export function report(before, { text } = {}) {
   const record = structuredClone(before), next = firstUnhandled(record);
-  if (!next) return null;
+  if (!next?.taken) refuse('You have no send to report on. Read one first, with wait.');
+  if (!isText(text) || text.trim().length > 80 || /[\r\n]/.test(text.trim())) refuse('Say what you are doing in one line of up to 80 characters.');
+  next.taken.text = text.trim();
+  return record;
+}
+
+// What the agent reads of the send it has taken.
+export function takenSend(before) {
+  const record = structuredClone(before), next = firstUnhandled(record);
   const answers = next.answers.map(({ question: id, option, text }) => {
     const { number, title, options } = find(record, id);
     return { question: id, number, title, ...(option ? { option, answer: options.find(o => o.key === option).title } : { answer: text }) };
@@ -214,6 +237,7 @@ export function publish(before, input) {
   if (handledSend !== undefined) {
     const next = firstUnhandled(record);
     if (next?.id !== handledSend) refuse(`There is no send "${handledSend}" to handle. ${next ? `The one to handle is "${next.id}".` : 'All of them are handled.'}`);
+    if (!next.taken) refuse(`Read the send "${next.id}" first, with wait.`);
     handle(record);
     rate(record, ratings, next.axes);
   } else rate(record, ratings);
@@ -270,8 +294,10 @@ export function view(record) {
     language: record.language,
     texts: { ...shippedTexts('en'), ...shippedTexts(record.language), ...record.texts },
     axes: record.axes,
-    sentAxes: sentAxes(record),
+    sentAxes: sendOfAxes(record)?.axes ?? null,
+    axesProgress: progressOf(sendOfAxes(record)),
+    working: firstUnhandled(record)?.taken ?? null,
     rounds: rounds(record),
-    questions: record.questions.map(question => ({ ...question, state: stateOf(question), sent: sentAnswer(record, question.id) })),
+    questions: record.questions.map(question => ({ ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id)) })),
   };
 }
