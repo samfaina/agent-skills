@@ -2,6 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { fits } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -11,7 +12,7 @@ const isText = value => typeof value === 'string' && value.trim() !== '';
 const isList = Array.isArray;
 const isObject = value => value !== null && typeof value === 'object' && !isList(value);
 
-const ONLY_THE_USER = ' Only what the user sends decides a question.';
+const ONLY_THE_USER = ' Only what the user sends decides, defers or reopens a question.';
 function onlyFields(what, value, allowed, why = '') {
   if (!isObject(value)) refuse(`${what} must be an object.`);
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
@@ -22,7 +23,7 @@ const find = (record, id) => record.questions.find(q => q.id === id);
 function onBoard(record, id) {
   return find(record, id) ?? refuse(`Question "${id}" isn't on the board.`);
 }
-const stateOf = question => question.decision ? 'decided' : question.round ? 'open' : 'foreseen';
+const stateOf = question => question.decision ? 'decided' : question.deferred ? 'deferred' : question.round ? 'open' : 'foreseen';
 const idsIn = (record, state) => record.questions.filter(q => stateOf(q) === state).map(q => q.id);
 
 // `commit` is the one the repo is at, if there is one.
@@ -35,10 +36,14 @@ export function create(input, commit) {
   return publish({ id: randomUUID(), title, commit, language, texts, axes, lastNumber: 0, questions: [], sends: [] }, { questions });
 }
 
-// A record as it was saved. One from before there were threads has none.
+// What a question has before anything happens to it. `deferred` says who left it
+// undecided, and `previous` what was decided before it was reopened.
+const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, thread: [], newReply: false });
+
+// A record as it was saved. An older one lacks what its questions didn't have yet.
 export function load(saved) {
   const record = JSON.parse(saved);
-  return { ...record, questions: record.questions.map(question => ({ thread: [], newReply: false, ...question })) };
+  return { ...record, questions: record.questions.map(question => ({ ...untouched(), ...question })) };
 }
 
 // ── The axes ── What the options of every question are rated on, except the
@@ -51,7 +56,7 @@ function readAxes(axes) {
 }
 
 const RATINGS = ['good', 'fair', 'poor'];
-const needsRatings = question => question.importance !== 'taste' && stateOf(question) !== 'decided';
+const needsRatings = question => question.importance !== 'taste' && ['open', 'foreseen'].includes(stateOf(question));
 const missingAxes = (record, option) => record.axes.filter(axis => !Object.hasOwn(option.ratings, axis));
 const keepAxes = (ratings, axes) => Object.fromEntries(axes.filter(axis => Object.hasOwn(ratings, axis)).map(axis => [axis, ratings[axis]]));
 
@@ -90,12 +95,13 @@ function checkTexts(language, texts) {
   if (wrong.length) refuse(`The page's texts in "${language}" need a translation of texts/en.json in "texts". Missing or wrong: ${wrong.map(([key, gap]) => key + (gap && ` (with ${gap})`)).join(', ')}.`);
 }
 
-// ── What the user sends ── The only way to decide a question. It is decided
-// once the agent has handled the send, so that the questions it opens can first
-// be rewritten in view of the answer. The agent works on one send at a time, the
-// one it has taken, and what is sent meanwhile joins into the one that waits.
+// ── What the user sends ── The only way to decide a question, and to defer or
+// reopen it, which go as two more kinds of answer. An answer counts once the agent
+// has handled its send, so that the questions it opens can first be rewritten in
+// view of it. The agent works on one send at a time, the one it has taken, and
+// what is sent meanwhile joins into the one that waits.
 const firstUnhandled = record => record.sends.find(s => !s.handled);
-const answerOf = ({ option, text }) => option ? { option } : { text };
+const answerOf = ({ question, ...answer }) => answer;
 
 const sendWith = (record, isIt) => record.sends.find(s => !s.handled && isIt(s));
 const sendOf = (record, id) => sendWith(record, s => s.answers.some(a => a.question === id));
@@ -115,16 +121,46 @@ export function send(before, input) {
   if (!sent) record.sends.push(sent = { id: `s${record.sends.length + 1}`, handled: false, taken: null, answers: [] });
   if (axes !== undefined) sent.axes = readAxes(axes);
   for (const answer of answers) {
-    const { question: id, option, text } = answer ?? {};
-    const question = find(record, id);
-    if (!question || stateOf(question) !== 'open') refuse(`Question "${id}" isn't open.`);
+    const { question: id } = answer ?? {}, question = onBoard(record, id), given = readAnswer(question, answer);
+    if (!fits(given, stateOf(question))) refuse(`Question "${id}" ${given.reopen ? "is neither decided nor deferred, so it can't be reopened" : "isn't open"}.`);
     if (sentAnswer(record, id)) refuse(`Question "${id}" was already sent.`);
-    if (question.options.some(o => o.key === option)) sent.answers.push({ question: id, option });
-    else if (option === undefined && isText(text)) sent.answers.push({ question: id, text: text.trim() });
-    else refuse(`Question "${id}" needs one of its options or a text.`);
+    sent.answers.push({ question: id, ...given });
   }
   for (const comment of comments) addComment(record, sent, comment);
   return record;
+}
+
+function readAnswer({ id, options }, { option, text, defer, reopen }) {
+  if ([option, text, defer, reopen].filter(given => given !== undefined).length === 1) {
+    if (defer === true) return { defer };
+    if (reopen === true) return { reopen };
+    if (options.some(o => o.key === option)) return { option };
+    if (isText(text)) return { text: text.trim() };
+  }
+  refuse(`Question "${id}" needs one of its options, a text, or to be deferred or reopened.`);
+}
+
+const words = ({ options }, { option, text }) => option ? options.find(o => o.key === option).title : text;
+
+const reopensIn = (send, id) => Boolean(send?.answers.some(a => a.question === id && a.reopen));
+
+// What an answer does to its question, once it is handled.
+function apply(question, answer) {
+  const { decision, previous } = question;
+  if (answer.defer) question.deferred = 'user';
+  // In words, since the agent can write other options now.
+  else if (answer.reopen) Object.assign(question, { decision: null, deferred: null, previous: decision ? words(question, decision) : previous });
+  else Object.assign(question, { decision: answerOf(answer), previous: null });
+}
+
+// What a question depends on that has no answer, or no longer has one.
+const undecidedBase = (record, id) => find(record, id).dependsOn.map(other => find(record, other)).filter(q => stateOf(q) !== 'decided');
+
+// The decisions that depend on a question, directly or through others. They were
+// taken with the answer it had, so they are in doubt when it changes.
+function affectedBy(record, id) {
+  const depends = question => question.dependsOn.some(other => other === id || depends(find(record, other)));
+  return record.questions.filter(q => stateOf(q) === 'decided' && depends(q));
 }
 
 // ── The threads ── The user comments on any question, whatever its state, and
@@ -143,9 +179,9 @@ const commentsIn = (record, s) => record.questions.flatMap(question => question.
 function handle(record) {
   const next = firstUnhandled(record);
   next.handled = true;
-  for (const answer of next.answers) find(record, answer.question).decision = answerOf(answer);
-  if (!next.axes) return;
-  record.axes = next.axes;
+  for (const answer of next.answers) apply(find(record, answer.question), answer);
+  if (next.axes) record.axes = next.axes;
+  // One that is reopened can have the ratings of older axes.
   for (const question of record.questions.filter(needsRatings)) for (const option of question.options) option.ratings = keepAxes(option.ratings, record.axes);
 }
 
@@ -171,16 +207,22 @@ export function report(before, { text } = {}) {
 
 // What the agent reads of the send it has taken.
 export function takenSend(before) {
-  const record = structuredClone(before), next = firstUnhandled(record);
-  const answers = next.answers.map(({ question: id, option, text }) => {
-    const { number, title, options } = find(record, id);
-    return { question: id, number, title, ...(option ? { option, answer: options.find(o => o.key === option).title } : { answer: text }) };
-  });
-  const comments = commentsIn(record, next).map(({ question: { id, number, title }, text }) => ({ question: id, number, title, text }));
+  const record = structuredClone(before), next = firstUnhandled(before);
   handle(record);
-  // With other axes, also the questions the agent has to rate again on them.
+  const about = ({ id, number, title }) => ({ question: id, number, title });
+  // What was decided before, what depends on it and what it was answered without, if anything.
+  const history = ({ question: id, reopen }) => {
+    const { previous } = find(reopen ? record : before, id), affects = affectedBy(record, id).map(q => ({ ...about(q), answer: words(q, q.decision) }));
+    const undecided = stateOf(find(record, id)) === 'decided' ? undecidedBase(record, id).map(about) : [];
+    return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }) };
+  };
+  const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
+  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen).map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), answer: words(question, answer), ...history(answer) }));
+  const [defers, reopens] = ['defer', 'reopen'].map(kind => given.filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));
+  const comments = commentsIn(record, next).map(({ question, text }) => ({ ...about(question), text }));
+  // With other axes, or with a question reopened since they changed, also what the agent has to rate again on them.
   const unrated = record.questions.filter(q => needsRatings(q) && q.options.some(o => missingAxes(record, o).length));
-  return { send: next.id, answers, comments, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes, unrated: unrated.map(q => q.id) }) };
+  return { send: next.id, answers, defers, reopens, comments, opens: ready(record).map(q => q.id), ...(next.axes && { axes: next.axes }), ...((next.axes || unrated.length) && { unrated: unrated.map(q => q.id) }) };
 }
 
 // ── What the agent publishes ──
@@ -238,13 +280,13 @@ function checkDependencies(record) {
   if (left.length) refuse(`These questions wait for each other: ${left.map(q => `"${q.id}"`).join(', ')}.`);
 }
 
-// Ratings on the axes the user has just changed, by question and option. The
-// axes they leave out keep the rating they had.
-function rate(record, ratings, changedAxes) {
-  if (Object.keys(ratings).length && !changedAxes) refuse('The ratings of what is on the board change only with a send that changes the axes.');
+// Ratings on the axes the user has just changed, or of what they have just
+// reopened, by question and option. The axes they leave out keep the rating they had.
+function rate(record, ratings, send) {
+  if (Object.keys(ratings).some(id => !send?.axes && !reopensIn(send, id))) refuse('The ratings of what is on the board change only with a send that changes the axes, or that reopens the question.');
   for (const [id, byOption] of Object.entries(ratings)) {
     const question = find(record, id), what = `The ratings of question "${id}"`;
-    if (!question || stateOf(question) === 'decided') refuse(`${what} can't change: it ${question ? 'is decided' : "isn't on the board"}.`);
+    if (!question || ['decided', 'deferred'].includes(stateOf(question))) refuse(`${what} can't change: it ${question ? `is ${stateOf(question)}` : "isn't on the board"}.`);
     if (!isObject(byOption)) refuse(`${what} must be an object, with the ratings of each option.`);
     for (const [key, given] of Object.entries(byOption)) {
       const option = question.options.find(o => o.key === key);
@@ -287,18 +329,30 @@ function checkReplies(record, sendId) {
   if (silent) refuse(`The user commented on question "${silent.id}", so it needs a reply in "replies".`);
 }
 
+// When the answer to a question changes, or is left in the air, the agent goes
+// over the decisions that came from it with the user, in the question's thread.
+// So it does with a decision taken while what it comes from is in the air.
+function checkReview(record, { answers }, replies) {
+  for (const { question: id } of answers) {
+    const affected = affectedBy(record, id).map(q => `"${q.id}"`).join(', ');
+    if (affected && !replies.some(r => r.question === id)) refuse(`The decisions ${affected} depend on question "${id}", so go over them in a reply to it, in "replies".`);
+    const undecided = undecidedBase(record, id).map(q => `"${q.id}"`).join(', ');
+    if (undecided && stateOf(find(record, id)) === 'decided' && !replies.some(r => r.question === id)) refuse(`Question "${id}" was decided without ${undecided}, which it depends on, so say what that means in a reply to it, in "replies".`);
+  }
+}
+
 export function publish(before, input) {
   onlyFields('What you publish', input, ['send', 'questions', 'drop', 'ratings', 'replies'], ONLY_THE_USER);
   const record = structuredClone(before), { send: handledSend, questions = [], drop = [], ratings = {}, replies = [] } = input;
   if (!isList(questions) || !isList(drop) || !isList(replies)) refuse('"questions", "drop" and "replies" must be lists.');
   if (!isObject(ratings)) refuse('"ratings" must be an object, with the ratings of each question.');
+  const next = handledSend === undefined ? undefined : firstUnhandled(record);
   if (handledSend !== undefined) {
-    const next = firstUnhandled(record);
     if (next?.id !== handledSend) refuse(`There is no send "${handledSend}" to handle. ${next ? `The one to handle is "${next.id}".` : 'All of them are handled.'}`);
     if (!next.taken) refuse(`Read the send "${next.id}" first, with wait.`);
     handle(record);
-    rate(record, ratings, next.axes);
-  } else rate(record, ratings);
+  }
+  rate(record, ratings, next);
   for (const id of drop) {
     if (!idsIn(record, 'foreseen').includes(id)) refuse(`Question "${id}" can't be dropped: it isn't a foreseen question.`);
     if (find(record, id).thread.some(m => m.from === 'user')) refuse(`Question "${id}" can't be dropped: the user commented on it.`);
@@ -306,21 +360,24 @@ export function publish(before, input) {
   }
   for (const given of questions) {
     const old = find(record, given?.id), question = readQuestion(given, old);
-    if (!old) record.questions.push({ number: ++record.lastNumber, round: null, decision: null, thread: [], newReply: false, ...question });
-    else if (stateOf(old) === 'foreseen') Object.assign(old, question);
+    if (!old) record.questions.push({ number: ++record.lastNumber, ...untouched(), ...question });
+    // One the user has just reopened can be asked again in view of what changed.
+    else if (stateOf(old) === 'foreseen' || reopensIn(next, old.id)) Object.assign(old, question);
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
   for (const given of replies) reply(record, given);
-  if (handledSend !== undefined) checkReplies(record, handledSend);
   checkRatings(record);
   checkDependencies(record);
+  if (next) {
+    checkReplies(record, next.id);
+    checkReview(record, next, replies);
+  }
   // What opens without a send joins the round the user is answering, if any.
   const last = Math.max(0, ...record.questions.map(q => q.round));
   const joins = handledSend === undefined && record.questions.some(q => q.round === last && stateOf(q) === 'open');
-  for (const question of ready(record)) {
-    if (!question.options.length) refuse(`Question "${question.id}" opens now, so it needs options and the one you recommend.`);
-    question.round = joins ? last : last + 1;
-  }
+  for (const question of ready(record)) question.round = joins ? last : last + 1;
+  const withoutOptions = record.questions.find(q => stateOf(q) === 'open' && !q.options.length);
+  if (withoutOptions) refuse(`Question "${withoutOptions.id}" opens now, so it needs options and the one you recommend.`);
   return record;
 }
 
@@ -330,18 +387,26 @@ function ready(record) {
   return record.questions.filter(q => stateOf(q) === 'foreseen' && q.dependsOn.every(id => decided.includes(id)));
 }
 
+// Whether a foreseen question waits for a deferred one, directly or through
+// others, so that it can't open unless the user goes back to that one.
+const isOnHold = (record, question) => stateOf(question) === 'foreseen' && question.dependsOn.map(id => find(record, id)).some(d => stateOf(d) === 'deferred' || isOnHold(record, d));
+
 // What the agent needs to know after publishing.
 export function summary(before, after) {
   const asked = before.questions.filter(q => q.round).map(q => q.id);
   const opened = after.questions.filter(q => q.round && !asked.includes(q.id)).map(q => q.id);
-  return { opened, open: idsIn(after, 'open'), foreseen: idsIn(after, 'foreseen') };
+  const foreseen = idsIn(after, 'foreseen'), onHold = foreseen.filter(id => isOnHold(after, find(after, id)));
+  return { opened, open: idsIn(after, 'open'), foreseen: foreseen.filter(id => !onHold.includes(id)), onHold, nextSend: firstUnhandled(after)?.id ?? null };
 }
 
-// A grilling in the list, from its view. It is unfinished while it has something
-// to decide or a comment without a reply.
-export function listed({ title, questions }) {
-  const count = state => questions.filter(q => q.state === state).length, open = count('open'), foreseen = count('foreseen');
-  return { title, decided: count('decided'), open, foreseen, unfinished: open + foreseen > 0 || questions.some(q => q.thread.some(m => m.progress)) };
+// Whether a grilling has something left to decide, or something sent that the
+// agent hasn't handled, from its questions in the view.
+const isUnfinished = questions => questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || q.thread.some(m => m.progress));
+
+// A grilling in the list, from its view.
+export function listed({ title, questions, unfinished }) {
+  const count = state => questions.filter(q => q.state === state && !q.onHold).length;
+  return { title, decided: count('decided'), open: count('open'), foreseen: count('foreseen'), deferred: count('deferred'), unfinished };
 }
 
 // A round is finished when nothing in it is open. One that ends with nothing
@@ -358,6 +423,10 @@ function rounds(record) {
 // connected and whether one works on the send that was taken. If nobody does, it
 // is saved for the next one.
 export function view(record, agent = { connected: false, working: false }) {
+  const questions = record.questions.map(question => ({
+    ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent), onHold: isOnHold(record, question), affects: affectedBy(record, question.id).map(q => q.id),
+    thread: question.thread.map(({ send, ...message }) => ({ ...message, progress: progressOf(sendWith(record, s => s.id === send), agent) })),
+  }));
   return {
     id: record.id,
     title: record.title,
@@ -369,9 +438,7 @@ export function view(record, agent = { connected: false, working: false }) {
     axesProgress: progressOf(sendOfAxes(record), agent),
     working: (agent.working && firstUnhandled(record)?.taken) || null,
     rounds: rounds(record),
-    questions: record.questions.map(question => ({
-      ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent),
-      thread: question.thread.map(({ send, ...message }) => ({ ...message, progress: progressOf(sendWith(record, s => s.id === send), agent) })),
-    })),
+    unfinished: isUnfinished(questions),
+    questions,
   };
 }

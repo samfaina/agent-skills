@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Four tests
+// requests over HTTP and the agent's commands, with a scripted agent. Five tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -221,10 +221,10 @@ test('rewriting a foreseen question keeps what it leaves out', async () => {
 
 test('only what the user sent decides a question', async () => {
   const { ok, refused, grilling, page } = await begin();
-  for (const field of [{ state: 'decided' }, { decision: { option: 'B' } }, { answer: 'B' }, { sent: { option: 'B' } }]) {
+  for (const field of [{ state: 'decided' }, { decision: { option: 'B' } }, { answer: 'B' }, { sent: { option: 'B' } }, { deferred: 'user' }, { defer: true }, { reopen: true }]) {
     assert.match(await refused(['publish', grilling], { questions: [{ ...lost, ...field }] }), /Only what the user sends decides/);
   }
-  assert.match(await refused(['publish', grilling], { decided: ['when'] }), /Only what the user sends decides/);
+  for (const field of ['decided', 'defers', 'reopens']) assert.match(await refused(['publish', grilling], { [field]: ['when'] }), /Only what the user sends decides, defers or reopens/);
   assert.match(await refused(['publish', grilling], { send: 's1' }), /no send/i);
   assert.match(await refused(['publish', grilling], { questions: [when] }), /already/);
   assert.match(await refused(['publish', grilling], { drop: ['who'] }), /who/);
@@ -751,6 +751,192 @@ test('a round is finished once nothing in it is open', async () => {
   assert.deepEqual(rounds(), [[1, true], [2, false]]);
 });
 
+// Sends what the page gives, and has the agent handle it with nothing else to say.
+async function settle({ ok, grilling, page }, answers, published = {}) {
+  assert.equal((await page.send(answers)).status, 200);
+  const send = await ok(['wait', grilling]);
+  return { send, published: await ok(['publish', grilling], { send: send.send, ...published }) };
+}
+
+test('the user defers an open question, and the grilling goes on without it', async () => {
+  const board = await begin({ ...returns, questions: [...returns.questions, { id: 'claim', title: 'How is it claimed?', dependsOn: ['lost'] }, { id: 'guests', title: 'What about guests?', ...choice('A', 'Not yet'), dependsOn: ['who'] }] }), { ok, grilling, page } = board;
+  await page.send([{ question: 'when', defer: true }]);
+  await page.until(() => page.question('when').sent);
+  // Like an answer, it counts once the agent has handled it.
+  assert.deepEqual([page.question('when').state, page.question('when').sent, page.question('when').progress], ['open', { defer: true }, 'queued']);
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual([send.answers, send.defers, send.opens], [[], [{ question: 'when', number: 1, title: 'When is the money returned?' }], []]);
+  const published = await ok(['publish', grilling], { send: send.send });
+  // What waits for it can't open, so it isn't left to decide.
+  assert.deepEqual(published, { opened: [], open: ['who'], foreseen: ['guests'], onHold: ['lost', 'claim'], nextSend: null });
+  await page.until(() => page.question('when').state === 'deferred');
+  assert.deepEqual([page.question('when').decision, page.question('when').sent, page.question('lost').onHold, page.question('guests').onHold], [null, null, true, false]);
+  assert.equal((await page.send([{ question: 'when', option: 'A' }])).status, 409);
+
+  assert.deepEqual((await settle(board, [{ question: 'who', option: 'A' }])).published.opened, ['guests']);
+  await settle(board, [{ question: 'guests', option: 'A' }]);
+  await page.until(() => page.question('guests').state === 'decided');
+  assert.deepEqual(page.board.rounds, [{ number: 1, finished: true }, { number: 2, finished: true }]);
+  assert.deepEqual(await ok(['list']), []);
+  // The agent can ask what waited for it another way, so that it no longer does.
+  assert.deepEqual((await ok(['publish', grilling], { questions: [{ id: 'lost', dependsOn: [] }] })).opened, ['lost']);
+  assert.deepEqual((await ok(['list'])).map(({ decided, open, foreseen, deferred }) => [decided, open, foreseen, deferred]), [[2, 1, 1, 1]]);
+});
+
+test('a round with nothing but deferred questions is not finished', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { page } = board;
+  await settle(board, [{ question: 'when', defer: true }, { question: 'who', defer: true }]);
+  await page.until(() => page.question('who').state === 'deferred');
+  assert.deepEqual(page.board.rounds, [{ number: 1, finished: false }]);
+});
+
+// The returns grilling with a chain of three decisions, each after the one before.
+const mails = { id: 'mails', title: 'Which emails?', ...choice('A', 'Two', 'One'), dependsOn: ['lost'] };
+async function decideChain() {
+  const board = await begin({ ...returns, questions: [...returns.questions, mails] });
+  await settle(board, [{ question: 'when', option: 'A' }]);
+  await settle(board, [{ question: 'lost', text: 'The shop' }]);
+  await settle(board, [{ question: 'mails', option: 'A' }]);
+  return board;
+}
+
+test('reopening a decision names the ones that depend on it, and the agent goes over them', async () => {
+  const { ok, refused, grilling, page } = await decideChain();
+  await page.until(() => page.question('mails').state === 'decided');
+  assert.deepEqual(page.board.questions.map(q => [q.id, q.affects]), [['when', ['lost', 'mails']], ['who', []], ['lost', ['mails']], ['mails', []]]);
+  const affects = [{ question: 'lost', number: 3, title: 'Who claims a lost parcel?', answer: 'The shop' }, { question: 'mails', number: 4, title: 'Which emails?', answer: 'Two' }];
+  const asked = { question: 'when', number: 1, title: 'When is the money returned?', previous: 'On inspection', affects };
+
+  assert.equal((await page.send([{ question: 'when', reopen: true }])).status, 200);
+  await page.until(() => page.question('when').sent);
+  assert.deepEqual([page.question('when').state, page.question('when').sent], ['decided', { reopen: true }]);
+  const first = await ok(['wait', grilling]);
+  assert.deepEqual([first.answers, first.defers, first.reopens], [[], [], [asked]]);
+  assert.match(await refused(['publish', grilling], { send: first.send }), /"lost", "mails".*"when".*repl/);
+  assert.match(await refused(['publish', grilling], { send: first.send, replies: [{ question: 'lost', text: 'It stands' }] }), /"when".*repl/);
+  const published = await ok(['publish', grilling], { send: first.send, replies: [{ question: 'when', text: 'With B, Q3 and Q4 no longer fit.' }] });
+  assert.deepEqual([published.opened, published.open], [[], ['when', 'who']]);
+  await page.until(() => page.question('when').state === 'open');
+  assert.deepEqual([page.question('when').decision, page.question('when').sent, page.question('when').previous, page.question('when').round], [null, null, 'On inspection', 1]);
+  // Nothing else changes until the user says so.
+  assert.deepEqual(page.states(), { when: 'open', who: 'open', lost: 'decided', mails: 'decided' });
+
+  // The new answer is the time to say which ones still hold.
+  await page.send([{ question: 'when', option: 'B' }]);
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.answers, [{ ...asked, option: 'B', answer: 'On the carrier scan' }]);
+  assert.match(await refused(['publish', grilling], { send: second.send }), /"lost", "mails".*"when".*repl/);
+  await ok(['publish', grilling], { send: second.send, replies: [{ question: 'when', text: 'Q3 no longer fits. Reopen it.' }] });
+  await page.until(() => page.question('when').state === 'decided');
+  assert.deepEqual([page.question('when').decision, page.question('when').previous], [{ option: 'B' }, null]);
+});
+
+test('the user reopens a deferred question, and can defer one that was decided', async () => {
+  const board = await decideChain(), { ok, refused, grilling, page } = board;
+  await settle(board, [{ question: 'who', defer: true }]);
+  await page.until(() => page.question('who').state === 'deferred');
+  // What is reopened with it is no longer a decision to go over.
+  await page.send([{ question: 'who', reopen: true }, { question: 'mails', reopen: true }, { question: 'lost', reopen: true }]);
+  const { send, reopens } = await ok(['wait', grilling]);
+  assert.deepEqual(reopens.map(({ question, previous, affects }) => [question, previous, affects]), [['who', undefined, undefined], ['mails', 'Two', undefined], ['lost', 'The shop', undefined]]);
+  await ok(['publish', grilling], { send });
+  await page.until(() => page.question('who').state === 'open');
+  assert.deepEqual(page.states(), { when: 'decided', who: 'open', lost: 'open', mails: 'open' });
+
+  // Deferring it leaves the decisions that came from it in the air too.
+  await settle(board, [{ question: 'mails', option: 'B' }], { replies: [{ question: 'mails', text: 'It holds whoever claims it' }] });
+  await page.send([{ question: 'lost', defer: true }]);
+  const later = await ok(['wait', grilling]);
+  assert.deepEqual(later.defers.map(d => [d.question, d.previous, d.affects.map(a => a.question)]), [['lost', 'The shop', ['mails']]]);
+  assert.match(await refused(['publish', grilling], { send: later.send }), /"mails".*"lost".*repl/);
+  await ok(['publish', grilling], { send: later.send, replies: [{ question: 'lost', text: 'Q4 stands' }] });
+  await page.until(() => page.question('lost').state === 'deferred');
+});
+
+test('an answer whose base is no longer decided says so, and the agent goes over it', async () => {
+  const board = await begin(), { ok, refused, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'A' }]);
+  await page.send([{ question: 'when', reopen: true }]);
+  const first = await ok(['wait', grilling]);
+  // It was open, so the user can answer it before the agent has read that its base is in doubt.
+  await page.send([{ question: 'lost', option: 'A' }]);
+  assert.equal((await ok(['publish', grilling], { send: first.send })).nextSend, 's3');
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.answers.map(a => a.undecided), [[{ question: 'when', number: 1, title: 'When is the money returned?' }]]);
+  assert.match(await refused(['publish', grilling], { send: second.send }), /"lost".*"when".*repl/);
+  assert.equal((await ok(['publish', grilling], { send: second.send, replies: [{ question: 'lost', text: 'It holds with A and with B' }] })).nextSend, null);
+  await page.until(() => page.question('lost').state === 'decided');
+});
+
+test('the agent is told that something sent is waiting, even with nothing left to decide', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { ok, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'A' }]);
+  await page.send([{ question: 'who', option: 'A' }]);
+  const { send } = await ok(['wait', grilling]);
+  await page.send([{ question: 'when', reopen: true }]);
+  assert.deepEqual(await ok(['publish', grilling], { send }), { opened: [], open: [], foreseen: [], onHold: [], nextSend: 's3' });
+  await page.until(() => page.question('who').state === 'decided');
+  assert.equal(page.board.unfinished, true);
+});
+
+test('only a decided or a deferred question is reopened, and only once', async () => {
+  const board = await begin(), { page } = board;
+  for (const id of ['when', 'lost', 'nope']) assert.equal((await page.send([{ question: id, reopen: true }])).status, 409, id);
+  for (const bad of [{ defer: 'yes' }, { reopen: 1 }, { defer: true, reopen: true }, { defer: true, option: 'A' }]) assert.equal((await page.send([{ question: 'who', ...bad }])).status, 409, JSON.stringify(bad));
+  assert.equal((await page.send([{ question: 'lost', defer: true }])).status, 409);
+  await settle(board, [{ question: 'when', option: 'B' }]);
+  assert.equal((await page.send([{ question: 'when', defer: true }])).status, 409);
+  assert.equal((await page.send([{ question: 'when', reopen: true }])).status, 200);
+  assert.equal((await page.send([{ question: 'when', reopen: true }])).status, 409);
+});
+
+test('the agent can rewrite a question as it is reopened, and not later', async () => {
+  const board = await decideChain(), { ok, refused, grilling, page } = board;
+  await page.send([{ question: 'lost', reopen: true }]);
+  const { send } = await ok(['wait', grilling]), replies = [{ question: 'lost', text: 'Q4 stands' }];
+  const rewritten = { id: 'lost', title: 'Who claims a parcel lost after the scan?', ...choice('C', 'The team', 'Nobody', 'The carrier') };
+  for (const [change, message] of [[{ options: [] }, /"lost".*options/], [{ dependsOn: ['nope'] }, /"lost".*"nope"/], [{ dependsOn: ['mails'] }, /wait for each other/]]) {
+    assert.match(await refused(['publish', grilling], { send, replies, questions: [{ ...rewritten, ...change }] }), message);
+  }
+  await ok(['publish', grilling], { send, replies, questions: [rewritten] });
+  await page.until(() => page.question('lost').state === 'open');
+  const { title, options, previous, number, round, dependsOn } = page.question('lost');
+  assert.deepEqual([title, options.length, previous, number, round, dependsOn], [rewritten.title, 3, 'The shop', 3, 2, ['when']]);
+  assert.match(await refused(['publish', grilling], { questions: [rewritten] }), /already asked/);
+});
+
+test('a question reopened after the axes changed is rated on the new ones', async () => {
+  const board = await begin(), { ok, refused, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'who', defer: true }]);
+  // Neither a decided question nor a deferred one needs other ratings while it stays so.
+  await page.send([], ['Cost', 'Speed']);
+  const axes = await ok(['wait', grilling]);
+  assert.deepEqual(axes.unrated, ['lost']);
+  await ok(['publish', grilling], { send: axes.send, ratings: { lost: { A: { Cost: 'good' }, B: { Cost: 'good' } } } });
+
+  await page.send([{ question: 'when', reopen: true }, { question: 'who', reopen: true }]);
+  const { send, unrated } = await ok(['wait', grilling]), ratings = { A: { Cost: 'poor' }, B: { Cost: 'good' } };
+  assert.deepEqual(unrated, ['when', 'who']);
+  assert.match(await refused(['publish', grilling], { send, ratings: { when: ratings } }), /"who".*"A".*Cost/);
+  assert.match(await refused(['publish', grilling], { send, ratings: { when: ratings, who: ratings, lost: ratings } }), /axes/);
+  await ok(['publish', grilling], { send, ratings: { when: ratings, who: ratings } });
+  await page.until(() => page.question('when').state === 'open');
+  assert.deepEqual(page.question('when').options.map(o => o.ratings), [{ Cost: 'poor', Speed: 'good' }, { Cost: 'good', Speed: 'good' }]);
+});
+
+test('deferring and reopening are prepared like an answer, and a sent one keeps the grilling in the list', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { ok, grilling, page } = board, prepared = async () => (await page.prepared()).answers;
+  await page.prepare({ answers: { when: { defer: true }, who: { reopen: true } } });
+  assert.deepEqual(await prepared(), { when: { defer: true } });
+  await settle(board, [{ question: 'when', defer: true }, { question: 'who', option: 'A' }]);
+  assert.deepEqual(await ok(['list']), []);
+  await page.prepare({ answers: { when: { option: 'A' }, who: { reopen: true } } });
+  assert.deepEqual(await prepared(), { who: { reopen: true } });
+  await page.send([{ question: 'who', reopen: true }]);
+  assert.deepEqual(await prepared(), {});
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open, g.deferred]), [[grilling, 0, 1]]);
+});
+
 test('requests for another host or from another site are rejected', async () => {
   const { url } = await begin();
   // A GET with a body leaves it for the server to read as a broken second request, and the cut can come before the answer.
@@ -821,8 +1007,8 @@ test("list gives this repo's unfinished grillings, the last one used first, and 
     page.close();
   }
   const unfinished = [
-    { grilling: first.grilling, title: 'Returns in the shop', decided: 1, open: 2, foreseen: 0 },
-    { grilling: last.grilling, title: 'Names', decided: 0, open: 1, foreseen: 0 },
+    { grilling: first.grilling, title: 'Returns in the shop', decided: 1, open: 2, foreseen: 0, deferred: 0 },
+    { grilling: last.grilling, title: 'Names', decided: 0, open: 1, foreseen: 0, deferred: 0 },
   ];
   const list = async () => {
     const found = await ok(['list'], undefined, join(root, 'worktree'));
@@ -1185,6 +1371,80 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   await user.until(() => document.querySelector('.given.decided'));
   assert.deepEqual(await box(), ['comment', 'One more', 8]);
   assert.match(await text('.number'), /^Q1/);
+});
+
+test('in a browser, the user defers a question, and reopens a decision seeing what depends on it', { skip: noBrowser }, async t => {
+  const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
+  const user = await browse(headless, join(root, 'profile'), url);
+  t.after(() => user.close());
+  const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
+  const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const marked = (id, mark) => user.until((key, m) => document.querySelector(`[data-key="${key}"] [role=img]`)?.ariaLabel === m, id, mark);
+  const sees = selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility()), selector);
+  async function handle(published = {}) {
+    await user.click('.send');
+    const send = await ok(['wait', grilling]);
+    await ok(['publish', grilling], { send: send.send, ...published });
+    return send;
+  }
+
+  // Deferring takes the place of the answer, and an answer that of deferring.
+  await user.click('#own');
+  await user.type('On Mondays');
+  await user.click('[data-key=move]');
+  assert.equal(await user.read(() => document.querySelector('#own').value), '');
+  assert.equal(await user.read(() => document.activeElement.dataset.key), 'move');
+  await marked('when', 'To be deferred');
+  await shows('#next', 'To be deferred');
+  await user.click('[data-option=A]');
+  await marked('when', 'Answered, not sent');
+  await user.click('[data-key=move]');
+  assert.equal(await user.read(() => document.querySelector('[data-option=A]').ariaPressed), 'false');
+  await shows('#footer', 'Ready to send: 1');
+  await user.click('[data-key=review]');
+  await shows('#review', 'To be deferred');
+  await user.click('[data-key=review]');
+  assert.deepEqual((await handle()).defers.map(d => d.question), ['when']);
+  // The next one takes its place.
+  await shows('.number', 'Q2');
+  await marked('when', 'Deferred');
+  await user.click('[data-key=when]');
+  await shows('#answers', 'Deferred');
+  assert.deepEqual([await sees('#own'), await sees('#affects'), await text('[data-key=move]')], [false, false, 'Reopen']);
+  await user.click('[data-key=move]');
+  await marked('when', 'To be reopened');
+  assert.deepEqual((await handle()).reopens.map(r => r.question), ['when']);
+  await user.until(() => document.querySelector('#own'));
+
+  // Two decisions, the second after the first.
+  for (const id of ['when', 'lost']) {
+    await user.click(`[data-key=${id}]`);
+    await user.click('[data-option=A]:enabled');
+    await handle();
+    await marked(id, 'Decided');
+  }
+  await user.click('[data-key=when]');
+  assert.equal(await sees('#affects'), false);
+  await user.click('[data-key=move]');
+  await shows('#affects', 'Q3 Who claims a lost parcel?: The team');
+  await user.click('[data-key=move]');
+  assert.equal(await sees('#affects'), false);
+  await shows('#footer', 'Unanswered: 1');
+  await user.click('[data-key=move]');
+  await user.click('.send');
+  const { send } = await ok(['wait', grilling]);
+  await shows('#actions', 'To be reopened');
+  assert.deepEqual([await sees('[data-key=move]'), await sees('#affects')], [false, true]);
+  await ok(['publish', grilling], { send, replies: [{ question: 'when', text: 'Q3 only fits with A.' }] });
+
+  // It can be answered again, and goes on saying what hangs on it and what it was.
+  await user.until(() => document.querySelector('#own'));
+  await shows('#answers', 'Before, you decided: On inspection');
+  await shows('#affects', 'Who claims a lost parcel?');
+  await shows('#thread', 'Q3 only fits with A.');
+  await user.click('#affects .link');
+  await shows('.number', 'Q3');
+  await shows('.origin', 'Q1 When is the money returned?: not decided');
 });
 
 test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {

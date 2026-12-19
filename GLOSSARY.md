@@ -97,7 +97,7 @@ The local page where a grilling takes place: its questions, their threads, its p
 _Avoid_: UI, dashboard, canvas
 
 **Send**:
-What the user hands the agent from the board, handled as one: answers, comments, other axes, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
+What the user hands the agent from the board, handled as one: answers, questions to defer or reopen, comments, other axes, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open.
 _Avoid_: submission, batch, message
 
 **Thread**:
@@ -105,7 +105,7 @@ What the user and the agent say about one question of a grilling, beside it. The
 _Avoid_: chat, conversation, discussion
 
 **Foreseen question**:
-A question the agent expects to ask but can't yet, because it depends on one still open. It may never be asked, and answers can open questions nobody foresaw.
+A question the agent expects to ask but can't yet, because it depends on one not decided yet. It may never be asked, and answers can open questions nobody foresaw.
 _Avoid_: upcoming question, blocked question, pending question
 
 **Axis**:
@@ -117,8 +117,12 @@ How much a question deserves the user's attention: key, taste, minor or normal. 
 _Avoid_: priority, level, type
 
 **Deferred question**:
-A question the grilling leaves undecided, because the user put it off or finished with it open. Unlike a deferred ticket, it has no place in an order and waits for nothing.
+A question the grilling leaves undecided, because the user put it off or finished with it open. Unlike a deferred ticket, it has no place in an order and waits for nothing. The foreseen questions that depend on it are on hold: they can't open unless the user reopens it.
 _Avoid_: skipped question, open question
+
+**Reopen**:
+Taking up again a question that was decided or deferred, which only the user does. The decisions that depend on it stay as they are, and the agent goes over them with the user, who reopens the ones that no longer fit.
+_Avoid_: undo, revert, change the answer
 
 **Split-off question**:
 A question taken out of a grilling to be decided in one of its own, always in another session. The spec of the first grilling lists it as out of scope.
