@@ -32,15 +32,16 @@ async function readInput(file) {
   }
 }
 
-// What the agent publishes, with each prototype it names by its file.
+// What the agent publishes, with the HTML of each prototype in place of its file.
 async function readPublished(file) {
   const input = await readInput(file);
   for (const prototype of Array.isArray(input?.prototypes) ? input.prototypes : []) {
-    if (typeof prototype?.file !== 'string') continue;
+    if (prototype?.file === undefined) continue;
     try {
-      prototype.file = { html: readFileSync(prototype.file, 'utf8') };
+      prototype.html = readFileSync(String(prototype.file), 'utf8');
+      delete prototype.file;
     } catch (error) {
-      throw new Refused(`The prototype of question "${prototype.question}" can't be read: ${error.message}`);
+      throw new Refused(`The "file" of the prototype of question "${prototype.question}" can't be read: ${error.message}`);
     }
   }
   return input;

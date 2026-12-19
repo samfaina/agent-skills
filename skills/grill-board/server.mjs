@@ -82,18 +82,18 @@ function keepDrafts({ answers, axes, comments, corrections, adrs }) {
 // number of its question. Its code is shut off twice: in the frame of the page,
 // and by what it is served with, so that it has an origin of its own, loads
 // nothing and sends nothing. The page's own policy keeps the frame from going
-// anywhere else, which the prototype's can't. All that gets out is a connection
-// with nothing in it, which a browser can open before it looks at the policy.
+// anywhere else, which the prototype's can't. No request gets out. A browser can
+// still connect to the address one was for, before it looks at the policy.
 const prototypeFile = (number, version) => join(folder, 'prototypes', `q${number}-v${version}.html`);
 const PROTOTYPE = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; webrtc 'block'";
 const PAGE = "frame-src 'self'";
 
 function writePrototypes(given, { questions }) {
-  for (const { question: id, file } of given) {
-    if (!file) continue;
+  for (const { question: id, html } of given) {
+    if (!html) continue;
     const { number, prototype } = questions.find(q => q.id === id);
     mkdirSync(join(folder, 'prototypes'), { recursive: true });
-    writeFileSync(prototypeFile(number, prototype.versions.length), file.html);
+    writeFileSync(prototypeFile(number, prototype.versions.length), html);
   }
 }
 

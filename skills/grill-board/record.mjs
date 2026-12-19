@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { fits, isAbout, isShown } from './page/drafts.mjs';
+import { accepted, fits, hasNone, isAbout, isAboutPrototype, lastVersion } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -156,10 +156,7 @@ function readAnswer({ id, options }, { option, text, defer, reopen, build, inPag
   refuse(`Question "${id}" needs one of its options, a variant of its prototype, a text, or to be deferred or reopened.`);
 }
 
-const words = ({ options, prototype }, { option, accept, version, text }) => option ? options.find(o => o.key === option).title
-  : accept ? prototype.versions[version - 1].variants.find(v => v.key === accept).title : text;
-// What the user says of a prototype without deciding its question.
-const isAboutPrototype = answer => Boolean(answer.build || answer.discard);
+const words = ({ options, prototype }, answer) => answer.option ? options.find(o => o.key === answer.option).title : answer.accept ? accepted(prototype, answer).title : answer.text;
 
 const reopensIn = (send, id) => Boolean(send?.answers.some(a => a.question === id && a.reopen));
 
@@ -393,21 +390,21 @@ function checkReview(record, { answers }, replies) {
 // the user asked for it, an address in the real one. It is said in the thread.
 // Accepting a variant is an answer to the question.
 function putPrototype(record, input) {
-  const { question: id, propose, file, url, note } = input ?? {}, what = `The prototype of question "${id}"`;
-  onlyFields(what, input, ['question', 'propose', 'file', 'url', 'variants', 'note'], ONLY_THE_USER_ACCEPTS);
-  const question = onBoard(record, id), { prototype } = question, state = stateOf(question), old = isShown(prototype) ? prototype.versions.at(-1) : null;
+  const { question: id, propose, html, url, note } = input ?? {}, what = `The prototype of question "${id}"`;
+  onlyFields(what, input, ['question', 'propose', 'html', 'url', 'variants', 'note'], ONLY_THE_USER_ACCEPTS);
+  const question = onBoard(record, id), { prototype } = question, state = stateOf(question), old = lastVersion(prototype);
   if (propose !== undefined) {
     if (!isText(propose) || Object.keys(input).length > 2) refuse(`${what}: "propose" goes alone, and says why seeing it would settle the question.`);
     if (!['open', 'foreseen'].includes(state)) refuse(`${what} can't be proposed: the question is ${state}.`);
-    if (prototype && prototype.state !== 'discarded') refuse(`${what} was already asked for.`);
+    if (!hasNone(prototype)) refuse(`${what} was already asked for.`);
     question.proposal = propose.trim();
     return;
   }
   if (state !== 'open') refuse(`${what} can't be shown: the question isn't open.`);
-  if (!prototype || prototype.state === 'discarded') refuse(`${what} can't be built until the user asks for it, with the button on the board. You can only "propose" it.`);
+  if (hasNone(prototype)) refuse(`${what} can't be built until the user asks for it, with the button on the board. You can only "propose" it.`);
   if (sentAnswer(record, id)) refuse(`${what} can't change now: the user has sent an answer to the question meanwhile. Tell them so in a reply instead, and read that send next.`);
   if (!isText(note)) refuse(`${what} needs "note": what it shows or, in a new version, what changed.`);
-  if (url === undefined ? !isText(file?.html) : file !== undefined) refuse(`${what} needs "file", the path of the HTML that holds the whole of it.`);
+  if (url === undefined ? !isText(html) : html !== undefined) refuse(`${what} needs "file", the path of the HTML that holds the whole of it.`);
   if (url !== undefined && !prototype.inPage) refuse(`${what} must be a "file" of its own: the user didn't ask for it inside the real page.`);
   if (url !== undefined && !(typeof url === 'string' && /^https?:\/\//.test(url) && URL.canParse(url))) refuse(`${what}: its "url" must be the whole address of the real page.`);
   const version = prototype.versions.length + 1, variants = input.variants === undefined && old ? old.variants : readVariants(what, question, input.variants);

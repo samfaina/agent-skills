@@ -32,7 +32,7 @@ Write everything on the board in the language of the user's prompt, or in the on
 
 ## 3. Start the board
 
-`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
+`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo, with a [prototype](#prototypes) that the user asks for inside the real page. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
 
 ```bash
 node <this skill's folder>/board.mjs start <<'EOF'
@@ -142,7 +142,7 @@ Every question has a thread, where the user asks and comments without deciding a
 ]
 ```
 
-- Give each question in `comments` one reply, which covers everything said there, in plain text. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
+- Give each question in `comments` one reply, which covers everything said there, in plain text. A new version of its [prototype](#prototypes) is enough for the changes asked for on it. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
 - **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
 - When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and ask in the reply to defer the old one.
 - **Drawings:** when the user asks for one, put it in `drawing`. When words fall short, such as for a flow, a layout or how parts relate, offer one in the reply and draw it once they ask. It is an SVG with `xmlns` and `viewBox`, shown as an image over white: about 400 wide, with text of 14 or more, everything inside the `viewBox`, and no scripts, links or outside files. Use single quotes for its attributes, so that they need no escaping in JSON, and write `&amp;` and `&lt;` in its texts.
@@ -155,7 +155,7 @@ When seeing it would settle a question better than reading about it, propose a p
 "prototypes": [{ "question": "return-form", "propose": "Whether it fits on one screen only shows with a real order." }]
 ```
 
-Once they ask, `report` that you are building it, and load Matt's `prototype`, as `grilling` above. It says what to build for each kind of question. These rules go before its own:
+Once they ask, `report` that you are building it, and load Matt's `prototype`, as `grilling` above. It says what to build for each kind of question. Where these rules and its own differ, follow these:
 
 - **One HTML file that stands alone**, in a temporary folder and never in the repo. `prototype` prefers a variant inside the real page: do that only when the send has `inPage`.
 - **It looks like the app,** whatever the app is written in. Take its colours, typography, spacing and header from its code, and fill it with realistic data of this product.
@@ -177,11 +177,11 @@ Publish it in the same step as the `send`:
 - `note` is what the user reads beside it: what it shows or, in a new version, **what changed**, and what you left as it was and why.
 - If something stops you from building it, reply to the question instead. You can publish it later without `send`, since the user has already asked.
 
-**Changes:** a comment with `on` is about that `version` of the prototype, and about one `variant` or, with `null`, about all of them. Go through every one, change the file and publish it again; without `variants`, they stay as they were. Reply as well when they ask something, or when a change isn't possible. Asking for changes accepts nothing, and neither does silence.
+**Changes:** a comment with `on` is about that `version` of the prototype, and about one `variant` or, with `null`, about all of them. Go through every one, change the file and publish it again; without `variants`, they stay as they were. Reply as well when they ask something, or when a change isn't possible. Asking for changes accepts nothing, and neither does silence. If the question is no longer open, the prototype can't change: say in a reply that they can reopen it.
 
-**Only the user ends it.** An answer with `accept` decides the question with that variant, as it was in that `version`. After a `discard` the question stays open: don't propose another prototype unless something new justifies it. If the user has sent an answer to the question while you were building, the board refuses the new version: say so in a reply, and read that send.
+**Only the user ends it.** An answer with `accept` decides the question with that variant, as it was in that `version`. After a `discard` the question stays open: don't propose another prototype unless something new justifies it. When you rewrite the options of a reopened question, publish a version that fits them too, with its `variants`. If the user has sent an answer to the question while you were building, the board refuses the new version: say so in a reply, and read that send.
 
-**With `inPage`,** follow `prototype` for a variant inside the existing page, start the app, and publish `url`, its whole address without the variant, in place of `file`. The board adds `?variant=<key>` and opens it in a tab of its own. That code is in the user's working tree: tell them which files you touched, and take out what you added once they discard it. If they want the real page when there is already a prototype, tell them to discard it and ask again with that box ticked.
+**With `inPage`,** follow `prototype` for a variant inside the existing page, start the app, and publish `url`, its whole address without the variant, in place of `file`. The board adds `?variant=<key>` and opens it in a tab of its own. That code is in the user's working tree: tell them which files you touched, and take out what you added once they discard it. Once they accept a variant, leave it there, uncommitted: making it real is work for after the grilling. To have it in the real page, the user ticks a box as they ask for the prototype, so when there is already one, tell them to discard it and ask again with the box ticked.
 
 ### Deferred and reopened questions
 
@@ -228,7 +228,7 @@ Paths in `file` start at the root of the repo. Don't commit any of it: the user 
 
 ## 6. Close
 
-Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. For one decided on a prototype, describe the variant the user accepted and give its `file`. Say which decisions no longer fit an answer that changed, if the user left any. Name the ADRs the user approved, and the ones still waiting for them, which aren't written. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing else in the repo until they do.
+Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Say which decisions no longer fit an answer that changed, if the user left any. Name the ADRs the user approved, and the ones still waiting for them, which aren't written. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing else in the repo until they do.
 
 They can still comment on a decision meanwhile. In Claude Code, leave a `wait` running while you ask, handle what comes, and stop it once they confirm.
 
@@ -249,6 +249,6 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record.
+To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record. One inside the real page has a `url` instead, and its code may be in another worktree.
 
 Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open, every foreseen question is `onHold`, no ADR is `proposed` and nothing sent is left to handle: a question, a comment, a term or an ADR that is has a `progress`. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.

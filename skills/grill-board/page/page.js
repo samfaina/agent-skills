@@ -1,13 +1,14 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { canCorrect, canGive, canJudge, isShown, merge } from './drafts.mjs';
+import { accepted, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, lastVersion, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // Whether the decisions are on screen, over the question and its thread.
 let deciding = false;
 // Whether its prototype is on screen, over the question and beside its thread;
 // the variant the user switched to, by question; and what they say that their next
-// comment is about, as `on` says it. Until they do, it is about what is on screen.
+// comment is about: { variant }, with null for all of them, or null for the
+// question. Until they do, it is about what is on screen.
 let looking = false, aim;
 const picked = Object.create(null);
 // What is prepared, by question: { option }, { text }, { defer }, { reopen }, and on its prototype
@@ -55,8 +56,8 @@ const unhandled = q => q.thread.filter(m => m.progress);
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0);
 const adrsToAnswer = () => board.adrs.filter(a => a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring and reopening are prepared and sent like an answer, and so is asking for a prototype or discarding it.
-const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.build ? 'willBuild' : answer?.discard ? 'willDrop' : null;
-const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.accept ? q.prototype.versions[answer.version - 1].variants.find(v => v.key === answer.accept).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
+const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
+const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.accept ? accepted(q.prototype, answer).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
 
 // Everything the agent or the user writes goes in as text, never as HTML.
 function h(tag, props = {}, ...children) {
@@ -86,7 +87,7 @@ const ICONS = {
   hasPrototype: 'M2 3h12v10H2zM2 6h12',
 };
 ICONS.willDefer = ICONS.deferred;
-ICONS.willBuild = ICONS.willDrop = ICONS.hasPrototype;
+ICONS.willBuild = ICONS.willDiscardPrototype = ICONS.hasPrototype;
 function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
@@ -105,7 +106,7 @@ const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.im
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
   const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
-    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred'].includes(q.state) ? q.state : q.state === 'open' && isShown(q.prototype) ? 'hasPrototype' : null);
+    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred'].includes(q.state) ? q.state : q.state === 'open' && lastVersion(q.prototype) ? 'hasPrototype' : null);
   return name && icon(name, t(name));
 }
 
@@ -181,7 +182,7 @@ let filled = null;
 function showQuestion() {
   const another = filled !== selected;
   filled = selected;
-  const q = question(selected), given = q.decision ?? (q.state === 'open' && !q.sent?.build && !q.sent?.discard ? q.sent : null), locked = !answerable(q);
+  const q = question(selected), given = q.decision ?? (q.state === 'open' && !isAboutPrototype(q.sent) ? q.sent : null), locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
   fill('ask',
@@ -198,7 +199,7 @@ function showQuestion() {
   if (another || locked || !$('own')) {
     fill('actions',
       !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
-      q.progress && !(q.sent?.build && isBuilding(q)) && h('p', {}, moveIn(q.sent) && `${t(moveIn(q.sent))}. `, t(q.progress)),
+      q.progress && !(q.sent?.build && q.progress === 'working') && h('p', {}, moveIn(q.sent) && `${t(moveIn(q.sent))}. `, t(q.progress)),
       h('div', { id: 'proto' }, prototypeLine(q)),
       h('p', { id: 'affects' }, affected(q)),
       h('p', { id: 'next' }, moves(q)));
@@ -211,7 +212,7 @@ function showQuestion() {
 
 // What changes in the question while it is being answered.
 function showAnswer() {
-  const q = question(selected), given = q.decision ?? q.sent ?? prepared[q.id], chosen = given?.option ?? given?.accept;
+  const q = question(selected), given = q.decision ?? q.sent ?? prepared[q.id], chosen = given?.option ?? (given?.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
   if ($('own')) $('own').readOnly = Boolean(sending?.answers.includes(q.id));
@@ -244,30 +245,31 @@ function nextLink() {
 
 // ── The prototype ── Under the question, the way to ask for one, to see it and to
 // give it up. Seen, it takes the place of the question, with its thread beside it.
-const lastVersion = q => isShown(q.prototype) ? q.prototype.versions.at(-1) : null;
 function variantOf(q) {
-  const { variants } = lastVersion(q), named = key => variants.find(v => v.key === key);
+  const { variants } = lastVersion(q.prototype), named = key => variants.find(v => v.key === key);
   return named(picked[q.id]) ?? named(q.decision?.accept) ?? named(q.recommended) ?? variants[0];
 }
-const isBuilding = q => (q.sent?.build && q.progress === 'working') || q.thread.some(m => m.on && m.progress === 'working');
-const buildingLine = q => isBuilding(q) && h('p', { class: 'building' }, icon('working'), t('building'));
-const dropButton = q => h('button', { class: 'link', 'data-key': 'drop-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('dropPrototype'));
+function buildingLine(q) {
+  const name = q.sent?.build && q.progress === 'working' ? 'building' : q.state === 'open' && lastVersion(q.prototype) && q.thread.some(m => m.on && m.progress === 'working') ? 'changing' : null;
+  return name && h('p', { class: 'building' }, icon('working'), t(name));
+}
+const discardButton = q => h('button', { class: 'link', 'data-key': 'discard-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('discardPrototype'));
 
 // What the user prepared about it, with the way to take it back, or null.
 function preparedOn(q) {
   const given = prepared[q.id];
-  if (q.sent || !(given?.build || given?.discard || given?.accept)) return null;
+  if (q.sent || !(isAboutPrototype(given) || given?.accept)) return null;
   return h('p', {}, icon(moveIn(given) ?? 'prepared'), given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given),
     given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepare(q.id, { build: true, inPage: e.target.checked }) }), t('inPage')),
     h('button', { class: 'link', 'data-key': 'undo-prototype', onclick: () => prepare(q.id, null) }, t('undo')));
 }
 
 function prototypeLine(q) {
-  const version = lastVersion(q), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
-  const given = preparedOn(q), none = !q.prototype || q.prototype.state === 'discarded';
+  const version = lastVersion(q.prototype), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
+  const given = preparedOn(q);
   const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', onclick: () => prepare(q.id, { build: true }) }, t(q.proposal ? 'buildIt' : 'askBuild'));
-  return [buildingLine(q), see, given, !given && answerable(q) && (none ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
-    : !version && h('p', {}, t('askedFor'), dropButton(q)))].filter(Boolean);
+  return [buildingLine(q), see, given, !given && answerable(q) && (hasNone(q.prototype) ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
+    : !version && h('p', {}, t('askedFor'), discardButton(q)))].filter(Boolean);
 }
 
 function look(open) {
@@ -283,7 +285,7 @@ function look(open) {
 // doesn't start over what the user is trying.
 let framed = null;
 function showPrototype(again = false) {
-  const q = question(selected), version = lastVersion(q);
+  const q = question(selected), version = lastVersion(q.prototype);
   looking &&= Boolean(version);
   document.body.classList.toggle('looking', looking);
   $('prototype').hidden = !looking;
@@ -295,7 +297,7 @@ function showPrototype(again = false) {
     h('span', {}, name));
   fill('prototype-actions', buildingLine(q), given,
     q.sent && h('p', {}, icon(q.progress), `${words(q, q.sent)}. `, t(q.progress)), q.decision && h('p', {}, icon('decided'), words(q, q.decision)),
-    !given && answerable(q) && [h('button', { class: 'send-only', 'data-key': 'accept', onclick: () => prepare(q.id, { accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), dropButton(q)],
+    !given && answerable(q) && [h('button', { class: 'send-only', 'data-key': 'accept', onclick: () => prepare(q.id, { accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), discardButton(q)],
     h('button', { class: 'link', 'data-key': 'close-prototype', onclick: () => look(false) }, t('back')));
   const shows = `${q.number}/${version.version}?variant=${encodeURIComponent(variant.key)}`;
   if (framed === shows && !again) return;
@@ -331,16 +333,20 @@ const signature = () => JSON.stringify([selected, { ...question(selected), threa
 // prototype, the user says whether each comment is about the question or about it.
 const onWhat = on => on ? `v${on.version} · ${on.variant ?? t('aboutAll')}` : null;
 function aimOf(q) {
-  const box = inBox(q.id);
-  return box.text ? box.on ?? null : aim !== undefined ? aim : looking ? { version: lastVersion(q).version, variant: variantOf(q).key } : null;
+  const box = inBox(q.id), last = lastVersion(q.prototype);
+  if (box.text) return box.on ?? null;
+  if (!last || aim === null || !(aim || looking)) return null;
+  // The one they chose, if this version still has it.
+  const isThere = aim && (aim.variant === null || last.variants.some(v => v.key === aim.variant));
+  return { version: last.version, variant: isThere ? aim.variant : variantOf(q).key };
 }
 function aimAt(q, on) {
   const { id, text } = inBox(q.id);
-  aim = on;
+  aim = on && { variant: on.variant };
   if (text) prepareComments(q.id, { [id]: { text, ...(on && { on }) } }); else showThread();
 }
 function aims(q, locked) {
-  const last = lastVersion(q), now = aimOf(q);
+  const last = lastVersion(q.prototype), now = aimOf(q);
   if (!last) return null;
   const choice = (key, label, on) => h('button', { 'data-key': `about-${key}`, disabled: locked, 'aria-pressed': String(on ? now?.variant === on.variant : !now), title: on?.variant ? last.variants.find(v => v.key === on.variant).title : null, onclick: () => aimAt(q, on) }, label);
   const { version } = last;
@@ -349,7 +355,7 @@ function aims(q, locked) {
 
 let talk = { question: null, shows: null, ids: [] };
 function showThread() {
-  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q)?.version]);
+  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
   const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
   $('thread-title').textContent = t('thread');
   if (another) {
@@ -378,7 +384,7 @@ function showThread() {
 const message = (m, q) => h('div', { class: `message by-${m.from}`, 'data-message': m.id },
   h('b', {}, t(m.from), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
   m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
-  !looking && m.version === lastVersion(q)?.version && m.version !== undefined && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
+  !looking && m.version && m.version === lastVersion(q.prototype)?.version && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
   h('p', {}, c.on && h('small', {}, onWhat(c.on)), c.text), !locked && h('button', { class: 'undo', 'data-key': `remove-${c.id}`, onclick: () => { removeComment(id, c); $('comment').focus(); } }, icon('undo', t('undo'))));
 

@@ -2100,7 +2100,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   await user.click('[data-key=send-only]');
   const third = await ok(['wait', grilling]);
   assert.deepEqual([third.answers, third.comments.map(c => [c.text, c.on])], [[], [['Bigger total', { version: 1, variant: 'B' }], ['Less yellow', { version: 1, variant: null }]]]);
-  await shows('#prototype', 'The agent is building the prototype');
+  await shows('#prototype', 'The agent is on what you said of the prototype');
 
   // The new version takes its place, says what changed, and isn't the one that was to be accepted.
   await ok(['publish', grilling], { send: third.send, prototypes: [{ question: 'form', file: draw(agent, 'Second'), note: 'The total is bigger.', variants: [...variants, { key: 'C', title: 'A chat' }] }] });
@@ -2108,7 +2108,13 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   await shows('#thread', 'Prototype v2');
   await shows('#thread', 'The total is bigger.');
   await shows('#footer', 'Unanswered: 1');
-  await user.click('[data-key=drop-prototype]');
+  // What they say next is about the one on screen.
+  await user.click('#comment');
+  await user.type('Better');
+  await user.click('[data-key=add]');
+  assert.deepEqual([await pending(), await aims()], [['v2 · The whole prototypeBetter'], ['The whole prototype']]);
+  await user.click('.pending button');
+  await user.click('[data-key=discard-prototype]');
   await shows('#prototype', 'The prototype will be discarded');
   await user.click('#prototype [data-key=undo-prototype]');
   await user.until(() => document.querySelector('[data-key=accept]'));
@@ -2126,8 +2132,28 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   await shows('#answers', 'A chat');
   // Decided, it can still be seen, and nothing in it can be changed.
   await user.click('[data-key=see-prototype]');
-  assert.deepEqual([await sees('#prototype iframe'), await sees('[data-key=accept]'), await sees('[data-key=drop-prototype]')], [true, false, false]);
+  assert.deepEqual([await sees('#prototype iframe'), await sees('[data-key=accept]'), await sees('[data-key=discard-prototype]')], [true, false, false]);
   assert.equal(await text('[data-key=variant-C][aria-pressed=true]'), 'C A chat');
+  await user.click('#comment');
+  await user.type('Does it work at night?');
+  await user.click('[data-key=send-only]');
+  const fifth = await ok(['wait', grilling]);
+  await user.until(() => document.querySelector('#thread .message:last-child [role=img]')?.ariaLabel === 'The agent is on it');
+  assert.equal(await sees('#prototype .building'), false);
+
+  // Reopened with other options, a variant isn't taken for the option that has its key now.
+  await user.click('[data-key=close-prototype]');
+  await user.click('[data-key=move]');
+  await user.click('.send');
+  await ok(['publish', grilling], { send: fifth.send, replies: [{ question: 'form', text: 'Yes' }] });
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, questions: [{ id: 'form', ...choice('A', 'One page', 'Step by step', 'By phone') }] });
+  await user.click('[data-option=C]:enabled');
+  await user.until(() => document.querySelector('[data-option=C]').ariaPressed === 'true');
+  await user.click('[data-key=see-prototype]');
+  await user.click('[data-key=variant-C]');
+  await user.click('[data-key=accept]');
+  await shows('#proto', 'To be accepted: A chat');
+  assert.equal(await user.read(() => document.querySelector('[data-option=C]').ariaPressed), 'false');
 });
 
 test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {
