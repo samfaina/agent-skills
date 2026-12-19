@@ -1,0 +1,5 @@
+interface:
+  display_name: "Grill Board"
+  short_description: "Answer a grilling on a local page, round by round"
+policy:
+  allow_implicit_invocation: false

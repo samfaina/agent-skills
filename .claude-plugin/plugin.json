@@ -7,6 +7,7 @@
   },
   "repository": "https://github.com/samfaina/agent-skills",
   "skills": [
+    "./skills/grill-board",
     "./skills/route-tickets",
     "./skills/setup-ship-tickets",
     "./skills/ship-tickets"
