@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `grill-board` themselves.
 
-The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, and only the page sends: everything you do on the board goes through `board.mjs`.
+The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, or approves an ADR, and only the page sends: everything you do on the board goes through `board.mjs`.
 
 Once step 1 passes, what the user wrote after the skill name says where to go:
 
@@ -24,13 +24,15 @@ Once step 1 passes, what the user wrote after the skill name says where to go:
 
 ## 2. Prepare the first round
 
+Inside a repo, ask the user in the terminal before anything else, unless they have already said: should the glossary terms you agree on, and the ADRs they approve, be written in the repo, or stay only in the grilling's record? Recommend writing them. Outside a repo nothing is written, so don't ask.
+
 Load `grilling` and follow it, with the board in place of its format for a round. Find the facts the first round needs, then map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for.
 
 Write everything on the board in the language of the user's prompt, or in the one they ask for.
 
 ## 3. Start the board
 
-`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
+`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
 
 ```bash
 node <this skill's folder>/board.mjs start <<'EOF'
@@ -38,10 +40,12 @@ node <this skill's folder>/board.mjs start <<'EOF'
   "title": "Returns in the shop",
   "language": "en",
   "axes": ["Customer", "Risk", "Cost"],
+  "writes": true,
   "questions": [
     {
       "id": "refund-moment",
       "title": "When is the money returned?",
+      "topic": "Money",
       "body": "Between the drop-off and the inspection, four to nine days go by.",
       "importance": "key",
       "options": [
@@ -68,9 +72,11 @@ EOF
 
 - `title` names the grilling in a few words.
 - `language` is a language tag. The page's own texts ship in English and Spanish. For any other language, add `"texts"`: every key of `texts/en.json`, in this skill's folder, translated, with the parts between braces as they are.
+- `writes` is the user's answer about terms and ADRs, `true` or `false`. Outside a repo, leave it out.
+- `topic` is the one or two words that group a question's decision with others when the user reviews them. Use few, and the same ones all along.
 - `dependsOn` lists the questions whose answers this one needs. A question opens as soon as all of them are decided, so one that depends on nothing opens now.
 - `axes` are what the options of every question are rated on: three or four names of one or two words, chosen for this topic.
-- `options`, with everything below that justifies them, are required when a question opens; a foreseen one can wait for them. The user can always answer in their own words, so "something else" is never an option.
+- `options`, with the `topic` and everything below that justifies them, are required when a question opens; a foreseen one can wait for them. The user can always answer in their own words, so "something else" is never an option.
 - `importance` tells the user where to spend their attention: `key` when changing the answer later is expensive and no option is clearly right, `taste` when it depends on what the user likes, `minor` when it can be changed later at no cost. Leave it out for any other question, which is most of them.
 - `why` is the main reason for what you recommend and `weakPoint` the worst thing about it. Every other option has `whyNot`: what makes it worse than the recommended one here, never its `detail` in other words. A key question adds `wouldChange`, the fact that would make you recommend another option. Each is one or two sentences.
 - `ratings` gives each option `good`, `fair` or `poor` on every axis. `good` always favours the option, so a low cost or a low risk is `good`. A taste question has no ratings: you can't rate what the user likes.
@@ -103,7 +109,7 @@ It is one line of up to 80 characters, in the language of the board, about what 
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `comments` what the user wrote in the threads, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -113,6 +119,7 @@ EOF
 
 - `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
 - `replies` answers the comments, as [Threads](#threads) says.
+- `terms`, `dropTerms` and `adrs` keep the glossary and the ADRs, as [Terms and ADRs](#terms-and-adrs) says.
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes or reopens a question, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
@@ -120,7 +127,7 @@ EOF
 
 A question the user was already asked stays as it is, apart from its ratings when the axes change, until they reopen it, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
-Then wait for the next send, as in step 4. Repeat until `publish` tells you that nothing is `open` or `foreseen` and `nextSend` is `null`: otherwise the user has sent something else meanwhile. What it lists in `onHold` waits for a deferred question, so it isn't left to decide.
+Then wait for the next send, as in step 4. Repeat until `publish` tells you that nothing is `open` or `foreseen` and `nextSend` is `null`: otherwise the user has sent something else meanwhile. What it lists in `onHold` waits for a deferred question, so it isn't left to decide. `proposed` lists the ADRs that wait for the user: while there is one, go on waiting too.
 
 ### Threads
 
@@ -150,13 +157,40 @@ A question that the user reopens, answers again or defers can have `affects`: th
 - **When it is reopened,** say what each of them takes from the old answer, and which ones would no longer fit with another.
 - **When it has a new answer, or is deferred,** say of each one whether it still holds and why. Ask the user to reopen the ones that don't, and don't work from those meanwhile.
 
-They stay decided until the user reopens them. The other way round, an answer with `undecided` was given while those questions, which it depends on, had none: say in a reply to it, also required, whether it holds whatever they end up being.
+A question like that also has in `terms` and `adrs` the ones that came from it. Publish again the terms that change, drop the ones nobody needs any more, and propose another ADR when one no longer says what was decided.
+
+The decisions stay decided until the user reopens them. The other way round, an answer with `undecided` was given while those questions, which it depends on, had none: say in a reply to it, also required, whether it holds whatever they end up being.
 
 An open question that no longer fits can't be rewritten: publish a corrected one that says which one it replaces, and ask the user to defer the old one.
 
+### Terms and ADRs
+
+The page shows the decisions by topic, with the glossary and the ADRs beside them. Load `domain-modeling`, also one of Matt's skills, as `grilling` above: it says which words deserve a term, which few decisions deserve an ADR, where each goes and in what format. Without it, follow the glossary and the ADRs the repo already has. What the board changes is when each one is written, and that you publish it too:
+
+```json
+"terms": [
+  { "id": "refund", "name": "Refund", "definition": "The money that goes back to the customer.", "avoid": ["payback"], "from": ["refund-moment"], "file": "GLOSSARY.md" }
+],
+"adrs": [
+  { "id": "pay-on-scan", "title": "Pay when the carrier scans the parcel", "text": "We pay on the scan and not on the inspection, because…",
+    "why": "It is expensive to undo, and in a year somebody will ask why we pay before we look.", "from": ["refund-moment"] }
+]
+```
+
+- `from` lists the questions each one comes from. Repeating an `id` changes it and keeps what you leave out.
+- What goes in the repo is in the language of the repo, even when the board is in another: a term's `name`, `definition` and `avoid`, and an ADR's `title` and `text`. `why` is only for the user, in the language of the board.
+- **Terms:** as soon as one is agreed, write it in the glossary, and then publish it with the `file` it is in. `dropTerms` lists the ids of the ones you have taken out of the glossary again.
+- **Corrections:** `corrections` has the user's wording, and `before` what it replaces. Write it in the glossary as they put it, changing only what the repo's language asks for, and publish the term with its `file` in the same step as the `send`. If it changes what the term means, go over the questions that use it.
+- **ADRs:** propose one without `file` and **don't write it**. `text` is the whole body it will have, since that is what the user approves. `approves` has the ones they did: write each, with that title and text, and publish its `id` and `file` in the same step as the `send`. One in `discards` is not written, and you don't propose it again.
+- Another `title` or `text` sends an ADR back to the user, even after they approved it. One already written doesn't change: propose another that says which one it replaces.
+- When a question that an approved ADR comes from is reopened in the same send, don't write the ADR until the question is decided again.
+- **With `writes` false, or outside a repo,** publish them the same way without `file`, and write nothing: they stay in the record.
+
+Paths in `file` start at the root of the repo. Don't commit any of it: the user does, or asks for it.
+
 ## 6. Close
 
-Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. Say which decisions no longer fit an answer that changed, if the user left any. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing in the repo until they do.
+Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. Say which decisions no longer fit an answer that changed, if the user left any. Name the ADRs the user approved, and the ones still waiting for them, which aren't written. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing else in the repo until they do.
 
 They can still comment on a decision meanwhile. In Claude Code, leave a `wait` running while you ask, handle what comes, and stop it once they confirm.
 
@@ -164,10 +198,11 @@ They can still comment on a decision meanwhile. In Claude Code, leave a `wait` r
 
 The record has everything that was asked and answered, but the repo may have moved on since. Where they disagree **the repo wins**, so check that first, while the page is still closed.
 
-1. Load `grilling`, and read the record that `show <grilling>` prints. `title`, `language` and `axes` still hold, and `commit` is where the repo was when the grilling started, or `null` if that isn't known. Outside a repo there is nothing to compare, so skip the next two.
-2. Compare every decision, and what each open or foreseen question takes for granted, with the repo as it is now: the code, the glossary, the ADRs and the commits since (`git log --oneline <commit>..HEAD`, and `git diff --stat <commit>` for the whole difference with the files as they are). Without a commit, or if git no longer has it, compare with the repo alone. You are done when you can say of each one whether the repo agrees, disagrees or says nothing. One it says nothing about stands.
+1. Load `grilling`, and read the record that `show <grilling>` prints. `title`, `language`, `axes` and `writes` still hold, and `commit` is where the repo was when the grilling started, or `null` if that isn't known. Outside a repo there is nothing to compare, so skip the next two.
+2. Compare every decision, every term and ADR, and what each open or foreseen question takes for granted, with the repo as it is now: the code, the glossary, the ADRs and the commits since (`git log --oneline <commit>..HEAD`, and `git diff --stat <commit>` for the whole difference with the files as they are). Without a commit, or if git no longer has it, compare with the repo alone. You are done when you can say of each one whether the repo agrees, disagrees or says nothing. One it says nothing about stands.
 3. Where the repo disagrees:
    - **It settles the matter:** tell the user in the terminal what was decided and what the repo says now, with the file, ADR or commit that shows it. The board goes on showing the old answer until they reopen it, but from here on work from what the repo says. Rewrite or drop the foreseen questions it changes. An open one can't be changed or taken back: publish a corrected question that says which one it replaces, and tell the user to defer the old one.
+   - **A term or an ADR says something else in its `file` now, or is gone:** the file stands. Publish the term as it is there, or drop it. Leave the ADR, and tell the user.
    - **You can't tell which should stand**, such as when the change looks unfinished or breaks another decision: publish a new question about it, without `send`, that depends on the decision in doubt and says what the repo does now.
 4. Open the page and give the user its address:
 
@@ -175,4 +210,4 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open, every foreseen question is `onHold` and nothing sent is left to handle: a question or a comment that is has a `progress`. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
+Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open, every foreseen question is `onHold`, no ADR is `proposed` and nothing sent is left to handle: a question, a comment, a term or an ADR that is has a `progress`. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.

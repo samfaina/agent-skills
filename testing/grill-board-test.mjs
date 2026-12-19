@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Five tests
+// requests over HTTP and the agent's commands, with a scripted agent. Six tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -1669,6 +1669,105 @@ test('in a browser, the user defers a question, and reopens a decision seeing wh
   await user.click('#affects .link');
   await shows('.number', 'Q3');
   await shows('.origin', 'Q1 When is the money returned?: not decided');
+});
+
+test('in a browser, the user reviews the decisions, corrects a term and approves an ADR', { skip: noBrowser }, async t => {
+  const agent = machine(), { root, ok } = agent;
+  repo(agent);
+  const { grilling, url } = await ok(['start'], { ...inRepo, questions: [...returns.questions, name] });
+  const user = await browse(headless, join(root, 'profile'), url);
+  t.after(() => user.close());
+  const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
+  const texts = selector => user.read(s => [...document.querySelectorAll(s)].map(e => e.textContent), selector);
+  const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const sees = selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility({ visibilityProperty: true })), selector);
+  const focused = () => user.read(() => document.activeElement.dataset.key);
+
+  await shows('#to-decisions', 'Decisions');
+  await user.click('#to-decisions');
+  await shows('#decisions', 'Nothing is decided yet');
+  await user.click('[data-key=back]');
+  assert.equal(await sees('#decisions'), false);
+  for (const id of ['when', 'who', 'name']) {
+    await user.click(`[data-key=${id}]`);
+    await user.click('[data-option=B]');
+  }
+  await user.click('.send');
+  const first = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send: first.send, terms: [writtenRefund], adrs: [scan, { ...scan, id: 'names', title: 'One <b>name</b>', from: ['name', 'who'] }], replies: [{ question: 'who', text: 'Noted' }] });
+
+  // Cards by topic, with each decision a way to its question.
+  await user.until(() => document.querySelector('#to-decisions [role=img]')?.ariaLabel === 'An ADR waits for your answer');
+  await user.click('#to-decisions');
+  assert.deepEqual([await sees('#decisions'), await sees('main'), await sees('aside'), await sees('#list')], [true, false, false, true]);
+  // They take the place of both, up to the edge of the page.
+  assert.equal(await user.read(() => Math.round(document.querySelector('#decisions').getBoundingClientRect().right) === innerWidth), true);
+  assert.deepEqual(await texts('.topic h3'), ['Money2', 'Screens1']);
+  assert.deepEqual(await texts('.topic:first-child .decision'), ['Q1 When is the money returned?On the carrier scan', 'Q2 Who can ask for a return?Only accounts']);
+  await shows('#decisions', 'written in the repo');
+  await user.click('[data-key=decision-who]');
+  await shows('.number', 'Q2');
+  assert.deepEqual([await sees('#decisions'), await sees('main')], [false, true]);
+
+  // A term is corrected in its own words, and one left as it was isn't a correction.
+  await user.click('#to-decisions');
+  await user.click('[data-key=correct-refund]');
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#term input, #term textarea')].map(e => e.value)), [refund.name, refund.definition, 'Payback, Return']);
+  await user.click('#term .send');
+  await shows('#footer', 'Unanswered: 1');
+  assert.equal(await sees('[data-key=review]'), false);
+  await user.click('[data-key=correct-refund]');
+  await user.read(() => document.querySelector('#term input').select());
+  await user.type('Money <i>back</i>');
+  // An update in the middle of it changes nothing of what they write.
+  await ok(['publish', grilling], { questions: [{ id: 'guests', title: 'What about guests?', dependsOn: ['lost'] }] });
+  await shows('#list', 'What about guests?');
+  await user.click('#term .send');
+  await shows('#footer', 'Ready to send: 1');
+  await shows('.term', 'Money <i>back</i>');
+  await shows('.term', 'Corrected, not sent');
+
+  // The ADR that is approved shows its text, and either answer can be undone.
+  assert.deepEqual(await texts('.adr h4'), [scan.title, 'One <b>name</b>']);
+  await shows('.adr', scan.text);
+  await shows('.adr', scan.why);
+  await user.click('[data-key=discard-scan]');
+  await shows('.adr', 'To be discarded');
+  await user.click('[data-key=undo-scan]');
+  await user.click('[data-key=approve-scan]');
+  await shows('.adr', 'To be approved');
+  await user.click('[data-key=discard-names]');
+  await shows('#footer', 'Ready to send: 3');
+  await user.click('[data-key=review]');
+  await shows('#review', scan.title);
+  await shows('#review', 'Money <i>back</i>');
+  await user.press('Escape');
+  assert.deepEqual([await sees('#review'), await sees('#decisions')], [false, true]);
+
+  // What is prepared is still there when the page opens again.
+  await until(async () => Object.keys((await draftsAt(url)).adrs).length === 2, 'the server to keep what is prepared');
+  await user.read(() => { window.old = true; setTimeout(() => location.reload()); });
+  await user.until(() => !window.old && document.querySelector('#footer')?.textContent.includes('Ready to send: 3'));
+  await user.click('#to-decisions');
+  await user.click('.send');
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual([second.corrections.map(c => [c.term, c.name, c.avoid]), second.approves.map(a => a.adr), second.discards.map(a => a.adr)], [[['refund', 'Money <i>back</i>', refund.avoid]], ['scan'], ['names']]);
+  await user.until(() => document.querySelector('.term [role=img]')?.ariaLabel === 'The agent is on it');
+  assert.deepEqual([await sees('[data-key=correct-refund]'), await sees('[data-key=undo-scan]')], [false, false]);
+  await ok(['publish', grilling], { send: second.send, terms: [{ id: 'refund', file: 'GLOSSARY.md' }], adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] });
+  await shows('#decisions', 'docs/adr/0001-scan.md');
+  await shows('.term', 'GLOSSARY.md');
+  await shows('#footer', 'Unanswered: 1');
+  assert.deepEqual([await sees('[data-key=approve-scan]'), await sees('[data-key=approve-names]'), await sees('#to-decisions [role=img]')], [false, true, false]);
+
+  // A reply isn't read while the decisions are over its thread.
+  await user.click('[data-key=decision-who]');
+  await user.click('#to-decisions');
+  await ok(['publish', grilling], { replies: [{ question: 'who', text: 'One more thing' }] });
+  await user.until(() => document.querySelector('[data-key=who] [role=img]')?.ariaLabel === 'The agent has replied');
+  await user.press('Escape');
+  await user.until(() => document.querySelector('[data-key=who] [role=img]')?.ariaLabel === 'Decided');
+  assert.equal(await focused(), 'decisions');
 });
 
 test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {
