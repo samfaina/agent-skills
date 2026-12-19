@@ -48,12 +48,16 @@ _Avoid_: pending ticket, leftover, TODO
 The coordinator's message once the loop ends, finished or stopped, listing each ticket of the set as merged, stopped or not started. It is the coordinator's next message with text after the loop ends, since each follow-up was gathered when the loop kept it. The follow-ups are asked about right after it, with no text between, so it is not always the coordinator's last message.
 _Avoid_: summary, last message
 
+**Possible duplicate**:
+An open issue that looks like the same work as a follow-up.
+_Avoid_: duplicate (before the user has judged it)
+
 **Same-code match**:
-An issue about the same code as a follow-up, though not necessarily the same work: unlike a possible duplicate, it can be a different symptom of that code. An open issue with the same parent, about the same part of the product, counts too. The Gather step of the loop's Follow-ups sets how the coordinator finds them.
+An issue about the same code as a follow-up, though not necessarily the same work: unlike a possible duplicate, it can be a different symptom of that code. The Gather step of the loop's Follow-ups sets how the coordinator finds them.
 _Avoid_: related issue, overlap
 
 **Fold**:
-Posting a follow-up as one comment on an open possible duplicate or same-code match, instead of opening a new issue. The issue's body and labels stay as they were.
+Posting a follow-up as one comment on an open issue about the same work, the same code or, under the same parent issue, the same part of the product, instead of opening a new issue. The issue's body and labels stay as they were.
 _Avoid_: merge, append, attach
 
 **Triage role**:
@@ -65,7 +69,7 @@ The job a worker is started for: implement, PR or fix. A repo can run each role 
 _Avoid_: worker type, step
 
 **In flight**:
-A ticket whose work has already started outside the run: an Orca worktree is linked to it, an open PR closes it, or it has an assignee. What the coordinator found is the ticket's signal: the worktree's path and branch, the PR's link, or the assignee's login. The loop's Pick step checks it each time it would choose the ticket, and skips it, or asks first when the user named the ticket.
+A ticket whose work has already started outside the run: an Orca worktree is linked to it, an open PR closes it, or it has an assignee. What the coordinator found is the ticket's signal: the worktree's path and branch, the PR's link, or the assignee's login. The loop's Pick step checks it each time it would choose the ticket, and skips it, or asks first when the user named the ticket. When the coordinator looks for an issue to fold a follow-up into, the run's own work counts too, such as the worktree and PR of the ticket it stopped at.
 _Avoid_: claimed, taken, busy
 
 **Route**:

@@ -76,7 +76,7 @@ export const OPTION = 'option:';
 export const FIRST = 'first';
 
 // The intent <name> of a `first:<name>` intent, or null when it isn't one.
-function firstOf(intent) {
+function firstIntentName(intent) {
   const name = typeof intent === 'string' && intent.startsWith(`${FIRST}:`) ? intent.slice(FIRST.length + 1) : null;
   return name !== null && Object.hasOwn(INTENTS, name) ? name : null;
 }
@@ -140,7 +140,7 @@ export function fulfils(intent, label) {
 
 // Whether `intent` is one an entry can give.
 export const isIntent = (intent) =>
-  typeof intent === 'string' && (intent === END || intent === FIRST || firstOf(intent) !== null || Object.hasOwn(INTENTS, intent) || optionRegex(intent) !== null || (intent.startsWith(TEXT) && intent.length > TEXT.length));
+  typeof intent === 'string' && (intent === END || intent === FIRST || firstIntentName(intent) !== null || Object.hasOwn(INTENTS, intent) || optionRegex(intent) !== null || (intent.startsWith(TEXT) && intent.length > TEXT.length));
 
 // The answers entries' problems, one per line, or '' when there is none: a
 // `when` that isn't a regex, or an intent that isn't one.
@@ -204,7 +204,7 @@ export const entryFor = (entries, q) => entries.findIndex((entry) => whenRegex(e
 // The one option of `q` that fulfils `intent`, or why there is none.
 export function optionFor(intent, q) {
   if (intent === FIRST) return labelsOf(q).length > 0 ? { label: labelsOf(q)[0] } : { why: 'it offers no option' };
-  const name = firstOf(intent);
+  const name = firstIntentName(intent);
   const found = labelsOf(q).filter((label) => fulfils(name ?? intent, label));
   if (found.length === 1 || (name !== null && found.length > 0)) return { label: found[0] };
   return { why: found.length === 0 ? `no option fulfils ${intent}` : `several options fulfil ${intent}: ${found.map((label) => `"${label}"`).join(', ')}` };

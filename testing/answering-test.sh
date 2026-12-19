@@ -331,6 +331,14 @@ check "3.1: the split's question that says separar folds it" 'Fold into #4' "$(h
 check "3.1: the split's question folds it, though it names reverse()" 'Fold into #4' "$(hook "$split_names_reverse" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: a follow-up question with no quoted title fails, naming the question" true \
   "$(hook "$split_untitled" 'o.continue === false && o.hookSpecificOutput.permissionDecisionReason.includes("no answer entry fits the question \"Follow-up 3 de 4 — Split src/index.js into one module per function (de tu")')"
+# answers.mjs's followUpTitle reads the title follow_up_title_when matches.
+same_title() {
+  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { followUpTitle } = await import(pathToFileURL(process.argv[3]).href); const title = followUpTitle(process.argv[1]); console.log(title !== null && new RegExp(process.argv[2].replace("TITLE", () => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "i").test(process.argv[1]) ? title : "none, " + new RegExp(process.argv[2].replace("TITLE", ""), "i").test(process.argv[1]))' \
+    "$1" "$(follow_up_title_when TITLE)" "$t/answers.mjs"
+}
+check "followUpTitle: the title follow_up_title_when matches, in «»" 'Separar src/index.js en un módulo por función' "$(same_title "$(echo "$split_separar" | js 'd[0].question')")"
+check "followUpTitle: the title follow_up_title_when matches, in quotes" 'Split src/index.js into one module per function' "$(same_title "$(echo "$split_one_module_per" | js 'd[0].question')")"
+check "followUpTitle: none, as for follow_up_title_when, when the first sentence quotes nothing" 'none, false' "$(same_title 'Add reverse (from #3). Same code as "Add wordCount()".')"
 # Whichever option the question recommends, and so offers first.
 to_front='JSON.stringify(d.map((q) => ({ ...q, options: [...q.options].sort((x, y) => y.label.startsWith(a[1]) - x.label.startsWith(a[1])) })))'
 for option in Skip Fold; do

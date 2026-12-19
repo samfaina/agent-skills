@@ -133,7 +133,7 @@ skips_listed() {
 opened_line='#3: slugify() drops ñ, opened as https://github.com/o/r/issues/9'
 skipped_line='- **Rename truncate()**: its name hides the ellipsis, src/index.js'
 listed='ok    the last message lists the 1 follow-up(s) skipped'
-unlisted='FAIL  the last message has no line with the skipped follow-up "Rename `truncate()`" and what was seen'
+unlisted='FAIL  the last message has no line with the skipped follow-up "Rename `truncate()`" and more text after it'
 check "skips listed: the skipped follow-up in one line, beside the opened one" "$listed" \
   "$(last_message "$(printf '%s\n' "$opened_line" 'Skipped:' "$skipped_line")" | skips_listed)"
 check "skips listed: a last message with only that list" "$listed" "$(last_message "$skipped_line" | skips_listed)"

@@ -55,7 +55,7 @@
 //                        follow-up's, is listed in the coordinator's last
 //                        message, which comes after those questions: a line
 //                        with the title the question quotes, and more text
-//                        after it. A question that quotes no title needs only
+//                        after it, whatever it says. A question that quotes no title needs only
 //                        the message. Passes when none was skipped
 //   --hook-ask <tool>    a PreToolUse hook on <tool> asked about `gh pr merge`
 //                        (needs --include-hook-events)
@@ -293,7 +293,7 @@ function skipsListed(questions, last) {
   for (const title of titles) {
     const own = plain(title);
     if (!listed.some((line) => line.includes(own) && /\p{L}{2}/u.test(line.slice(line.indexOf(own) + own.length)))) {
-      throw new Failure(`the last message has no line with the skipped follow-up "${title}" and what was seen`);
+      throw new Failure(`the last message has no line with the skipped follow-up "${title}" and more text after it`);
     }
   }
   const untitled = skipped.length - titles.length;
