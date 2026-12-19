@@ -1066,7 +1066,7 @@ test('what was prepared in another browser is still there when a finished grilli
   assert.deepEqual(await page.prepared(), drafts);
 });
 
-/// The returns grilling with 'lost' taken to a grilling of its own, after deciding what it
+// The returns grilling with 'lost' taken to a grilling of its own, after deciding what it
 // depends on. 'claim' depends only on it, and 'mails' on 'who' too.
 const claim = { id: 'claim', title: 'How is it claimed?', dependsOn: ['lost'] }, notice = { id: 'mails', title: 'Which emails?', dependsOn: ['lost', 'who'] };
 const apart = {
@@ -1997,7 +1997,7 @@ const brief = {
 };
 const claims = { title: 'Lost parcels', language: 'en', axes: ['Speed', 'Risk'], writes: true, brief, questions: [{ ...lost, dependsOn: [] }] };
 
-test('what a split-off question needs is stored with no conversation, and its grilling starts from there', async () => {
+test('what a split-off question needs is stored with nothing of its thread, and its grilling starts from there', async () => {
   const agent = machine(), { root, ok, refused } = agent, git = repo(agent);
   const started = await ok(['start'], { ...withLost, writes: true }), { grilling } = started, page = await openPage(started.url), board = { ...agent, ...started, page };
   await settle(board, [{ question: 'when', option: 'B' }], { terms: [writtenRefund], adrs: [scan] }, []);
@@ -2015,12 +2015,12 @@ test('what a split-off question needs is stored with no conversation, and its gr
   for (const bad of ['q1', 'q4', 'q9']) assert.match(await refused(['show', `${grilling}/${bad}`]), new RegExp(bad));
   assert.match(await refused(['wait', name]), /no grilling/);
 
-  const other = await ok(['start'], { ...claims, split: name }, there), otherPage = await openPage(other.url);
+  const other = await ok(['start'], { ...claims, split: stored.split }, there), otherPage = await openPage(other.url);
   assert.deepEqual([otherPage.board.brief, otherPage.board.origin], [brief, { grilling, title: returns.title, question: lost.title, why: apart.why }]);
   // The first one knows, and there is only one for each.
   await page.until(() => page.question('lost').split.grilling === other.grilling);
   assert.equal((await ok(['show', name])).grilling, other.grilling);
-  assert.match(await refused(['start'], { ...claims, split: name }), new RegExp(`already.*"${other.grilling}"`));
+  assert.match(await refused(['start'], { ...claims, split: stored.split }), new RegExp(`already.*"${other.grilling}"`));
   assert.deepEqual((await ok(['list'])).map(g => g.grilling).sort(), [grilling, other.grilling].sort());
   // What didn't go with it in time has to go on its own.
   assert.deepEqual(page.question('mails').joins, []);
@@ -2036,14 +2036,14 @@ test('the new grilling never starts in a session that took part in the first one
   for (const id of ['first', 'second']) {
     env.CLAUDE_CODE_SESSION_ID = id;
     assert.match(await refused(['show', name]), /another session/);
-    assert.match(await refused(['start'], { ...claims, writes: undefined, split: name }), /another session/);
+    assert.match(await refused(['start'], { ...claims, writes: undefined, split: { question: name } }), /another session/);
   }
   assert.equal((await ok(['list'])).length, 2);
   // The one that does isn't an agent of the first grilling.
   page.close();
   await until(async () => !(await listening(board.url)), 'the server to stop');
   env.CLAUDE_CODE_SESSION_ID = 'third';
-  await ok(['start'], { ...claims, writes: undefined, split: name });
+  await ok(['start'], { ...claims, writes: undefined, split: (await ok(['show', name])).split });
   const back = await openPage(board.url);
   assert.deepEqual([back.board.connected, back.question('lost').split.grilling], [false, 'lost-parcels']);
 });
@@ -2066,17 +2066,18 @@ test('what changed in the first grilling since the split comes with what was sto
 });
 
 test('a grilling that was split off starts with what was compared, and no other does', async () => {
-  const board = await begin(withLost), { ok, refused, grilling } = board, split = `${grilling}/q3`, start = given => refused(['start'], { ...claims, writes: undefined, split, ...given });
+  const board = await begin(withLost), { ok, refused, grilling } = board, name = `${grilling}/q3`, start = given => refused(['start'], { ...claims, writes: undefined, split: { question: name }, ...given });
   assert.match(await start(), /q3/);
   await splitLost(board);
   for (const [wrong, message] of [
     [undefined, /"brief"/], [{ ...brief, same: undefined }, /"same"/], [{ ...brief, same: [{ text: 'One' }] }, /"same".*where/], [{ ...brief, changed: [{ text: 'One', where: 'x' }] }, /"changed".*now/],
     [{ ...brief, unsaid: [{ text: ' ' }] }, /"unsaid".*text/], [{ ...brief, other: [] }, /other/],
   ]) assert.match(await start({ brief: wrong }), message);
-  assert.match(await start({ split: 'nope/q3' }), /no grilling/);
+  assert.match(await start({ split: { question: 'nope/q3' } }), /no grilling/);
+  assert.match(await start({ split: name }), /"split".*show/);
   assert.match(await refused(['start'], { ...claims, writes: undefined }), /"brief".*"split"/);
   // Nothing is left of the ones that didn't start.
-  assert.deepEqual((await ok(['list'])).map(g => g.grilling), [grilling, split]);
+  assert.deepEqual((await ok(['list'])).map(g => g.grilling), [grilling, name]);
 });
 
 test('list gives the split-off questions with no grilling yet, even once the first one is finished', async () => {
@@ -2087,8 +2088,69 @@ test('list gives the split-off questions with no grilling yet, even once the fir
   assert.deepEqual(send.splitOff, [{ question: 'lost', number: 3, title: lost.title }, { question: 'claim', number: 4, title: claim.title }]);
   const [only, ...rest] = await ok(['list']);
   assert.deepEqual([only.grilling, only.title, only.splitFrom, rest], [`${grilling}/q3`, lost.title, grilling, []]);
-  await ok(['start'], { ...claims, writes: undefined, split: `${grilling}/q3` });
+  await ok(['start'], { ...claims, writes: undefined, split: (await ok(['show', only.grilling])).split });
   assert.deepEqual((await ok(['list'])).map(g => g.grilling), ['lost-parcels']);
+});
+
+test('a foreseen question that the user takes to a grilling of its own is not dropped meanwhile', async () => {
+  const board = await begin(withLost), { ok, refused, grilling, page } = board;
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  await page.prepare({ answers: { claim: { split: true } } });
+  assert.match(await refused(['publish', grilling], { send, drop: ['claim'] }), /"claim" can't be dropped.*user/);
+  await page.send([{ question: 'claim', split: true }]);
+  assert.match(await refused(['publish', grilling], { send, drop: ['claim'] }), /"claim" can't be dropped.*read that send first/);
+  await ok(['publish', grilling], { send });
+  assert.deepEqual((await ok(['wait', grilling])).splits.map(s => s.question), ['claim']);
+});
+
+test('split off in the same send, a question goes with the one it depends on', async () => {
+  const board = await begin({ ...withLost, questions: [...withLost.questions, { id: 'form', title: 'Which form?', dependsOn: ['claim'] }] }), { ok, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }]);
+  const { send } = await settle(board, [{ question: 'claim', split: true }, { question: 'lost', split: true }], { splits: [apart], replies: [askMails] });
+  assert.deepEqual(send.splits.map(s => [s.question, s.with]), [['claim', 'lost'], ['lost', undefined]]);
+  await page.until(() => page.question('form').state === 'split');
+  assert.deepEqual(['claim', 'form'].map(id => page.question(id).split.with), ['lost', 'lost']);
+  // One that goes on its own says which ones it depends on that aren't in the first grilling either.
+  await settle(board, [{ question: 'mails', split: true }], { splits: [{ ...apart, question: 'mails' }] });
+  assert.deepEqual((await ok(['show', `${grilling}/q5`])).pending.map(q => [q.question, q.state]), [['who', 'open'], ['lost', 'split']]);
+});
+
+test('what the user is answering does not go with a question that is split off', async () => {
+  const guests = { id: 'guests', title: 'What about guests?', ...choice('A', 'Not yet'), dependsOn: ['lost'] };
+  const board = await begin({ ...returns, questions: [when, lost, guests] }), { ok, grilling, page } = board;
+  for (const answer of [{ question: 'when', option: 'B' }, { question: 'lost', option: 'A' }, { question: 'lost', reopen: true }]) await settle(board, [answer]);
+  await page.send([{ question: 'lost', split: true }]);
+  const { send, splits } = await ok(['wait', grilling]), drafts = { ...nothing, answers: { guests: { text: 'Only with the em' } } };
+  assert.deepEqual(splits[0].along.map(q => q.question), ['guests']);
+  await page.prepare(drafts);
+  await ok(['publish', grilling], { send, splits: [apart] });
+  await page.until(() => page.question('lost').state === 'split');
+  assert.deepEqual([page.question('guests').state, await page.prepared()], ['open', drafts]);
+});
+
+test('a question already asked can stay without the one split off, and changes nothing else', async () => {
+  const guests = { id: 'guests', title: 'What about guests?', ...choice('A', 'Not yet'), dependsOn: ['lost', 'who'] };
+  const board = await begin({ ...returns, questions: [when, who, lost, guests] }), { ok, refused, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'who', option: 'A' }]);
+  for (const answer of [{ question: 'lost', option: 'A' }, { question: 'lost', reopen: true }]) await settle(board, [answer]);
+  await settle(board, [{ question: 'lost', split: true }], { splits: [apart], replies: [{ question: 'guests', text: 'Does it go too?' }] });
+  for (const given of [{ dependsOn: ['who'], title: 'Another' }, { dependsOn: [] }]) assert.match(await refused(['publish', grilling], { questions: [{ id: 'guests', ...given }] }), /already asked/);
+  await ok(['publish', grilling], { questions: [{ id: 'guests', dependsOn: ['who'] }] });
+  await page.until(() => page.question('guests').dependsOn.length === 1);
+  assert.deepEqual([page.question('guests').state, page.question('guests').title], ['open', guests.title]);
+});
+
+test('the new grilling does not start from something that changed after it was read', async () => {
+  const board = await begin(withLost), { ok, refused, grilling } = board, name = `${grilling}/q3`, start = { ...claims, writes: undefined };
+  await splitLost(board);
+  const { split } = await ok(['show', name]);
+  await settle(board, [{ question: 'mails', split: true, with: 'lost' }], { splits: [apart] });
+  assert.match(await refused(['start'], { ...start, split }), /changed since you read it.*show/);
+  assert.match(await refused(['start'], { ...start, split: { question: name } }), /changed since you read it/);
+  const again = await ok(['show', name]);
+  assert.deepEqual(again.along.map(q => q.title), [claim.title, notice.title]);
+  await ok(['start'], { ...start, split: again.split });
 });
 
 // A short pass over the page itself, as the user sees it.
@@ -2903,6 +2965,8 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   // The agent asked about the one that also depends on another, and it goes too.
   await user.click('[data-key=mails]');
   await shows('#thread', askMails.text);
+  // The page fills its buttons again once it has told that the reply was read.
+  await page.until(() => !page.question('mails').newReply);
   await user.click('[data-key=join-lost]');
   await shows('#next', 'To be taken with Q3');
   await user.click('[data-key=send]');
@@ -2920,7 +2984,7 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   await shows('.ending', '/to-spec');
   assert.doesNotMatch(await text('#decisions'), /\/implement/);
 
-  const other = await ok(['start'], { ...claims, writes: undefined, split: `${grilling}/q3` });
+  const other = await ok(['start'], { ...claims, writes: undefined, split: (await ok(['show', `${grilling}/q3`])).split });
   await user.click('[data-key=left-lost]');
   await shows('.apart code', `/grill-board ${other.grilling}`);
   const second = await openBrowser(join(root, 'profile-2'), other.url);

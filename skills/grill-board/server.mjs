@@ -8,7 +8,7 @@ import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
 import { canAsk, canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
-import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, splitOff, startSplit, summary, take, takenSend, takesPart, tell, unpause, view } from './record.mjs';
+import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, startSplit, storedSplit, summary, take, takenSend, takesPart, tell, unpause, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -133,7 +133,7 @@ const FILES = {
 
 const sessionOf = request => Number(request.headers['grill-board-session']) || 0;
 // Unlike its process, it is never another's, and a resumed session keeps it.
-const conversationOf = request => request.headers['grill-board-conversation'];
+const sessionIdOf = request => request.headers['grill-board-session-id'];
 
 const routes = {
   // The page's
@@ -184,15 +184,16 @@ const routes = {
   },
   // For the session that starts the grilling of a split-off question, which isn't an agent of this one.
   'POST /agent/split': async (request, response) => {
-    const { number, grilling } = await readJson(request), { title, ...stored } = splitOff(record, number, conversationOf(request));
-    if (grilling) save(startSplit(record, number, grilling));
-    json(response, 200, { from: { grilling: basename(folder), title }, ...stored });
+    const { number, start } = await readJson(request), { title, version, ...stored } = storedSplit(record, number, sessionIdOf(request));
+    if (start) save(startSplit(record, number, start));
+    json(response, 200, { split: { question: `${basename(folder)}/q${number}`, version }, from: { grilling: basename(folder), title }, ...stored });
   },
   'GET /agent/grilling': (request, response) => json(response, 200, { folder, pid: process.pid }),
   'GET /agent/record': (request, response) => json(response, 200, agentView()),
   'POST /agent/publish': async (request, response) => {
-    const input = await readJson(request), before = record, after = publish(before, input);
-    const { comments, corrections, asks } = readDrafts();
+    const input = await readJson(request), before = record, { answers, comments, corrections, asks } = readDrafts(), after = publish(before, input, Object.keys(answers));
+    const apart = Object.keys(answers).find(id => !after.questions.some(q => q.id === id));
+    if (apart !== undefined) throw new Refused(`Question "${apart}" can't be dropped: the user is about to take it to a grilling of its own.`);
     const lost = Object.keys(comments).find(id => !after.questions.some(q => q.id === id));
     if (lost !== undefined) throw new Refused(`Question "${lost}" can't be dropped: the user is writing a comment on it.`);
     const corrected = Object.keys(corrections).find(id => !after.terms.some(t => t.id === id));
@@ -227,7 +228,7 @@ const routes = {
         stop();
         worker = session;
         save(take(record));
-        json(response, 200, takenSend(record));
+        json(response, 200, takenSend(record, Object.keys(readDrafts().answers)));
       },
       // Told of the pause, the agent goes.
       pause() {
@@ -278,8 +279,8 @@ const server = createServer(async (request, response) => {
   if (route && request.method === 'POST' && !path.startsWith('/agent/') && !request.headers.origin) return json(response, 403, { error: 'Only the page can do that.' });
   try {
     if (route && request.method === 'POST' && path.startsWith('/agent/') && path !== '/agent/split') {
-      const conversation = conversationOf(request);
-      if (conversation && !record.sessions.includes(conversation)) save(takesPart(record, conversation));
+      const sessionId = sessionIdOf(request);
+      if (sessionId && !record.sessions.includes(sessionId)) save(takesPart(record, sessionId));
       lastSigns.set(sessionOf(request), Date.now());
       watchAgent();
     }

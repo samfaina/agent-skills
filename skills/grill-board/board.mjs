@@ -130,12 +130,12 @@ async function serverOf(folder) {
 // The process of the agent's session, which Claude Code tells its commands, so
 // that the server notices when it closes. Without one it goes by the agent's silence.
 const session = isAlive(Number(process.env.CLAUDE_PID) || NaN) ? process.env.CLAUDE_PID : '';
-// And its conversation, so that a split-off question doesn't start its grilling in the same one.
-const conversation = process.env.CLAUDE_CODE_SESSION_ID ?? '';
+// And its id, so that a split-off question doesn't start its grilling in the same one.
+const sessionId = process.env.CLAUDE_CODE_SESSION_ID ?? '';
 
 async function ask(folder, path, input) {
   const url = new URL(path, await serverOf(folder));
-  const response = await fetch(url, input && { method: 'POST', headers: { 'content-type': 'application/json', 'grill-board-session': session, 'grill-board-conversation': conversation }, body: JSON.stringify(input) });
+  const response = await fetch(url, input && { method: 'POST', headers: { 'content-type': 'application/json', 'grill-board-session': session, 'grill-board-session-id': sessionId }, body: JSON.stringify(input) });
   const answer = await response.json();
   if (!response.ok) throw new Refused(answer.error);
   return answer;
@@ -165,21 +165,21 @@ async function openBoard(folder) {
   print({ grilling: basename(folder), url });
 }
 
-function refuseSplit(name) {
-  throw new Refused(`"split" is the name of a split-off question, such as "returns-in-the-shop/q3", and not "${name}".`);
+function refuseSplit() {
+  throw new Refused('"split" has to be the one that show prints for the split-off question.');
 }
 
 // ── Commands ──
 const commands = {
   async start(file) {
-    const input = await readInput(file), split = input?.split === undefined ? null : splitAt(String(input.split)) ?? refuseSplit(input.split);
+    const input = await readInput(file), split = input?.split === undefined ? null : splitAt(String(input.split?.question)) ?? refuseSplit();
     const stored = split && await ask(split.folder, 'agent/split', { number: split.number });
     const origin = stored && { ...stored.from, question: stored.question.title, why: stored.why };
     const record = create(input, { inRepo: git('rev-parse', '--show-toplevel') !== null, commit: head(), origin }), folder = newFolder(record.title);
     writeFileSync(recordOf(folder), JSON.stringify(record, null, 2));
     if (split) {
       try {
-        await ask(split.folder, 'agent/split', { number: split.number, grilling: basename(folder) });
+        await ask(split.folder, 'agent/split', { number: split.number, start: { version: input.split.version, grilling: basename(folder) } });
       } catch (error) {
         rmSync(folder, { recursive: true });
         throw error;

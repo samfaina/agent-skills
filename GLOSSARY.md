@@ -149,7 +149,7 @@ Ending a grilling, which only the user does, from the board; the agent can propo
 _Avoid_: close, complete, confirm
 
 **Split-off question**:
-A question the user takes out of a grilling to decide it in one of its own, always in another session. The questions that depend only on it go with it, and the agent asks about the ones that also depend on others. What its grilling needs to start is stored with it, and compared with the repo when it does. The spec of the first grilling lists it as out of scope.
+A question the user takes out of a grilling to decide it in one of its own, always in another session. The questions that depend only on it go with it. The agent asks about the ones that also depend on others, which are on hold until the user says whether they go too or stay without it. What its grilling needs to start is stored with it, and compared with the repo when it does. The spec of the first grilling lists it as out of scope.
 _Avoid_: sub-grilling, child grilling, deferred question
 
 **Assumption**:

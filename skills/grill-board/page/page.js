@@ -129,9 +129,8 @@ function fill(id, ...children) {
 }
 
 // ── The list ── Rounds in order and, apart, what can't be asked yet and what was
-// split off before it was asked. Each block
-// folds. Until the user says otherwise, a round is unfolded while something in it
-// is open or on screen.
+// split off before it was asked. Each block folds. Until the user says otherwise,
+// a round is unfolded while something in it is open or on screen.
 function block(key, title, questions, { mark = null, byDefault, hint = null }, item) {
   const isOpen = unfolded.get(key) ?? byDefault;
   return h('section', { class: `block${isOpen ? ' unfolded' : ''}`, 'data-block': key },
@@ -260,7 +259,8 @@ function moveButtons(q) {
 
 // What goes with a question that is about to be split off.
 function taken(q) {
-  return q.takes.length > 0 && (q.sent ?? prepared[q.id])?.split ? [`${t('takes')} `, ...spaced(q.takes.map(question).map(link), ' · ')] : null;
+  const ids = q.takes.filter(id => !prepared[id] || prepared[id].split);
+  return ids.length > 0 && (q.sent ?? prepared[q.id])?.split ? [`${t('takes')} `, ...spaced(ids.map(question).map(link), ' · ')] : null;
 }
 
 // Of one that was split off, why, what went with it and how its grilling starts,
@@ -500,14 +500,14 @@ function showDecisions() {
 }
 
 function showBrief() {
-  const { origin, brief } = board, where = one => one.where && h('p', {}, h('code', {}, one.where));
+  const { origin: from, brief } = board, where = one => one.where && h('p', {}, h('code', {}, one.where));
   const group = (name, item) => brief[name].length > 0 && card(name, t(`brief_${name}`), brief[name].length, brief[name].map(one => h('article', {}, item(one), where(one))));
   const says = one => h('p', { class: 'text' }, one.text);
   $('decisions').setAttribute('aria-label', t('brief'));
   fill('decisions',
     h('header', {}, h('h2', {}, t('brief')), h('p', {}, t('briefHint')), h('button', { class: 'link', 'data-key': 'back', onclick: () => see(null) }, t('back'))),
     h('div', { class: 'topics' }, group('changed', one => [h('p', { class: 'text' }, h('s', {}, one.text)), h('p', { class: 'text' }, h('strong', {}, t('now')), ' ', one.now)]), group('unsaid', says), group('same', says)),
-    h('div', { class: 'papers' }, card('', t('comesFrom'), '', h('article', {}, h('h4', {}, origin.question), h('p', {}, origin.title), h('p', { class: 'text' }, origin.why)))));
+    h('div', { class: 'papers' }, card('', t('comesFrom'), '', h('article', {}, h('h4', {}, from.question), h('p', {}, from.title), h('p', { class: 'text' }, from.why)))));
 }
 
 const inState = state => board.questions.filter(q => q.state === state);

@@ -224,8 +224,8 @@ Some questions deserve a grilling of their own: they open a subject apart, need 
 - It is all that a session which never saw this grilling will know, weeks from now, so each text stands on its own: facts and reasons, and nothing of who said what.
 - `decisions` has at least the ones the send lists, and any other that affects it. `reason` is why the user chose that, above all when it isn't what you recommended. For one decided on a prototype, describe the variant. The board adds the answer, the options discarded and the commit.
 - `discarded` is what was already ruled out for this question, `why` the reason to split it off, and `terms` and `adrs` the ids of the ones it uses.
-- **`toAsk`** has the questions that depend on it and on others too. Ask about each in a reply in its own thread, which the board requires: does it go too, with the button under it, or stay? If they say that it stays, rewrite it with a `dependsOn` that leaves the split-off one out.
-- One in `splits` with `with` joins a question that was split off before: store that one again, with what both need. You can do it at any time until its grilling starts.
+- **`toAsk`** has the questions that depend on it and on others too. Ask about each in a reply in its own thread, which the board requires: does it go too, with the button under it, or stay? If they say that it stays, publish it with a `dependsOn` that leaves the split-off one out: alone if it was already asked, since nothing else in it can change. Propose finishing once they have said it of every one.
+- One with `with` goes with another, split off before or in this same send: store that other one, again if it was already stored, with what both need. You can do it at any time until its grilling starts.
 - Go over what it `affects` as for a deferred question.
 
 The page then gives the user the command that starts it. **Its grilling always starts in another session**, so go on with this one. A split-off question doesn't come back: if the user wants to decide it here after all, ask it in a new question.
@@ -281,7 +281,7 @@ Only the user finishes, from the board, where they see the decisions, your assum
 2. Run `node <this skill's folder>/board.mjs show <grilling>` and read the whole record again: don't write from memory.
 3. Write in the terminal, where `/to-spec` takes it from:
    - **Every decision with its reason**, by topic. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Say which decisions no longer fit an answer that changed, if the user left any.
-   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because of them. Say which are `key`.
+   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because they wait for one of them or for a split-off one. Say which are `key`.
    - **The split-off questions, as out of scope**: each one in `splitOff`, with the reason and, unless it went with another, the command that starts its grilling, `/grill-board <grilling>/q<number>`.
    - **The assumptions** that the user left standing, as such.
    - **The ADRs** they approved, with their files, and the ones they didn't, which aren't written.
@@ -304,13 +304,13 @@ Ask whether to commit them to a branch apart, `prototype/<grilling>`, so that th
 
 What was stored of it comes from another grilling, maybe from weeks ago. **The repo wins** here too, so the questions start from what is true today.
 
-1. Run `node <this skill's folder>/board.mjs show <grilling>/q<number>`. If it refuses because this session took part in that grilling, give the user the command to type in a new session, and stop. If it gives a `grilling`, it has already started: [resume that one](#resume-a-grilling).
+1. Run `node <this skill's folder>/board.mjs show <grilling>/q<number>`. If this session took part in that grilling, which the command refuses when it can tell, give the user the command to type in a new session, and stop. If it gives a `grilling`, it has already started: [resume that one](#resume-a-grilling).
 2. Inside a repo, give a subagent everything it printed, and have it compare each decision, each thing discarded, each term and ADR, and what the question takes for granted with the repo as it is now: the code, the glossary, the ADRs, the specs and issues, and the commits since `commit`. It is done when each one is in one of three groups, with the file, ADR, issue or commit that shows it: **still true**, **changed**, or **not in the repo**. In a harness without subagents, do it yourself. Outside a repo, everything goes in the last group.
-3. Prepare the first round as [step 2](#2-prepare-the-first-round) says, with the question, the ones that go `along`, and the facts just found. Work from what the repo says. Ask in that round about any doubt: a change that looks unfinished, two things that can't both be true, or something the repo doesn't say and the rest hangs on. So does a decision with `now`, which changed in the first grilling after the split, and one in `pending` that still has no answer and that you need.
+3. Prepare the first round as [step 2](#2-prepare-the-first-round) says, with the question, the ones that go `along`, and the facts just found. Work from what the repo says. Ask in that round about any doubt: a change that looks unfinished, two things that can't both be true, or something the repo doesn't say and the rest hangs on. A decision with `now`, which changed in the first grilling after the split, is a doubt too, and so is one in `pending` that has no answer there, or that has a grilling of its own, if you need it.
 4. [Start the board](#3-start-the-board) with two more fields:
 
    ```json
-   "split": "returns-in-the-shop/q3",
+   "split": { "question": "returns-in-the-shop/q3", "version": "5f1c09ab" },
    "brief": {
      "same": [{ "text": "The money is returned when the carrier scans the parcel", "where": "src/refunds.js" }],
      "changed": [{ "text": "There is one carrier", "now": "There are two, each with its own contract", "where": "docs/adr/0004-two-carriers.md" }],
@@ -318,7 +318,7 @@ What was stored of it comes from another grilling, maybe from weeks ago. **The r
    }
    ```
 
-   The page opens on it, so write it for the user, in the language of the board. `where` is what shows it.
+   `split` is the one that `show` printed. If the board says that what was stored has changed since, read it again and compare what is new. The page opens on `brief`, so write it for the user, in the language of the board. `where` is what shows it.
 
 Then go on as with any other grilling. The first one doesn't change.
 
