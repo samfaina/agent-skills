@@ -13,10 +13,24 @@ export const merge = (kept, change) => ({
   comments: Object.fromEntries(Object.keys({ ...kept?.comments, ...change?.comments }).map(id => [id, { ...kept?.comments?.[id], ...change?.comments?.[id] }])),
 });
 
-// Whether the user can give that answer to a question in that state.
-export const fits = (answer, state) => answer.reopen ? ['decided', 'deferred'].includes(state) : state === 'open';
+// The prototype of a question: whether there is none, the version on show, if
+// any, the variant an answer accepts, and whether an answer is only about it.
+export const hasNone = prototype => !prototype || prototype.state === 'discarded';
+export const lastVersion = prototype => prototype?.state === 'shown' ? prototype.versions.at(-1) : null;
+export const accepted = (prototype, { accept, version }) => prototype?.versions[version - 1]?.variants.find(v => v.key === accept);
+export const isAboutPrototype = answer => Boolean(answer?.build || answer?.discard);
+
+// Whether the user can give that answer to a question as it is. They ask for a
+// prototype when there is none, and discard the one there is or the one they asked for.
+export function fits(answer, { state, prototype }) {
+  if (answer.reopen) return ['decided', 'deferred'].includes(state);
+  if (state !== 'open') return false;
+  if (isAboutPrototype(answer)) return hasNone(prototype) === Boolean(answer.build);
+  // They accept what they saw, so not in an older version.
+  return answer.accept === undefined || Boolean(lastVersion(prototype)?.version === answer.version && accepted(prototype, answer));
+}
 // The same for a question of the board, which takes none while it has one sent.
-export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question.state);
+export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question);
 
 // Whether a correction, which has only what the user changed, still changes
 // something in a term. The term takes none while it has one sent.

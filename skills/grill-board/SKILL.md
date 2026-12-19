@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `grill-board` themselves.
 
-The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, or approves an ADR, and only the page sends: everything you do on the board goes through `board.mjs`.
+The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, asks for a prototype, or approves an ADR, and only the page sends: everything you do on the board goes through `board.mjs`.
 
 Once step 1 passes, what the user wrote after the skill name says where to go:
 
@@ -32,7 +32,7 @@ Write everything on the board in the language of the user's prompt, or in the on
 
 ## 3. Start the board
 
-`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
+`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo, with a [prototype](#prototypes) that the user asks for inside the real page. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
 
 ```bash
 node <this skill's folder>/board.mjs start <<'EOF'
@@ -81,6 +81,7 @@ EOF
 - `why` is the main reason for what you recommend and `weakPoint` the worst thing about it. Every other option has `whyNot`: what makes it worse than the recommended one here, never its `detail` in other words. A key question adds `wouldChange`, the fact that would make you recommend another option. Each is one or two sentences.
 - `ratings` gives each option `good`, `fair` or `poor` on every axis. `good` always favours the option, so a low cost or a low risk is `good`. A taste question has no ratings: you can't rate what the user likes.
 - The text is shown as it is, with its line breaks and without Markdown.
+- `prototypes`, beside `questions`, [proposes one](#prototypes) when seeing it would settle a question.
 
 It opens the page in the browser and prints the grilling's name and its address. Give the user both in one line: the address, in case the browser didn't open, and that `/grill-board <name>` resumes the grilling in another session. Then wait for a send.
 
@@ -109,7 +110,7 @@ It is one line of up to 80 characters, in the language of the board, about what 
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -120,6 +121,7 @@ EOF
 - `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
 - `replies` answers the comments, as [Threads](#threads) says.
 - `terms`, `dropTerms` and `adrs` keep the glossary and the ADRs, as [Terms and ADRs](#terms-and-adrs) says.
+- `prototypes` proposes or shows the [prototypes](#prototypes).
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes or reopens a question, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
@@ -140,10 +142,46 @@ Every question has a thread, where the user asks and comments without deciding a
 ]
 ```
 
-- Give each question in `comments` one reply, which covers everything said there, in plain text. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
+- Give each question in `comments` one reply, which covers everything said there, in plain text. A new version of its [prototype](#prototypes) is enough for the changes asked for on it. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
 - **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
 - When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and ask in the reply to defer the old one.
 - **Drawings:** when the user asks for one, put it in `drawing`. When words fall short, such as for a flow, a layout or how parts relate, offer one in the reply and draw it once they ask. It is an SVG with `xmlns` and `viewBox`, shown as an image over white: about 400 wide, with text of 14 or more, everything inside the `viewBox`, and no scripts, links or outside files. Use single quotes for its attributes, so that they need no escaping in JSON, and write `&amp;` and `&lt;` in its texts.
+
+### Prototypes
+
+When seeing it would settle a question better than reading about it, propose a prototype. The user can also ask for one on any open question. **Build none until a send asks for it**, in `prototypes` with `build`. A comment that agrees isn't enough: tell them to ask for it under the question.
+
+```json
+"prototypes": [{ "question": "return-form", "propose": "Whether it fits on one screen only shows with a real order." }]
+```
+
+Once they ask, `report` that you are building it, and load Matt's `prototype`, as `grilling` above. It says what to build for each kind of question. Where these rules and its own differ, follow these:
+
+- **One HTML file that stands alone**, in a temporary folder and never in the repo. `prototype` prefers a variant inside the real page: do that only when the send has `inPage`.
+- **It looks like the app,** whatever the app is written in. Take its colours, typography, spacing and header from its code, and fill it with realistic data of this product.
+- **All its variants are in that file,** and `?variant=<key>` in its address says which one to show. The board has the buttons to switch, so leave out the floating bar of `prototype`.
+- **Nothing from outside.** The board shows it in a closed frame: no network, no other files, no storage, no dialogs, no forms sent and no links to other pages. Styles, scripts, images and fonts go inside the file, state stays in memory, and a link that is only there for looks has `href="#"`.
+- It is seen beside the thread, at 600 to 1,100 pixels wide.
+- Don't commit it or open a branch for it. The board keeps every version.
+
+Publish it in the same step as the `send`:
+
+```json
+"prototypes": [
+  { "question": "return-form", "file": "<temporary folder>/return-form.html", "note": "Both ways, with an order of two products.",
+    "variants": [{ "key": "A" }, { "key": "B" }, { "key": "C", "title": "A chat with the shop" }] }
+]
+```
+
+- `variants` lists what the user switches between. The variant of an option has the key of that option. A new idea, or a mix of two, has a key of its own and a `title`.
+- `note` is what the user reads beside it: what it shows or, in a new version, **what changed**, and what you left as it was and why.
+- If something stops you from building it, reply to the question instead. You can publish it later without `send`, since the user has already asked.
+
+**Changes:** a comment with `on` is about that `version` of the prototype, and about one `variant` or, with `null`, about all of them. Go through every one, change the file and publish it again; without `variants`, they stay as they were. Reply as well when they ask something, or when a change isn't possible. Asking for changes accepts nothing, and neither does silence. If the question is no longer open, the prototype can't change: say in a reply that they can reopen it.
+
+**Only the user ends it.** An answer with `accept` decides the question with that variant, as it was in that `version`. After a `discard` the question stays open: don't propose another prototype unless something new justifies it. When you rewrite the options of a reopened question, publish a version that fits them too, with its `variants`. If the user has sent an answer to the question while you were building, the board refuses the new version: say so in a reply, and read that send.
+
+**With `inPage`,** follow `prototype` for a variant inside the existing page, start the app, and publish `url`, its whole address without the variant, in place of `file`. The board adds `?variant=<key>` and opens it in a tab of its own. That code is in the user's working tree: tell them which files you touched, and take out what you added once they discard it. Once they accept a variant, leave it there, uncommitted: making it real is work for after the grilling. To have it in the real page, the user ticks a box as they ask for the prototype, so when there is already one, tell them to discard it and ask again with the box ticked.
 
 ### Deferred and reopened questions
 
@@ -190,7 +228,7 @@ Paths in `file` start at the root of the repo. Don't commit any of it: the user 
 
 ## 6. Close
 
-Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. Say which decisions no longer fit an answer that changed, if the user left any. Name the ADRs the user approved, and the ones still waiting for them, which aren't written. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing else in the repo until they do.
+Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Say which decisions no longer fit an answer that changed, if the user left any. Name the ADRs the user approved, and the ones still waiting for them, which aren't written. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing else in the repo until they do.
 
 They can still comment on a decision meanwhile. In Claude Code, leave a `wait` running while you ask, handle what comes, and stop it once they confirm.
 
@@ -210,5 +248,7 @@ The record has everything that was asked and answered, but the repo may have mov
    ```bash
    node <this skill's folder>/board.mjs open <grilling>
    ```
+
+To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record. One inside the real page has a `url` instead, and its code may be in another worktree.
 
 Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open, every foreseen question is `onHold`, no ADR is `proposed` and nothing sent is left to handle: a question, a comment, a term or an ADR that is has a `progress`. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.

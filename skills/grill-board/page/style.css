@@ -24,7 +24,7 @@ body.list-hidden{grid-template-columns:0px minmax(0,1fr) var(--thread)}
 :is(button,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .link{text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}.link:hover{color:var(--accent)}
 .icon{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.i-prepared,.i-queued,.i-working,.i-saved{color:var(--accent);stroke-width:2}.i-working{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.i-decided{color:var(--ok)}.i-willDefer,.i-willReopen,.i-comment,.i-replied{color:var(--accent)}.i-replied{fill:currentColor}.i-undo{color:var(--bad);stroke-width:2.2}
+.i-prepared,.i-queued,.i-working,.i-saved{color:var(--accent);stroke-width:2}.i-working{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.i-decided{color:var(--ok)}.i-willDefer,.i-willReopen,.i-willBuild,.i-willDiscardPrototype,.i-comment,.i-replied{color:var(--accent)}.i-replied{fill:currentColor}.i-undo{color:var(--bad);stroke-width:2.2}
 .pill{padding:0 8px;border:1px solid transparent;border-radius:99px;font-size:12.5px;font-weight:500;line-height:19px;white-space:nowrap}
 .p-key{background:var(--key-soft);color:var(--key)}.p-taste{background:var(--taste-soft);color:var(--taste)}.p-minor{border-color:var(--line-strong);color:var(--muted);font-weight:400}
 
@@ -42,7 +42,7 @@ header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-be
 code{flex:1;min-width:0;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Consolas,monospace}
 
 /* The list. Hiding it slides it out whole, so that its lines don't wrap again. */
-#side,main,aside{grid-row:3}main{grid-column:2}aside{grid-column:3}footer{grid-row:4}
+#side,main,aside,#prototype{grid-row:3}main,#prototype{grid-column:2}aside{grid-column:3}footer{grid-row:4}
 #side{display:flex;justify-content:flex-end;min-width:0;overflow:hidden;transition:visibility .24s}.list-hidden #side{visibility:hidden}
 nav{flex:none;width:var(--list);display:flex;flex-direction:column;overflow:auto;background:var(--side);border-inline-end:1px solid var(--line);padding-top:12px}
 .block{padding-bottom:10px}
@@ -88,17 +88,29 @@ main h2{font-size:26px;line-height:1.25;font-weight:600;text-wrap:balance}
 .reasons{display:grid;gap:6px;margin-top:8px;font-size:15px;line-height:1.5;white-space:pre-line}.reasons strong{font-size:14px;color:var(--muted)}
 .reasons:has(.why){padding-top:8px;border-top:1px solid var(--line-strong)}.why strong{display:block;color:var(--accent)}
 .actions{flex:none;overflow:hidden;scrollbar-gutter:stable;border-top:1px solid var(--line);padding:14px 0 16px;font-size:14px;color:var(--muted)}
-.actions .column>*+*{margin-top:11px}#next{display:flex;justify-content:space-between;align-items:center;gap:20px}#next>.link{margin-inline-start:auto;text-align:end}:is(#next,#affects):empty{display:none}
+.actions .column>*+*{margin-top:11px}#next{display:flex;justify-content:space-between;align-items:center;gap:20px}#next>.link{margin-inline-start:auto;text-align:end}:is(#next,#affects,#proto):empty{display:none}
 .move{flex:none;display:flex;gap:8px;align-items:center}#affects{max-height:96px;overflow:auto}#affects strong{color:var(--text)}
 :is(textarea,input){display:block;width:100%;min-height:42px;max-height:170px;field-sizing:content;resize:none;font:inherit;font-size:15px;color:var(--text);background:var(--bg);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px}
 textarea::placeholder{color:var(--muted)}
+
+/* The prototype, in the place of the question */
+#proto{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}:is(#proto,#prototype-actions) p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}#proto strong{color:var(--text)}.building{color:var(--text)}
+#proto label{display:flex;gap:6px;align-items:center}#proto [type=checkbox]{width:auto;min-height:0;margin:0;accent-color:var(--send)}
+.looking main{visibility:hidden}
+#prototype{display:flex;flex-direction:column;min-width:0;min-height:0}#prototype[hidden]{display:none}
+#prototype-bar,#prototype-actions{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 18px;font-size:14px;color:var(--muted)}#prototype-actions>:last-child{margin-inline-start:auto}
+.variants,#about{display:flex;flex-wrap:wrap;gap:6px;align-items:center}:is(.variants,#about) button{padding:3px 11px;border:1px solid var(--line-strong);border-radius:4px;color:var(--text)}:is(.variants,#about) button:enabled:hover{background:var(--hover)}:is(.variants,#about) button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+#about{gap:5px;font-size:13px;color:var(--muted)}#about button{padding:1px 8px}#about:empty{display:none}
+#frame{flex:1;min-height:0;border-block:1px solid var(--line)}#frame>p{padding:28px 34px}
+/* A page of its own: the theme of the board isn't its theme. */
+iframe{display:block;width:100%;height:100%;border:0;background:#fff;color-scheme:light}
 
 /* The thread. The box stays in place, and only what was said scrolls. */
 aside{display:flex;flex-direction:column;gap:12px;min-height:0;padding:18px 0;background:var(--side);border-inline-start:1px solid var(--line)}
 aside>*{padding-inline:22px}aside h2{font-size:15px;font-weight:600}
 #thread{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;display:grid;align-content:start;gap:14px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}#thread>p{color:var(--muted)}
 .message{padding-inline-start:12px;border-inline-start:2px solid var(--line-strong)}.message p{white-space:pre-line}.message b{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--muted)}
-.by-user{border-color:var(--accent)}.pending{display:flex;gap:10px;align-items:start;padding:6px 8px 6px 12px;border:1px dashed var(--line-strong);border-radius:6px;background:var(--bg)}.pending p{flex:1;min-width:0}
+.message small{font-size:13px;color:var(--muted)}.message>strong{display:block}.pending small{display:block}.by-user{border-color:var(--accent)}.pending{display:flex;gap:10px;align-items:start;padding:6px 8px 6px 12px;border:1px dashed var(--line-strong);border-radius:6px;background:var(--bg)}.pending p{flex:1;min-width:0}
 .drawing{display:block;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:zoom-in}.drawing:hover{border-color:var(--line-strong)}
 /* Drawn over white, in both themes */
 img{display:block;width:100%;background:#fff}.message .failed{color:var(--bad)}
@@ -108,7 +120,7 @@ img{display:block;width:100%;background:#fff}.message .failed{color:var(--bad)}
 #drawing{width:min(1100px,92vw);max-height:92vh}#drawing img{max-height:76vh;object-fit:contain}#drawing form{margin-top:12px}
 
 /* The decisions, in the place of the question and its thread */
-.deciding :is(main,aside){visibility:hidden}
+.deciding :is(main,aside,#prototype){visibility:hidden}
 #decisions{grid-area:3/2/4/-1;display:grid;grid-template:auto 1fr/minmax(0,3fr) minmax(0,2fr);gap:20px 24px;align-items:start;overflow:auto;padding:22px 28px 28px;overflow-wrap:anywhere;animation:appear .2s}#decisions[hidden]{display:none}@keyframes appear{from{opacity:0;transform:translateY(8px)}}
 #decisions header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;padding:0;border:0;font-size:14px;color:var(--muted)}#decisions h2{font-size:22px;font-weight:600;color:var(--text)}#decisions header .link{margin-inline-start:auto}
 .topics{columns:2 270px;column-gap:16px}.topics .card{break-inside:avoid;margin-bottom:16px}.papers{display:grid;gap:16px}

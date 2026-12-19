@@ -32,6 +32,21 @@ async function readInput(file) {
   }
 }
 
+// What the agent publishes, with the HTML of each prototype in place of its file.
+async function readPublished(file) {
+  const input = await readInput(file);
+  for (const prototype of Array.isArray(input?.prototypes) ? input.prototypes : []) {
+    if (prototype?.file === undefined) continue;
+    try {
+      prototype.html = readFileSync(String(prototype.file), 'utf8');
+      delete prototype.file;
+    } catch (error) {
+      throw new Refused(`The "file" of the prototype of question "${prototype.question}" can't be read: ${error.message}`);
+    }
+  }
+  return input;
+}
+
 // What a git command prints, or null outside a repo or without git.
 function git(...args) {
   try {
@@ -146,7 +161,7 @@ const commands = {
   },
   async publish(grilling, file) {
     const folder = folderOf(grilling);
-    print(await ask(folder, 'agent/publish', await readInput(file)));
+    print(await ask(folder, 'agent/publish', await readPublished(file)));
   },
   async wait(grilling, seconds = 'Infinity') {
     const folder = folderOf(grilling), end = Date.now() + Number(seconds) * 1000;
