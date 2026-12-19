@@ -1,6 +1,6 @@
 # Agent skills
 
-Skills for working through a project's tickets. `ship-tickets` ships GitHub tickets one at a time: a coordinator session drives the loop, and Orca runs a worker for each job in the ticket's worktree. `route-tickets` lays out the order to take a project's open tickets in, and stands on its own: it neither needs nor feeds the loop.
+Skills for deciding what to build and for working through a project's tickets. `ship-tickets` ships GitHub tickets one at a time: a coordinator session drives the loop, and Orca runs a worker for each job in the ticket's worktree. `route-tickets` lays out the order to take a project's open tickets in, and stands on its own: it neither needs nor feeds the loop. `grill-board` runs a grilling on a local page, before there are any tickets.
 
 ## Language
 
@@ -87,3 +87,27 @@ _Avoid_: demote, deprioritize, postpone
 **Wave**:
 Consecutive steps of a route that can be launched together, once the waves before them have merged. Two tickets clash when one blocks or must follow the other, they touch the same code, or one changes something the other relies on; a ticket whose code is unknown clashes with everything. A wave takes steps in route order and ends at the first one that clashes with a ticket already in it or with work in flight, which starts the next wave. A wave never changes the route, so a wave of one ticket is normal. Waves stop before the first ticket that still needs triage, since its triage can change them.
 _Avoid_: batch, lane, group, parallel set
+
+**Board**:
+The local page where a grilling takes place: its questions, their threads, its prototypes and the decisions taken.
+_Avoid_: UI, dashboard, canvas
+
+**Send**:
+What the user hands the agent at once from the board: answers, comments, or both. It can cover part of a round, and whatever it leaves out stays open.
+_Avoid_: submission, batch, message
+
+**Foreseen question**:
+A question the agent expects to ask but can't yet, because it depends on one still open. It may never be asked, and answers can open questions nobody foresaw.
+_Avoid_: upcoming question, blocked question, pending question
+
+**Deferred question**:
+A question the grilling leaves undecided, because the user put it off or finished with it open. Unlike a deferred ticket, it has no place in an order and waits for nothing.
+_Avoid_: skipped question, open question
+
+**Split-off question**:
+A question taken out of a grilling to be decided in one of its own, always in another session. The spec of the first grilling lists it as out of scope.
+_Avoid_: sub-grilling, child grilling, deferred question
+
+**Assumption**:
+Something the agent took as given without asking, shown to the user before the grilling ends so they can turn it into a question.
+_Avoid_: default, implicit decision
