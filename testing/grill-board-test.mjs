@@ -324,9 +324,11 @@ test('commands that find the server gone at the same time end up with one', asyn
 });
 
 test('a board whose port was taken meanwhile moves to another', async () => {
-  const { ok, url, grilling, page } = await begin();
+  const { env, ok, url, grilling, page } = await begin();
   page.close();
   await until(async () => !(await listening(url)), 'the server to stop');
+  // Finding out that the port is taken lasts longer than the idle time of the other tests.
+  env.GRILL_BOARD_IDLE_SECONDS = '6';
   // It takes connections and never answers.
   const sockets = [], squatter = createServer(socket => sockets.push(socket.on('error', () => {}))).listen(new URL(url).port, '127.0.0.1');
   try {
