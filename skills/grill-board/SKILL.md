@@ -84,7 +84,7 @@ It opens the page in the browser and prints the grilling's name and its address.
 node <this skill's folder>/board.mjs wait <grilling>
 ```
 
-It ends when there is a send, and prints it.
+It ends when there is a send, and prints it. The user can send only while an agent waits or works: once nobody does, the page says that no agent is connected and gives the command to resume. If `wait` ends without a send, such as when something stops it, run it again.
 
 - **Claude Code:** run it in the background, then end your turn. It wakes you when the user sends, with nothing typed in the terminal. Keep one waiting at a time: if the user writes in the terminal meanwhile, answer them and leave it running.
 - **Any other harness:** run it in the foreground with the seconds your shell allows as a last argument, such as `wait <grilling> 100`. `null` means no send yet: run it again.
@@ -99,7 +99,7 @@ Looking for who pays the carrier today
 EOF
 ```
 
-It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run.
+It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text.
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 

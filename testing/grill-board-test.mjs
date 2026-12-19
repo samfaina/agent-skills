@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Two tests
+// requests over HTTP and the agent's commands, with a scripted agent. Three tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -19,7 +19,7 @@ import { browse, findBrowser } from './browser.mjs';
 const command = fileURLToPath(new URL('../skills/grill-board/board.mjs', import.meta.url));
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'grill-board-')));
 const IDLE_SECONDS = 2;
-const pages = [], urls = new Set();
+const pages = [], sessions = [], urls = new Set();
 const headless = findBrowser(), noBrowser = !headless && 'there is no Chrome, Edge or Chromium here. CHROME_PATH can say where one is';
 
 // With neither a page nor an agent, every server stops by itself. A request
@@ -29,6 +29,7 @@ const listening = (url, host = '127.0.0.1') => new Promise(resolve => {
 });
 after(async () => {
   pages.forEach(page => page.close());
+  sessions.forEach(child => child.kill());
   await Promise.all([...urls].map(url => until(async () => !(await listening(url)), `${url} to stop`)));
   rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
@@ -41,24 +42,34 @@ async function until(check, what, ms = 10_000) {
   throw new Error(`Timed out waiting for ${what}`);
 }
 
+// Stands in for the agent's session: a process that does nothing until it is closed.
+function session(env) {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+  sessions.push(child);
+  env.CLAUDE_PID = String(child.pid);
+  return { close: () => child.kill() };
+}
+
 // One user's machine: a home folder, a folder the agent runs in, and a browser.
 function machine() {
   const root = mkdtempSync(join(work, 'm-')), home = join(root, 'home'), cwd = join(root, 'folder'), opened = join(root, 'opened');
   mkdirSync(home);
   mkdirSync(cwd);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, GRILL_BOARD_IDLE_SECONDS: String(IDLE_SECONDS),
+  // No session to watch, unless a test starts one.
+  const env = { ...process.env, CLAUDE_PID: '', HOME: home, USERPROFILE: home, GRILL_BOARD_IDLE_SECONDS: String(IDLE_SECONDS),
     // It writes down the address it was told to open. The shell does it by itself: on
     // Windows, a console program started here would leave an empty terminal window behind.
     BROWSER: `>"${opened}" echo` };
 
   // Runs one of the agent's commands. Its JSON, or its text, goes in on stdin.
-  function agent(args, input, from = cwd) {
+  function run(args, input, from = cwd) {
     const child = spawn(process.execPath, [command, ...args], { cwd: from, env, timeout: 15_000 });
     const out = { stdout: '', stderr: '' };
     for (const s of ['stdout', 'stderr']) child[s].setEncoding('utf8').on('data', text => { out[s] += text; });
     child.stdin.end(typeof input === 'string' ? input : JSON.stringify(input) ?? '');
-    return new Promise(resolve => child.on('close', code => resolve({ code, ...out })));
+    return { child, done: new Promise(resolve => child.on('close', code => resolve({ code, ...out }))) };
   }
+  const agent = (...args) => run(...args).done;
   async function ok(...args) {
     const result = await agent(...args);
     assert.equal(result.code, 0, result.stderr);
@@ -72,7 +83,7 @@ function machine() {
     assert.equal(result.code, 1, `expected a refusal, got: ${result.stdout}`);
     return result.stderr;
   }
-  return { root, home, cwd, env, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8').replaceAll('"', '').trim(), 'the browser to open') };
+  return { root, home, cwd, env, run, ok, refused, opened: () => until(() => existsSync(opened) && readFileSync(opened, 'utf8').replaceAll('"', '').trim(), 'the browser to open') };
 }
 
 const draftsAt = async url => (await fetch(new URL('/drafts', url))).json();
@@ -272,6 +283,109 @@ test('the page shows what the agent is doing, since when, and which questions it
   await ok(['wait', grilling]);
   await page.until(b => b.working);
   assert.deepEqual([page.board.working.text, progress().who], [null, 'working']);
+});
+
+// Starts to wait for a send, and gives what stops the command once it is listening.
+async function listen(run, grilling) {
+  const { child, done } = run(['wait', grilling]);
+  await sleep(700);
+  assert.equal(child.exitCode, null);
+  return { done, kill: () => child.kill() };
+}
+
+test('the page is told at once that the agent stopped listening, and nothing can be sent until one is back', async () => {
+  const { run, ok, grilling, page } = await begin();
+  const waiting = await listen(run, grilling);
+  assert.deepEqual([page.board.connected, page.board.grilling], [true, grilling]);
+  waiting.kill();
+  const killed = Date.now();
+  await page.until(b => !b.connected);
+  assert.ok(Date.now() - killed < 2000);
+
+  const refusal = await page.send([{ question: 'when', option: 'B' }]);
+  assert.deepEqual([refusal.status, (await refusal.json()).error], [409, 'No agent is connected.']);
+  assert.equal((await page.prepare({ answers: { when: { option: 'B' } } })).status, 200);
+  // Reading the grilling isn't listening to it.
+  await ok(['show', grilling]);
+  await ok(['list']);
+  assert.equal(page.board.connected, false);
+
+  const back = ok(['wait', grilling]);
+  await page.until(b => b.connected);
+  // What was prepared waits for the user.
+  assert.deepEqual([page.question('when').sent, await page.prepared()], [null, { answers: { when: { option: 'B' } }, axes: null }]);
+  assert.equal((await page.send([{ question: 'when', option: 'B' }])).status, 200);
+  assert.deepEqual((await back).answers.map(a => a.question), ['when']);
+});
+
+test("a send the agent didn't finish is kept for it, apart from what is prepared later", async () => {
+  const { env, ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, name] }), first = session(env);
+  await page.send([{ question: 'when', option: 'B' }], ['Speed']);
+  const send = await ok(['wait', grilling]);
+  await page.send([{ question: 'who', option: 'A' }]);
+  await page.until(() => page.question('who').progress === 'queued');
+  first.close();
+  await page.until(b => !b.connected);
+  const progress = () => [page.board.working, page.board.axesProgress, ...['when', 'who', 'name'].map(id => page.question(id).progress)];
+  assert.deepEqual(progress(), [null, 'saved', 'saved', 'saved', null]);
+  // It still can't be edited, and what is prepared now isn't in it.
+  assert.equal((await page.send([{ question: 'when', option: 'A' }])).status, 409);
+  await page.prepare({ answers: { when: { option: 'A' }, name: { option: 'B' } } });
+  assert.deepEqual((await page.prepared()).answers, { name: { option: 'B' } });
+
+  session(env);
+  assert.deepEqual(await ok(['wait', grilling]), send);
+  await page.until(b => b.connected);
+  assert.deepEqual(progress().slice(1), ['working', 'working', 'queued', null]);
+  await ok(['publish', grilling], { send: send.send });
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual(second.answers.map(a => a.question), ['who']);
+  await ok(['publish', grilling], { send: second.send });
+  await page.until(() => page.question('who').state === 'decided');
+  assert.deepEqual([page.question('name').sent, (await page.prepared()).answers], [null, { name: { option: 'B' } }]);
+  assert.equal(await ok(['wait', grilling, '1']), null);
+});
+
+test('closing the session is noticed even if its last command stays behind, and the server goes on', async () => {
+  const { env, run, ok, url, grilling, page } = await begin(), closed = session(env);
+  const orphan = await listen(run, grilling);
+  await ok(['publish', grilling], { questions: [name] });
+  closed.close();
+  await page.until(b => !b.connected);
+  // The command that stayed doesn't take what the user sends to the next session.
+  const { code, stderr } = await orphan.done;
+  assert.deepEqual([code, /session/.test(stderr)], [1, true]);
+
+  // The page works without it, longer than a server with nobody stays up.
+  await sleep((IDLE_SECONDS + 1) * 1000);
+  assert.equal((await page.prepare({ answers: { who: { option: 'A' } } })).status, 200);
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+});
+
+test('an agent that gives no sign of life counts as gone until its next command', async () => {
+  const agent = machine();
+  agent.env.GRILL_BOARD_SILENCE_SECONDS = '1.5';
+  const { grilling, url } = await agent.ok(['start'], returns), page = await openPage(url);
+  // It never started to wait.
+  assert.equal(page.board.connected, true);
+  await page.until(b => !b.connected);
+
+  // While it waits it needs no other sign.
+  const waiting = agent.ok(['wait', grilling]);
+  await page.until(b => b.connected);
+  await sleep(2500);
+  assert.equal(page.board.connected, true);
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await waiting;
+  await page.until(b => b.working);
+  await page.until(b => !b.connected && !b.working);
+
+  // It was working all along.
+  await agent.ok(['report', grilling], 'Still looking');
+  await page.until(b => b.working?.text === 'Still looking');
+  assert.deepEqual([page.board.connected, page.question('when').progress], [true, 'working']);
+  await agent.ok(['publish', grilling], { send });
 });
 
 test("a send the agent hasn't read can't be handled, since more can still join it", async () => {
@@ -750,6 +864,97 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'A'], ['who', 'A']]);
   // What was sent is no longer prepared.
   await until(async () => !Object.keys((await draftsAt(url)).answers).length, 'the server to forget what was sent');
+});
+
+test('in a browser, the user sees that the agent or the server is gone, prepares meanwhile and loses nothing', { skip: noBrowser }, async t => {
+  const { root, env, run, ok } = machine();
+  // Once back, the server has to last until the page finds it.
+  env.GRILL_BOARD_IDLE_SECONDS = '5';
+  const { grilling, url } = await ok(['start'], { ...returns, questions: [...returns.questions, name] });
+  const user = await browse(headless, join(root, 'profile'), url);
+  t.after(() => user.close());
+  const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
+  const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const warned = () => user.read(() => document.querySelector('#lost').checkVisibility());
+  const gone = () => user.until(() => document.querySelector('#lost')?.checkVisibility());
+  const back = () => user.until(() => document.querySelector('#lost')?.checkVisibility() === false);
+  const stateIn = id => user.read(key => document.querySelector(`[data-key="${key}"] [role=img]`)?.getAttribute('aria-label'), id);
+  const sendButton = () => user.read(() => { const { textContent, ariaDisabled } = document.querySelector('.send'); return [textContent, ariaDisabled]; });
+
+  // The agent goes while the user types.
+  const waiting = await listen(run, grilling);
+  await shows('#status', 'Waiting for your answers');
+  assert.equal(await warned(), false);
+  await user.click('[data-key=who]');
+  await user.click('#own');
+  await user.type('Anyone');
+  await user.press('ArrowLeft', 3);
+  waiting.kill();
+  await gone();
+  assert.deepEqual(await user.read(() => [document.activeElement.id, document.activeElement.value, document.activeElement.selectionStart]), ['own', 'Anyone', 3]);
+  assert.equal(await user.read(() => document.querySelector('#lost').offsetWidth === innerWidth), true);
+  assert.match(await text('#lost [role=alert]'), /^No agent is connected/);
+  assert.equal(await text('#status'), 'No agent is connected');
+  assert.deepEqual(await sendButton(), ['No agent is connected', 'true']);
+  await shows('#lost', 'Prepared and not sent: 1');
+  assert.doesNotMatch(await text('#lost'), /Already sent/);
+  assert.equal(await text('#lost code'), `/grill-board ${grilling}`);
+  await user.read(() => { navigator.clipboard.writeText = async copied => { window.copied = copied; }; });
+  await user.click('#lost button');
+  await shows('#lost button', 'Copied');
+  assert.equal(await user.read(() => window.copied), `/grill-board ${grilling}`);
+
+  // Preparing goes on, and sending doesn't.
+  await user.click('[data-key=when]');
+  await user.click('[data-option=B]');
+  await shows('#lost', 'Prepared and not sent: 2');
+  await user.click('.send');
+  await sleep(300);
+  assert.equal((await ok(['show', grilling])).questions.some(q => q.sent), false);
+
+  // With an agent back, what was prepared waits for the user.
+  const again = ok(['wait', grilling]);
+  await back();
+  assert.deepEqual(await sendButton(), ['Send all', 'false']);
+  await user.click('.send');
+  const first = await again;
+  assert.deepEqual(first.answers.map(a => a.answer), ['Anyone', 'On the carrier scan']);
+  await shows('#status', 'The agent is working');
+  await user.click('[data-key=name]');
+  await user.click('[data-option=A]');
+
+  // Now the server itself goes, halfway through a send.
+  process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
+  await gone();
+  await shows('#lost', 'Already sent and saved: 2');
+  await shows('#lost', 'Prepared and not sent: 1');
+  assert.match(await stateIn('who'), /^Sent and saved/);
+  assert.equal(await text('#clock'), '');
+  await user.click('[data-option=B]');
+  assert.deepEqual(await sendButton(), ['No agent is connected', 'true']);
+  await user.click('[data-key=who]');
+  assert.equal(await user.read(() => [...document.querySelectorAll('.option')].every(option => option.disabled)), true);
+
+  assert.equal((await ok(['open', grilling])).url, url);
+  await back();
+  await until(async () => (await draftsAt(url)).answers.name?.option === 'B', 'the server to get what was prepared without it');
+  assert.deepEqual(await ok(['wait', grilling]), first);
+  await ok(['publish', grilling], { send: first.send });
+
+  // With nothing left to decide, an agent that goes isn't missed.
+  const last = ok(['wait', grilling]);
+  await user.click('[data-key=lost]');
+  await user.click('[data-option=A]:enabled');
+  await shows('#footer', 'Ready to send: 2');
+  await user.click('.send');
+  const { answers, send } = await last;
+  assert.deepEqual(answers.map(a => [a.question, a.option]).sort(), [['lost', 'A'], ['name', 'B']]);
+  await ok(['publish', grilling], { send });
+  const idle = await listen(run, grilling);
+  await shows('#status', 'Waiting for your answers');
+  idle.kill();
+  await shows('#status', 'No agent is connected');
+  assert.equal(await warned(), false);
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {
