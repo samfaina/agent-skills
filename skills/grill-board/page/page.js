@@ -1,9 +1,9 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { merge } from './drafts.mjs';
+import { fits, merge } from './drafts.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
-// What is prepared, by question: { option } or { text }. The browser and the
+// What is prepared, by question: { option }, { text }, { defer } or { reopen }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
 let prepared = Object.create(null);
@@ -26,8 +26,8 @@ let listHidden = false;
 const $ = id => document.getElementById(id);
 const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/, (gap, name) => values[name] ?? gap);
 const question = id => board.questions.find(q => q.id === id);
-const open = () => board.questions.filter(q => q.state === 'open');
 const answerable = q => q.state === 'open' && !q.sent;
+const canGive = (id, answer) => Boolean(question(id)) && !question(id).sent && fits(answer, question(id).state);
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
@@ -40,7 +40,9 @@ const canSend = () => board.connected && !sending;
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
 const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided');
 const unhandled = q => q.thread.filter(m => m.progress);
-const words = (q, answer) => answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
+// Deferring and reopening are prepared and sent like an answer.
+const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : null;
+const words = (q, answer) => moveIn(answer) ? t(moveIn(answer)) : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
 
 // Everything the agent or the user writes goes in as text, never as HTML.
 function h(tag, props = {}, ...children) {
@@ -59,6 +61,9 @@ const ICONS = {
   working: 'M13.8 8A5.8 5.8 0 118 2.2',
   queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
+  deferred: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
+  willDefer: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
+  willReopen: 'M5.6 2.8L2.6 5.8l3 3M2.6 5.8h6.6a3.7 3.7 0 010 7.4H5.4',
   lost: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M3.6 3.6l8.8 8.8',
   comment: 'M2.5 3.5h11V11H8l-3 2.6V11H2.5z',
   replied: 'M11.6 8a3.6 3.6 0 11-7.2 0 3.6 3.6 0 017.2 0',
@@ -84,7 +89,7 @@ const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.im
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
   const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
-    ?? (prepared[q.id] ? 'prepared' : written(q.id).length ? 'comment' : q.state === 'decided' ? 'decided' : null);
+    ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred'].includes(q.state) ? q.state : null);
   return name && icon(name, t(name));
 }
 
@@ -160,7 +165,7 @@ let filled = null;
 function showQuestion() {
   const another = filled !== selected;
   filled = selected;
-  const q = question(selected), given = q.decision ?? q.sent, locked = !answerable(q);
+  const q = question(selected), given = q.decision ?? (q.state === 'open' ? q.sent : null), locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
   fill('ask',
@@ -168,6 +173,8 @@ function showQuestion() {
   fill('answers',
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [given && h('p', { class: `given ${q.state}` }, icon(q.progress ?? 'decided', t(q.progress ?? 'decided')), words(q, given)),
+        q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
+        q.previous && h('p', { class: 'previous' }, t('previous', { answer: q.previous })),
         q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
         h('div', { class: 'options' }, q.options.map(option))]);
   // The box the user types in stays the same one while they can type in it. A new
@@ -175,8 +182,9 @@ function showQuestion() {
   if (another || locked || !$('own')) {
     fill('actions',
       !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
-      q.progress && h('p', {}, t(q.progress)),
-      h('p', { id: 'next' }, nextLink()));
+      q.progress && h('p', {}, moveIn(q.sent) && `${t(moveIn(q.sent))}. `, t(q.progress)),
+      h('p', { id: 'affects' }, affected(q)),
+      h('p', { id: 'next' }, moves(q)));
     if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
   }
   if (another) for (const area of ['.ask', '.scroll']) document.querySelector(area).scrollTop = 0;
@@ -190,7 +198,24 @@ function showAnswer() {
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
   if ($('own')) $('own').readOnly = Boolean(sending?.answers.includes(q.id));
-  fill('next', nextLink());
+  fill('affects', affected(q));
+  fill('next', moves(q));
+}
+
+const moves = q => [moveButton(q), nextLink()];
+// Defers the question, or reopens it, and takes it back.
+function moveButton(q) {
+  if (q.sent || q.state === 'foreseen') return null;
+  const move = q.state === 'open' ? 'defer' : 'reopen', ready = Boolean(prepared[q.id]?.[move]);
+  return h('span', { class: 'move' }, ready && [icon(moveIn({ [move]: true })), t(moveIn({ [move]: true }))],
+    h('button', { class: 'link', 'data-key': 'move', onclick: () => prepare(q.id, ready ? null : { [move]: true }) }, t(ready ? 'undo' : move)));
+}
+
+// The decisions left in the air while the question they come from has no answer,
+// or is about to lose it.
+function affected(q) {
+  if (!q.affects.length || (q.state === 'decided' && !(q.sent ?? prepared[q.id])?.reopen)) return null;
+  return [`${t('affects')} `, ...spaced(q.affects.map(question).map(d => h('span', {}, link(d), h('strong', {}, `: ${words(d, d.decision)}`))), ' · ')];
 }
 
 function nextLink() {
@@ -287,10 +312,10 @@ setInterval(showClock, 1000);
 // With no agent, what happened, what becomes of the user's work and how to go
 // on. With nothing left to decide or to say, an agent that goes isn't missed.
 function showLost() {
-  const lost = !board.connected && (toSend() > 0 || board.questions.some(q => ['open', 'foreseen'].includes(q.state) || unhandled(q).length)), appears = lost && $('lost').hidden;
+  const lost = !board.connected && (toSend() > 0 || board.questions.some(q => q.state === 'open' || (q.state === 'foreseen' && !q.onHold) || q.sent || unhandled(q).length)), appears = lost && $('lost').hidden;
   $('lost').hidden = !lost;
   if (!lost) return;
-  const sent = open().filter(q => q.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0), n = toSend();
+  const sent = board.questions.filter(q => q.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0), n = toSend();
   fill('lost-work', sent > 0 && h('p', {}, icon('saved'), t('sentSaved', { n: sent })), n > 0 && h('p', {}, icon('prepared'), t('notSent', { n })));
   // Screen readers say the warning each time it is filled, so only when it appears.
   if (!appears) return;
@@ -452,7 +477,7 @@ function update(next) {
   }
   // The server takes out what was sent by itself.
   if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
-  for (const id of Object.keys(prepared)) if (!question(id) || !answerable(question(id))) delete prepared[id];
+  for (const id of Object.keys(prepared)) if (!canGive(id, prepared[id])) delete prepared[id];
   for (const id of Object.keys(comments)) leaveComments(id, commentId => question(id) && !question(id).thread.some(m => m.id === commentId));
   tellServer();
   // Once the question on screen is decided, the next one to answer takes its

@@ -7,3 +7,6 @@ export const merge = (kept, change) => ({
   answers: { ...kept?.answers, ...change?.answers },
   comments: Object.fromEntries(Object.keys({ ...kept?.comments, ...change?.comments }).map(id => [id, { ...kept?.comments?.[id], ...change?.comments?.[id] }])),
 });
+
+// Whether the user can give that answer to a question in that state.
+export const fits = (answer, state) => answer.reopen ? ['decided', 'deferred'].includes(state) : state === 'open';
