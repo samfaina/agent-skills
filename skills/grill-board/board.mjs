@@ -3,7 +3,7 @@
 //
 //   node board.mjs start [file]                Create a grilling, publish its first round and open the page
 //   node board.mjs publish <grilling> [file]   Publish questions, and that a send is handled
-//   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds
+//   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds. If the user pauses, say so
 //   node board.mjs report <grilling> [file]    Tell the user what you are doing with the send you read
 //   node board.mjs show <grilling>             Print every question with its state and its answer
 //   node board.mjs list                        Print this repo's unfinished grillings, the last one used first

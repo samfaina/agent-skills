@@ -9,13 +9,13 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `grill-board` themselves.
 
-The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, asks for a prototype, or approves an ADR, and only the page sends: everything you do on the board goes through `board.mjs`.
+The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, asks for a prototype, approves an ADR, or finishes the grilling, and only the page sends: everything you do on the board goes through `board.mjs`.
 
 Once step 1 passes, what the user wrote after the skill name says where to go:
 
 - **An idea:** grill them about it, from step 2.
 - **A single word**, such as `returns-in-the-shop`: run `node <this skill's folder>/board.mjs show <word>`. If it finds a grilling, [resume it](#resume-a-grilling). If it doesn't, a word with hyphens is a name that isn't here, so go on as with nothing; any other is an idea.
-- **Nothing:** run `node <this skill's folder>/board.mjs list`, which gives this repo's unfinished grillings. Show the user each one's name, title, when it was last used and how much is left to decide, ask which to resume or what new idea to start, and wait for the answer. When there are none, ask for the idea.
+- **Nothing:** run `node <this skill's folder>/board.mjs list`, which gives this repo's grillings that the user hasn't finished. Show the user each one's name, title, when it was last used and how much is left to decide, ask which to resume or what new idea to start, and wait for the answer. When there are none, ask for the idea.
 
 ## 1. Check what it needs
 
@@ -91,7 +91,7 @@ It opens the page in the browser and prints the grilling's name and its address.
 node <this skill's folder>/board.mjs wait <grilling>
 ```
 
-It ends when there is a send, and prints it. The user can send only while an agent waits or works: once nobody does, the page says that no agent is connected and gives the command to resume. If `wait` ends without a send, such as when something stops it, run it again.
+It ends when there is a send, and prints it. The user can send only while an agent waits or works: once nobody does, the page says that no agent is connected and gives the command to resume. If `wait` ends without a send, such as when something stops it, run it again. If it prints `{ "paused": true }`, [stop](#pause).
 
 - **Claude Code:** run it in the background, then end your turn. It wakes you when the user sends, with nothing typed in the terminal. Keep one waiting at a time: if the user writes in the terminal meanwhile, answer them and leave it running.
 - **Any other harness:** run it in the foreground with the seconds your shell allows as a last argument, such as `wait <grilling> 100`. `null` means no send yet: run it again.
@@ -110,7 +110,7 @@ It is one line of up to 80 characters, in the language of the board, about what 
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. Work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -122,6 +122,7 @@ EOF
 - `replies` answers the comments, as [Threads](#threads) says.
 - `terms`, `dropTerms` and `adrs` keep the glossary and the ADRs, as [Terms and ADRs](#terms-and-adrs) says.
 - `prototypes` proposes or shows the [prototypes](#prototypes).
+- `assumptions` and `dropAssumptions` keep what you [took as given](#assumptions).
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes or reopens a question, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
@@ -129,7 +130,9 @@ EOF
 
 A question the user was already asked stays as it is, apart from its ratings when the axes change, until they reopen it, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
-Then wait for the next send, as in step 4. Repeat until `publish` tells you that nothing is `open` or `foreseen` and `nextSend` is `null`: otherwise the user has sent something else meanwhile. What it lists in `onHold` waits for a deferred question, so it isn't left to decide. `proposed` lists the ADRs that wait for the user: while there is one, go on waiting too.
+Then wait for the next send, as in step 4. Repeat until the user [finishes](#6-finish) or [pauses](#pause): having nothing open ends nothing, and the user may still comment, reopen a question or answer an ADR.
+
+**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about and the [assumptions](#assumptions) on the board are up to date. In what `publish` prints, `onHold` waits for a deferred question, so it isn't left to decide, `proposed` lists the ADRs that wait for the user, and `nextSend` is a send they made meanwhile, which your next `wait` gives you. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
 
 ### Threads
 
@@ -201,6 +204,18 @@ The decisions stay decided until the user reopens them. The other way round, an 
 
 An open question that no longer fits can't be rewritten: publish a corrected one that says which one it replaces, and ask the user to defer the old one.
 
+### Assumptions
+
+An assumption is something you took as given without asking, and that the result would change with: a limit you set, something you read between the lines, a default nobody mentioned. A fact you checked in the code isn't one. Publish each as you make it, so that the user sees it before they finish, and not in a burst at the end:
+
+```json
+"assumptions": [{ "id": "abroad", "text": "Only orders sent inside Spain can be returned", "why": "Every email you shared was from there." }]
+```
+
+- `text` is what you took as given and `why` what made you, in the language of the board. Repeating an `id` changes it, and `dropAssumptions` lists the ids of the ones that no longer hold or that an answer settled.
+- `asks` in a send has the ones the user wants to decide. Give each a question with **its same `id`** in `questions`, in the same step as the `send`: the question takes its place. Do the same by yourself when you think better of one.
+- If it is key, it isn't an assumption: ask it.
+
 ### Terms and ADRs
 
 The page shows the decisions by topic, with the glossary and the ADRs beside them. Load `domain-modeling`, also one of Matt's skills, as `grilling` above: it says which words deserve a term, which few decisions deserve an ADR, where each goes and in what format. Without it, follow the glossary and the ADRs the repo already has. What the board changes is when each one is written, and that you publish it too:
@@ -226,11 +241,33 @@ The page shows the decisions by topic, with the glossary and the ADRs beside the
 
 Paths in `file` start at the root of the repo. Don't commit any of it: the user does, or asks for it.
 
-## 6. Close
+### Pause
 
-Run `node <this skill's folder>/board.mjs show <grilling>` to read every question again, and write each decision with its reason in the terminal, and the deferred questions as undecided. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Say which decisions no longer fit an answer that changed, if the user left any. Name the ADRs the user approved, and the ones still waiting for them, which aren't written. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Ask the user there to confirm that this is the shared understanding, as `grilling` does, and change nothing else in the repo until they do.
+`{ "paused": true }` means that the user leaves the grilling for another day. Nothing has changed, and what they sent is kept. Don't wait again: tell them in one line that `/grill-board <name>` goes on with it, and end your turn. If they come back in this same session, run `open` and wait.
 
-They can still comment on a decision meanwhile. In Claude Code, leave a `wait` running while you ask, handle what comes, and stop it once they confirm.
+## 6. Finish
+
+Only the user finishes, from the board, where they see the decisions, your assumptions, the ADRs they haven't approved and what is still open. That is the confirmation `grilling` asks for, so don't ask for another in the terminal. A send with `finish` says they did, and lists in `defers` the questions that were open:
+
+1. Publish `{ "send": "<its id>" }` alone. Those questions are then deferred, and the board is only read.
+2. Run `node <this skill's folder>/board.mjs show <grilling>` and read the whole record again: don't write from memory.
+3. Write in the terminal, where `/to-spec` takes it from:
+   - **Every decision with its reason**, by topic. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Say which decisions no longer fit an answer that changed, if the user left any.
+   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because of them. Say which are `key`.
+   - **The assumptions** that the user left standing, as such.
+   - **The ADRs** they approved, with their files, and the ones they didn't, which aren't written.
+4. If a question was decided on a prototype and you are in a repo, ask whether to [keep it on a branch](#keep-the-accepted-prototypes), and wait for the answer.
+5. Say what comes next, in this same session: `/to-spec` and then `/to-tickets`, or `/implement` when the work is small enough to do here. Recommend one of the two and say why. The user types it: don't start it yourself, and change nothing else in the repo.
+
+Don't wait for another send after that. The board gives the command to go on with the grilling.
+
+### Keep the accepted prototypes
+
+Ask whether to commit them to a branch apart, `prototype/<grilling>`, so that the work after this can refer to them. **Without a yes, commit nothing.** With it:
+
+- Work in a temporary worktree (`git worktree add -b prototype/<grilling> <temporary folder> HEAD`), so that the user's branch and their files stay as they are, and remove it when you finish. If the branch is there from an earlier finish, leave `-b` out and add to it.
+- Commit there only the accepted version of each prototype: its `file`, in a `prototypes` folder and named after its question, or the files in the repo that hold the code of one with a `url`. Say in the commit message which question each settled and with which variant.
+- Don't push it. Give the user the branch and the commit, for the spec to name.
 
 ## Resume a grilling
 
@@ -251,4 +288,12 @@ The record has everything that was asked and answered, but the repo may have mov
 
 To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record. One inside the real page has a `url` instead, and its code may be in another worktree.
 
-Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open, every foreseen question is `onHold`, no ADR is `proposed` and nothing sent is left to handle: a question, a comment, a term or an ADR that is has a `progress`. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
+Then [wait for a send](#4-wait-for-a-send) and go on from there. When nothing is open and nothing sent is left to handle, [propose finishing](#5-handle-the-send) too. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
+
+### A finished grilling
+
+When the record has `finishing`, the user finished and the other session didn't get to it: compare the record with the repo, as step 2 says, without publishing anything, `open` the page and `wait`, which gives you that send to [finish](#6-finish).
+
+When it has `finished`, the board takes nothing from you, and only the user opens the grilling again. Load `grilling` and read the record, skip the rest of the steps above, `open` the page, tell them that its "Go on with this grilling" button, in the language of the board, does it, and wait. If what they want is only what was decided, read it from the record and write it, with no need for the board.
+
+The send with `reopen` lists in `reopens` the questions that finishing deferred, and opens only those. Compare the record with the repo now, as steps 2 and 3 say, and publish what you find in the same step as the `send`: rewrite the questions in `reopens` that no longer fit, and add the ones about what changed. Then go on as with any other.

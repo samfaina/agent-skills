@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Seven tests
+// requests over HTTP and the agent's commands, with a scripted agent. Eight tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -88,7 +88,7 @@ function machine() {
 }
 
 // What the server gives when the user has prepared nothing.
-const nothing = { answers: {}, axes: null, comments: {}, corrections: {}, adrs: {} };
+const nothing = { answers: {}, axes: null, comments: {}, corrections: {}, adrs: {}, asks: {} };
 const draftsAt = async url => (await fetch(new URL('/drafts', url))).json();
 
 // The page as the browser runs it: the board it was last told about, and sends.
@@ -119,6 +119,7 @@ async function openPage(url) {
   page.prepare = changes => post('/drafts', changes);
   page.prepared = () => draftsAt(url);
   page.read = question => post('/read', { question });
+  page.pause = () => post('/pause', {});
   await page.until(() => true);
   return page;
 }
@@ -397,16 +398,6 @@ test('reading a thread loses nothing that arrives at the same time', async () =>
   assert.deepEqual((await ok(['show', grilling])).questions[0].thread.map(m => m.text), ['Shall I draw it?', 'Yes']);
 });
 
-test('a comment without a reply keeps a grilling with everything decided in the list', async () => {
-  const { ok, grilling, page } = await begin({ ...returns, questions: [who] });
-  await page.send([{ question: 'who', option: 'A' }]);
-  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
-  assert.deepEqual(await ok(['list']), []);
-  await page.comment('who', 'Guests too?');
-  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open]), [[grilling, 0]]);
-  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, replies: [{ question: 'who', text: 'Yes' }] });
-  assert.deepEqual(await ok(['list']), []);
-});
 
 test('a reply can bring a drawing, in SVG', async () => {
   const { ok, refused, grilling, page } = await begin();
@@ -783,7 +774,6 @@ test('the user defers an open question, and the grilling goes on without it', as
   await settle(board, [{ question: 'guests', option: 'A' }]);
   await page.until(() => page.question('guests').state === 'decided');
   assert.deepEqual(page.board.rounds, [{ number: 1, finished: true }, { number: 2, finished: true }]);
-  assert.deepEqual(await ok(['list']), []);
   // The agent can ask what waited for it another way, so that it no longer does.
   assert.deepEqual((await ok(['publish', grilling], { questions: [{ id: 'lost', dependsOn: [] }] })).opened, ['lost']);
   assert.deepEqual((await ok(['list'])).map(({ decided, open, foreseen, deferred }) => [decided, open, foreseen, deferred]), [[2, 1, 1, 1]]);
@@ -794,6 +784,286 @@ test('a round with nothing but deferred questions is not finished', async () => 
   await settle(board, [{ question: 'when', defer: true }, { question: 'who', defer: true }]);
   await page.until(() => page.question('who').state === 'deferred');
   assert.deepEqual(page.board.rounds, [{ number: 1, finished: false }]);
+});
+
+// Pausing and finishing. Only the user does either, from the page.
+test('pausing changes no question, and sends the agent away until one is back', async () => {
+  const { ok, grilling, page } = await begin();
+  const drafts = { ...nothing, answers: { who: { option: 'A' } } }, before = page.board.questions;
+  await page.prepare(drafts);
+  const waiting = ok(['wait', grilling]);
+  await sleep(300);
+  assert.equal((await page.pause()).status, 200);
+  assert.deepEqual(await waiting, { paused: true });
+  // Nobody listens, and the page knows why.
+  await page.until(b => b.paused && !b.connected);
+  assert.deepEqual([page.board.questions, await page.prepared()], [before, drafts]);
+  assert.equal((await page.send([{ question: 'when', option: 'B' }])).status, 409);
+  // Reading it doesn't end the pause, and it stays in the list.
+  await ok(['show', grilling]);
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open]), [[grilling, 2]]);
+  assert.equal(page.board.paused, true);
+
+  await ok(['open', grilling]);
+  await page.until(b => !b.paused && b.connected);
+  const again = ok(['wait', grilling]);
+  await page.send([{ question: 'when', option: 'B' }]);
+  assert.deepEqual((await again).answers.map(a => a.question), ['when']);
+});
+
+test('an agent at work finds out about the pause when it next waits, and what was sent is kept', async () => {
+  const { ok, grilling, page } = await begin();
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  await page.send([{ question: 'who', option: 'A' }]);
+  await page.pause();
+  await page.until(b => b.paused);
+  await ok(['publish', grilling], { send });
+  assert.equal(page.board.paused, true);
+  assert.deepEqual(await ok(['wait', grilling]), { paused: true });
+  await page.until(() => page.question('who').progress === 'saved');
+  // The next wait is from an agent that is back.
+  assert.deepEqual((await ok(['wait', grilling])).answers.map(a => a.question), ['who']);
+  await page.until(b => !b.paused);
+});
+
+test('whoever sends after pausing goes on, and a pause with no agent is not told to the next one', async () => {
+  const { run, ok, grilling, page } = await begin();
+  await page.send([{ question: 'when', option: 'B' }]);
+  const { send } = await ok(['wait', grilling]);
+  await page.pause();
+  await page.send([{ question: 'who', option: 'A' }]);
+  await page.until(b => !b.paused);
+  await ok(['publish', grilling], { send });
+  const next = await ok(['wait', grilling]);
+  assert.deepEqual(next.answers.map(a => a.question), ['who']);
+  await ok(['publish', grilling], { send: next.send });
+
+  (await listen(run, grilling)).kill();
+  await page.until(b => !b.connected);
+  await page.pause();
+  await page.until(b => b.paused);
+  assert.equal(await ok(['wait', grilling, '1']), null);
+  assert.equal(page.board.paused, false);
+});
+
+// The user finishes the grilling or opens it again, and the agent handles it.
+async function finish({ ok, grilling, page }, given = { finish: true }) {
+  // Once finished, no agent is left until one is asked for.
+  if (given.reopen) await ok(['open', grilling]);
+  assert.equal((await page.give(given)).status, 200);
+  const send = await ok(['wait', grilling]);
+  return { send, published: await ok(['publish', grilling], { send: send.send }) };
+}
+
+test('finishing defers what is open, and opening the grilling again opens only that', async () => {
+  const board = await begin({ ...returns, questions: [when, who, lost, name, { id: 'mails', title: 'Which emails?', dependsOn: ['lost'] }] }), { ok, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'name', defer: true }]);
+  const opened = { when: 'decided', who: 'open', lost: 'open', name: 'deferred', mails: 'foreseen' };
+  assert.equal((await page.give({ finish: true })).status, 200);
+  await page.until(b => b.finishing === 'queued');
+  // Like anything sent, it counts once the agent has handled it.
+  assert.deepEqual([page.states(), page.board.finished], [opened, false]);
+  const { send, finish: finishes, defers, opens } = await ok(['wait', grilling]);
+  assert.deepEqual([finishes, defers.map(d => [d.question, d.number, d.title]), opens], [true, [['who', 2, who.title], ['lost', 3, lost.title]], []]);
+  await page.until(b => b.finishing === 'working');
+  assert.deepEqual(await ok(['publish', grilling], { send }), { opened: [], open: [], foreseen: [], onHold: ['mails'], proposed: [], nextSend: null });
+  await page.until(b => b.finished);
+  assert.deepEqual([page.states(), page.board.finishing], [{ ...opened, who: 'deferred', lost: 'deferred' }, null]);
+  // The record says which ones the user deferred.
+  assert.deepEqual((await ok(['show', grilling])).questions.map(q => q.deferred), [null, 'finish', 'finish', 'user', null]);
+  assert.deepEqual(await ok(['list']), []);
+
+  const again = await finish(board, { reopen: true });
+  assert.deepEqual([again.send.reopen, again.send.reopens.map(q => q.question), again.published.open], [true, ['who', 'lost'], ['who', 'lost']]);
+  await page.until(b => !b.finished);
+  assert.deepEqual(page.states(), opened);
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open, g.deferred]), [[grilling, 2, 1]]);
+  assert.equal((await page.send([{ question: 'who', option: 'A' }])).status, 200);
+});
+
+test('a grilling is in the list until the user finishes it, even with everything decided', async () => {
+  const board = await begin({ ...returns, questions: [who] }), { ok, grilling, page } = board;
+  await settle(board, [{ question: 'who', option: 'A' }]);
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.decided, g.open]), [[grilling, 1, 0]]);
+  await page.give({ finish: true });
+  assert.equal((await ok(['list'])).length, 1);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  assert.deepEqual(await ok(['list']), []);
+  // Opening it again counts from the moment the user sends it.
+  await ok(['open', grilling]);
+  await page.give({ reopen: true });
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.decided]), [[grilling, 1]]);
+});
+
+test('only the user finishes a grilling, with nothing else on its way', async () => {
+  const board = await begin(), { ok, refused, grilling, page } = board;
+  const rejected = async (given, message) => {
+    const answer = await page.give(given);
+    assert.deepEqual([answer.status, message.test((await answer.json()).error)], [409, true], JSON.stringify(given));
+  };
+  for (const given of [{ finish: true }, { finished: true }, { reopen: true }]) assert.match(await refused(['publish', grilling], given), /Only what the user sends/);
+  await rejected({ reopen: true }, /isn't finished/);
+  await rejected({ finish: 'yes' }, /finish/);
+  await rejected({ finish: true, answers: [{ question: 'when', option: 'B' }] }, /alone/);
+  // What was sent before can still open questions.
+  await page.send([{ question: 'when', option: 'B' }]);
+  await rejected({ finish: true }, /hasn't handled/);
+  const { send } = await ok(['wait', grilling]);
+  await rejected({ finish: true }, /hasn't handled/);
+  await ok(['publish', grilling], { send });
+
+  await page.give({ finish: true });
+  await rejected({ finish: true }, /being finished/);
+  await rejected({ answers: [{ question: 'who', option: 'A' }] }, /being finished/);
+  const last = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send: last.send, questions: [name] }), /alone/);
+  await ok(['publish', grilling], { send: last.send, questions: [], drop: [] });
+
+  // Finished, it is only read.
+  await ok(['open', grilling]);
+  await rejected({ answers: [{ question: 'who', reopen: true }] }, /is finished/);
+  await rejected({ comments: [{ id: randomUUID(), question: 'when', text: 'Wait' }] }, /is finished/);
+  await rejected({ finish: true }, /is finished/);
+  assert.equal((await page.pause()).status, 409);
+  for (const given of [{ questions: [name] }, { replies: [{ question: 'when', text: 'One more thing' }] }]) assert.match(await refused(['publish', grilling], given), /is finished.*user/);
+  // The agent can ask about what changed meanwhile as it is opened again.
+  await page.give({ reopen: true });
+  await rejected({ reopen: true }, /already sent/);
+  const again = await ok(['wait', grilling]);
+  assert.deepEqual((await ok(['publish', grilling], { send: again.send, questions: [name] })).open, ['who', 'lost', 'name']);
+});
+
+// What the agent took as given, and the question one becomes.
+const abroad = { id: 'abroad', text: 'Only orders sent inside Spain can be returned', why: 'Every email you shared was from here.' };
+const stock = { id: 'stock', text: 'The warehouse has a screen to mark a product as checked', why: 'The code has one for incoming orders.' };
+const askAbroad = { id: 'abroad', title: 'Are returns from other countries accepted?', ...choice('A', 'Not yet', 'From all of Europe') };
+
+test('the user turns an assumption of the agent into a question', async () => {
+  const board = await begin({ ...returns, questions: [who] }), { ok, refused, grilling, page } = board;
+  await ok(['publish', grilling], { assumptions: [abroad, stock] });
+  await page.until(b => b.assumptions.length === 2);
+  assert.deepEqual(page.board.assumptions[0], { ...abroad, sent: false, progress: null });
+  // It is prepared and sent like the rest.
+  await page.prepare({ asks: { abroad: true, stock: true, nope: true } });
+  await page.prepare({ asks: { stock: null } });
+  assert.deepEqual(await page.prepared(), { ...nothing, asks: { abroad: true } });
+  assert.equal((await page.give({ asks: ['abroad'] })).status, 200);
+  assert.deepEqual(await page.prepared(), nothing);
+  for (const asks of [['abroad'], ['nope'], 'stock']) assert.equal((await page.give({ asks })).status, 409, String(asks));
+  await page.until(b => b.assumptions[0].progress === 'queued');
+  assert.equal(page.board.assumptions[0].sent, true);
+  for (const given of [{ questions: [askAbroad] }, { dropAssumptions: ['abroad'] }]) assert.match(await refused(['publish', grilling], given), /"abroad".*read that send first/);
+
+  const { send, asks } = await ok(['wait', grilling]);
+  assert.deepEqual(asks, [{ assumption: 'abroad', text: abroad.text, why: abroad.why }]);
+  assert.match(await refused(['publish', grilling], { send }), /"abroad".*question/);
+  assert.match(await refused(['publish', grilling], { send, dropAssumptions: ['abroad'] }), /"abroad".*question/);
+  assert.deepEqual((await ok(['publish', grilling], { send, questions: [askAbroad] })).open, ['who', 'abroad']);
+  await page.until(() => page.question('abroad'));
+  assert.deepEqual([page.question('abroad').state, page.board.assumptions.map(a => a.id)], ['open', ['stock']]);
+});
+
+test('the agent keeps its assumptions up to date, and is told what is wrong with one', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  for (const [bad, message] of [
+    [{ ...abroad, id: '' }, /id/], [{ ...abroad, text: ' ' }, /"abroad".*text/], [{ ...abroad, why: undefined }, /"abroad".*why/], [{ ...abroad, sent: true }, /"abroad".*sent/], [{ ...abroad, id: 'when' }, /"when".*question/],
+  ]) assert.match(await refused(['publish', grilling], { assumptions: [bad] }), message);
+  assert.match(await refused(['publish', grilling], { dropAssumptions: ['abroad'] }), /"abroad" isn't/);
+  await ok(['publish', grilling], { assumptions: [abroad, stock] });
+  await ok(['publish', grilling], { assumptions: [{ id: 'abroad', text: 'Only orders sent inside Europe' }], dropAssumptions: ['stock'] });
+  await page.until(b => b.assumptions.length === 1);
+  assert.deepEqual([page.board.assumptions[0].text, page.board.assumptions[0].why], ['Only orders sent inside Europe', abroad.why]);
+  // One the user is about to ask for isn't taken from them.
+  await page.prepare({ asks: { abroad: true } });
+  assert.match(await refused(['publish', grilling], { dropAssumptions: ['abroad'] }), /"abroad".*user/);
+  // The agent can also ask by itself what it had taken as given.
+  await ok(['publish', grilling], { questions: [askAbroad] });
+  await page.until(b => !b.assumptions.length);
+  assert.deepEqual(await page.prepared(), nothing);
+});
+
+test('the agent proposes finishing once nothing is open, and the user goes on if they want', async () => {
+  const board = await begin({ ...returns, questions: [who] }), { ok, refused, grilling, page } = board;
+  assert.match(await refused(['publish', grilling], { proposeFinish: true }), /"who" is open/);
+  await page.send([{ question: 'who', option: 'A' }]);
+  const { send } = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send, proposeFinish: 'yes' }), /proposeFinish/);
+  assert.equal(page.board.proposesFinish, false);
+  await ok(['publish', grilling], { send, proposeFinish: true, assumptions: [abroad] });
+  await page.until(b => b.proposesFinish);
+  assert.equal(page.board.finished, false);
+  // Anything else the user wants takes the proposal back until the agent makes it again.
+  await page.give({ asks: ['abroad'] });
+  await page.until(b => !b.proposesFinish);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, questions: [askAbroad] });
+  assert.equal(page.board.proposesFinish, false);
+  await settle(board, [{ question: 'abroad', option: 'A' }], { proposeFinish: true });
+  await page.until(b => b.proposesFinish);
+  // A question that opens without a send does too.
+  await ok(['publish', grilling], { questions: [when] });
+  await page.until(b => !b.proposesFinish);
+});
+
+test('as the grilling is opened again, the agent can rewrite the questions that open with it, and no other', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { ok, refused, grilling, page } = board;
+  await settle(board, [{ question: 'when', defer: true }]);
+  await finish(board);
+  await ok(['open', grilling]);
+  await page.give({ reopen: true });
+  const { send } = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send, questions: [{ id: 'when', title: 'Another' }] }), /already asked/);
+  await ok(['publish', grilling], { send, questions: [{ id: 'who', title: 'Who can ask, now that there are guests?' }], ratings: { who: { A: { Risk: 'poor' } } } });
+  await page.until(() => page.question('who').state === 'open');
+  assert.deepEqual([page.question('who').title, page.question('who').options[0].ratings.Risk], ['Who can ask, now that there are guests?', 'poor']);
+  assert.match(await refused(['publish', grilling], { questions: [{ id: 'who', title: 'Later' }] }), /already asked/);
+});
+
+test('a pause gets to every session, even one that was silent for long or whose server stopped meanwhile', async () => {
+  const agent = machine();
+  agent.env.GRILL_BOARD_SILENCE_SECONDS = '1';
+  session(agent.env);
+  const first = { ...agent.env }, { grilling, url } = await agent.ok(['start'], returns), page = await openPage(url);
+  // It is at work, and hasn't said anything for a while. Meanwhile, another one waits.
+  await page.until(b => !b.connected);
+  session(agent.env);
+  const waiting = agent.ok(['wait', grilling]);
+  await page.until(b => b.connected);
+  await page.pause();
+  assert.deepEqual(await waiting, { paused: true });
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  agent.env.CLAUDE_PID = first.CLAUDE_PID;
+  await agent.ok(['publish', grilling], { questions: [name] });
+  assert.deepEqual(await agent.ok(['wait', grilling]), { paused: true });
+  assert.equal((await agent.ok(['show', grilling])).paused, true);
+  // Then it is back.
+  assert.equal(await agent.ok(['wait', grilling, '1']), null);
+  assert.equal((await agent.ok(['show', grilling])).paused, false);
+});
+
+test('nothing is asked while the user finishes, and no agent is expected once they have', async () => {
+  const board = await begin(returns), { ok, refused, grilling, page } = board;
+  await page.give({ finish: true });
+  assert.match(await refused(['publish', grilling], { questions: [name] }), /finishing.*wait/);
+  const { send } = await ok(['wait', grilling]);
+  assert.match(await refused(['publish', grilling], { send, proposeFinish: true }), /alone/);
+  assert.equal((await page.pause()).status, 409);
+  await ok(['publish', grilling], { send });
+  await page.until(b => b.finished && !b.connected);
+  // So the user isn't left waiting for nobody.
+  assert.equal((await page.give({ reopen: true })).status, 409);
+  await ok(['open', grilling]);
+  assert.equal((await page.give({ reopen: true })).status, 200);
+});
+
+test('what was prepared in another browser is still there when a finished grilling is opened again', async () => {
+  const board = await begin(returns), { page } = board, drafts = { ...nothing, answers: { when: { option: 'A' }, who: { text: 'Any' } }, axes: ['Cost'] };
+  await page.prepare(drafts);
+  await finish(board);
+  assert.deepEqual(await page.prepared(), drafts);
+  await finish(board, { reopen: true });
+  assert.deepEqual(await page.prepared(), drafts);
 });
 
 // The returns grilling with a chain of three decisions, each after the one before.
@@ -930,17 +1200,15 @@ test('a question reopened after the axes changed is rated on the new ones', asyn
   assert.deepEqual(page.question('when').options.map(o => o.ratings), [{ Cost: 'poor', Speed: 'good' }, { Cost: 'good', Speed: 'good' }]);
 });
 
-test('deferring and reopening are prepared like an answer, and a sent one keeps the grilling in the list', async () => {
-  const board = await begin({ ...returns, questions: [when, who] }), { ok, grilling, page } = board, prepared = async () => (await page.prepared()).answers;
+test('deferring and reopening are prepared like an answer', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { page } = board, prepared = async () => (await page.prepared()).answers;
   await page.prepare({ answers: { when: { defer: true }, who: { reopen: true } } });
   assert.deepEqual(await prepared(), { when: { defer: true } });
   await settle(board, [{ question: 'when', defer: true }, { question: 'who', option: 'A' }]);
-  assert.deepEqual(await ok(['list']), []);
   await page.prepare({ answers: { when: { option: 'A' }, who: { reopen: true } } });
   assert.deepEqual(await prepared(), { who: { reopen: true } });
   await page.send([{ question: 'who', reopen: true }]);
   assert.deepEqual(await prepared(), {});
-  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open, g.deferred]), [[grilling, 0, 1]]);
 });
 
 test('requests for another host or from another site are rejected', async () => {
@@ -1004,12 +1272,14 @@ test("list gives this repo's unfinished grillings, the last one used first, and 
   repo(agent);
   assert.deepEqual(await ok(['list']), []);
   const one = { ...inRepo, questions: [who] };
-  const first = await ok(['start'], inRepo), done = await ok(['start'], { ...one, title: 'Done' }), last = await ok(['start'], { ...one, title: 'Names' });
+  // With its page open, a server stays up until its turn.
+  const start = async input => { const started = await ok(['start'], input); return { ...started, page: await openPage(started.url) }; };
+  const first = await start(inRepo), done = await start({ ...one, title: 'Done' }), last = await ok(['start'], { ...one, title: 'Names' });
   await ok(['start'], { ...one, title: 'Not of this repo', writes: false }, root);
-  for (const [{ grilling, url }, id] of [[done, 'who'], [first, 'when']]) {
-    const page = await openPage(url);
+  for (const [{ grilling, page }, id] of [[done, 'who'], [first, 'when']]) {
     await page.send([{ question: id, option: 'A' }]);
     await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+    if (grilling === done.grilling) await finish({ ok, grilling, page });
     page.close();
   }
   const unfinished = [
@@ -1183,14 +1453,13 @@ test('a term the user is correcting is not taken off the board', async () => {
   await page.give({ corrections: [{ term: 'refund', ...wording }] });
   assert.deepEqual((await page.prepared()).corrections, {});
   assert.match(await refused(['publish', grilling], { dropTerms: ['refund'] }), /"refund".*correct/);
-  // A correction the agent hasn't handled keeps the grilling in the list.
+
   await page.send([{ question: 'who', option: 'A' }, { question: 'lost', option: 'A' }]);
   const read = await ok(['wait', grilling]);
   // It doesn't go without a word.
   assert.match(await refused(['publish', grilling], { send: read.send, dropTerms: ['refund'] }), /"refund".*reply/);
   await ok(['publish', grilling], { send: read.send, dropTerms: ['refund'], replies: [{ question: 'when', text: 'It is the same as a payment.' }] });
   await page.until(b => !b.terms.length);
-  assert.deepEqual(await ok(['list']), []);
 });
 
 const scan = { id: 'scan', title: 'Pay on the carrier scan', text: 'We pay when the carrier scans the parcel, so that nobody waits.', why: 'In a year somebody will ask why we pay before we look.', from: ['when'] };
@@ -1297,16 +1566,21 @@ test('an ADR stays only in the record outside a repo, or when the user chose so'
   }
 });
 
-test('an ADR the user has not answered keeps the grilling in the list', async () => {
+test('an ADR the user has not answered when they finish stays proposed, and they can answer it later', async () => {
   const { ok, grilling, page, send } = await decidedInRepo();
   await ok(['publish', grilling], { send, adrs: [scan] });
   await page.send([{ question: 'who', option: 'A' }, { question: 'lost', option: 'A' }]);
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open, g.foreseen, g.proposed]), [[grilling, 0, 0, 1]]);
-  await page.give({ adrs: [discard('scan')] });
-  assert.equal((await ok(['list'])).length, 1);
-  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
-  assert.deepEqual(await ok(['list']), []);
+  const board = { ok, grilling, page };
+  await finish(board);
+  await page.until(b => b.finished);
+  assert.deepEqual(page.board.adrs.map(a => [a.state, a.file]), [['proposed', null]]);
+  await ok(['open', grilling]);
+  assert.equal((await page.give({ adrs: [approve('scan')] })).status, 409);
+  await finish(board, { reopen: true });
+  await page.until(b => !b.finished);
+  assert.equal((await page.give({ adrs: [approve('scan')] })).status, 200);
 });
 
 // The prototypes. The agent writes each version in a file of its own, outside the repo.
@@ -1594,10 +1868,19 @@ test('wait ends with nothing after the seconds it is given', async () => {
   assert.equal(await ok(['wait', grilling, '1']), null);
 });
 
+// Opens the board in a headless browser. It can take longer to start than a server
+// with no page stays up, so another page holds it meanwhile.
+async function openBrowser(profile, url) {
+  const held = await openPage(url), user = await browse(headless, profile, url);
+  await user.until(() => document.querySelector('#footer button'));
+  held.close();
+  return user;
+}
+
 // A short pass over the page itself, as the user sees it.
 test('in a browser, the user answers, sends and types while the agent works', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -1664,7 +1947,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
 test('in a browser, what was prepared is still there after closing the tab, after resuming, and with the board open twice', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
   const visit = async (profile, address) => {
-    const user = await browse(headless, join(root, profile), address);
+    const user = await openBrowser(join(root, profile), address);
     t.after(() => user.close());
     return user;
   };
@@ -1738,7 +2021,7 @@ test('in a browser, what was prepared is still there after closing the tab, afte
 
 test('in a browser, the user discusses a question in its thread, sends it alone and sees the drawing they asked for', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -1825,7 +2108,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
 
 test('in a browser, the user defers a question, and reopens a decision seeing what depends on it', { skip: noBrowser }, async t => {
   const { root, ok } = machine(), { grilling, url } = await ok(['start'], returns);
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -1901,7 +2184,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   const agent = machine(), { root, ok } = agent;
   repo(agent);
   const { grilling, url } = await ok(['start'], { ...inRepo, questions: [...returns.questions, name] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const texts = selector => user.read(s => [...document.querySelectorAll(s)].map(e => e.textContent), selector);
@@ -2008,7 +2291,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
 test('in a browser, the user asks for a prototype, switches variants, asks for changes beside it and accepts one', { skip: noBrowser }, async t => {
   const agent = machine(), { root, ok } = agent;
   const { grilling, url } = await ok(['start'], { ...withForm, prototypes: [{ question: 'form', propose: 'You can only judge it by filling it in.' }] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2161,7 +2444,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   // Once back, the server has to last until the page finds it.
   env.GRILL_BOARD_IDLE_SECONDS = '5';
   const { grilling, url } = await ok(['start'], { ...returns, questions: [...returns.questions, name] });
-  const user = await browse(headless, join(root, 'profile'), url);
+  const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
   const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -2231,7 +2514,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   assert.deepEqual(await ok(['wait', grilling]), first);
   await ok(['publish', grilling], { send: first.send });
 
-  // With nothing left to decide, an agent that goes isn't missed.
+
   const last = ok(['wait', grilling]);
   await user.click('[data-key=lost]');
   await user.click('[data-option=A]:enabled');
@@ -2240,16 +2523,132 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   const { answers, send } = await last;
   assert.deepEqual(answers.map(a => [a.question, a.option]).sort(), [['lost', 'A'], ['name', 'B']]);
   await ok(['publish', grilling], { send });
-  const idle = await listen(run, grilling);
-  await shows('#status', 'Waiting for your answers');
-  idle.kill();
-  await shows('#status', 'No agent is connected');
-  assert.equal(await warned(), false);
-  // Unless they still have something to say.
-  await user.click('#comment');
-  await user.type('Wait');
+  // With nothing left to decide, the agent is still needed to finish. Then it isn't missed.
+  (await listen(run, grilling)).kill();
   await gone();
+  const end = ok(['wait', grilling]);
+  await back();
+  await user.click('[data-key=to-end]');
+  await user.click('[data-key=finish]');
+  await ok(['publish', grilling], { send: (await end).send });
+  await shows('#status', 'Grilling finished');
+  await shows('#decisions', `/grill-board ${grilling}`);
+  assert.equal(await warned(), false);
+});
+
+test('in a browser, the user pauses, turns an assumption into a question, finishes and goes on', { skip: noBrowser }, async t => {
+  const agent = machine(), { root, ok } = agent;
+  repo(agent);
+  const { grilling, url } = await ok(['start'], { ...inRepo, questions: [{ ...when, importance: 'key', wouldChange: 'More fraud.' }, who, lost] });
+  await ok(['publish', grilling], { assumptions: [{ ...abroad, text: 'Only <b>Spain</b>' }] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const text = selector => user.read(s => document.querySelector(s)?.textContent, selector);
+  const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+  const sees = selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility({ visibilityProperty: true })), selector);
+  const off = key => user.read(k => document.querySelector(`[data-key=${k}]`).ariaDisabled, key);
+  const buttons = () => user.read(() => [...document.querySelectorAll('#footer .ends button')].map(b => b.textContent));
+
+  // Both buttons are the same size, whatever they say.
+  await user.until(() => document.querySelector('.ends'));
+  assert.deepEqual(await buttons(), ['Pause or finish', 'Send all']);
+  const sizes = await user.read(() => [...document.querySelectorAll('.ends button')].map(b => b.getBoundingClientRect()).map(({ width, height, top }) => [width, height, top]));
+  assert.deepEqual(sizes[0], sizes[1]);
+
+  // Pausing with something prepared leaves it there, and nothing has failed.
+  let waiting = ok(['wait', grilling]);
+  await user.click('[data-key=who]');
+  await user.click('[data-option=A]');
+  await user.click('[data-key=to-end]');
+  await shows('#decisions', 'Still open: 2');
+  await shows('#decisions', 'Key ones still open: 1');
+  await shows('#decisions', 'Prepared and not sent: 1');
+  assert.equal(await off('finish'), 'true');
+  await user.click('[data-key=pause]');
+  assert.deepEqual(await waiting, { paused: true });
+  await user.until(() => document.querySelector('#lost.paused')?.checkVisibility());
+  assert.match(await text('#lost [role=alert]'), /^Grilling paused Nothing has changed/);
+  assert.equal(await text('#lost code'), `/grill-board ${grilling}`);
+  await shows('#status', 'Grilling paused');
   await shows('#lost', 'Prepared and not sent: 1');
+  assert.doesNotMatch(await text('body'), /No agent is connected/);
+  assert.equal(await sees('#decisions'), false);
+
+  await ok(['open', grilling]);
+  await user.until(() => document.querySelector('#lost')?.checkVisibility() === false);
+  waiting = ok(['wait', grilling]);
+  await user.click('[data-key=when]');
+  await user.click('[data-option=B]');
+
+  // What is undone from the footer no longer stands in the way.
+  await user.click('[data-key=to-end]');
+  await shows('#decisions', 'Prepared and not sent: 2');
+  await user.click('[data-key=review]');
+  await user.click('[data-key=undo-q-when]');
+  await shows('#decisions', 'Prepared and not sent: 1');
+  await user.click('[data-key=undo-q-who]');
+  await user.until(() => document.querySelector('[data-key=finish]').ariaDisabled === 'false');
+  for (const [id, key] of [['who', 'A'], ['when', 'B']]) {
+    await user.click(`[data-key=${id}]`);
+    await user.click(`[data-option=${key}]`);
+  }
+
+  // The assumption they want to decide goes with the rest, and can be undone.
+  await user.click('[data-key=to-end]');
+  await shows('.assumption', 'Only <b>Spain</b>');
+  await user.click('[data-key=ask-abroad]');
+  await user.click('[data-key=undo-abroad]');
+  await user.click('[data-key=ask-abroad]');
+  await shows('.assumption', 'It will become a question');
+  await shows('#footer', 'Ready to send: 3');
+  await user.click('[data-key=review]');
+  await shows('#review', 'Only <b>Spain</b>');
+  await user.press('Escape');
+  await user.click('[data-key=send]');
+  const { send, asks, answers } = await waiting;
+  assert.deepEqual([asks.map(a => a.assumption), answers.length], [['abroad'], 2]);
+  await shows('#decisions', 'wait until the agent has handled');
+  assert.equal(await off('finish'), 'true');
+  await ok(['publish', grilling], { send, questions: [askAbroad], adrs: [scan], assumptions: [stock] });
+
+  // What there is to see before finishing: decisions, assumptions, ADRs and what is open.
+  await shows('#decisions', 'Still open: 2');
+  await shows('.topic', 'On the carrier scan');
+  await shows('.assumptions', stock.text);
+  await shows('.adrs', scan.title);
+  await shows('.still-open', askAbroad.title);
+  assert.doesNotMatch(await text('#decisions'), /Key ones/);
+  assert.equal(await text('[data-key=finish]'), 'Finish and defer: 2');
+  waiting = ok(['wait', grilling]);
+  await user.click('[data-key=finish]');
+  const last = await waiting;
+  assert.deepEqual([last.finish, last.defers.map(d => d.question)], [true, ['lost', 'abroad']]);
+  await shows('#status', 'Finishing the grilling');
+  await user.until(() => document.querySelector('#comment').readOnly);
+  await ok(['publish', grilling], { send: last.send });
+  await shows('#decisions h2', 'Grilling finished');
+  await shows('#decisions', '/to-spec');
+  assert.deepEqual([await sees('#lost'), await sees('[data-key=ask-stock]'), await sees('[data-key=approve-scan]')], [false, false, false]);
+  assert.deepEqual(await buttons(), ['Grilling finished', 'Go on with this grilling']);
+
+  // Going on opens again what finishing deferred. With nothing open, the button only finishes.
+  assert.equal(await off('go-on'), 'true');
+  waiting = ok(['wait', grilling]);
+  await user.until(() => document.querySelector('[data-key=go-on]').ariaDisabled === 'false');
+  await user.click('[data-key=go-on]');
+  const again = await waiting;
+  assert.equal(again.reopen, true);
+  await ok(['publish', grilling], { send: again.send });
+  await user.until(() => document.querySelector('#decisions').hidden);
+  await shows('#footer', 'Unanswered: 2');
+  for (const id of ['lost', 'abroad']) {
+    await user.click(`[data-key=${id}]`);
+    await user.click('[data-option=A]');
+  }
+  await user.click('[data-key=send]');
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, proposeFinish: true });
+  await shows('#status', 'The agent proposes finishing');
+  assert.deepEqual(await buttons(), ['Finish', 'Send all']);
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {

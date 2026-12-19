@@ -7,8 +7,8 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
-import { hasSend, isCommentSent, isTaken, load, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
+import { canAsk, canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
+import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, summary, take, takenSend, tell, unpause, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -66,13 +66,14 @@ setInterval(watchAgent, 1000);
 // What the user has prepared and not sent. It isn't in the record, so the agent
 // doesn't see it. What was sent is taken out, even if the page says so late.
 const readDrafts = () => merge({ axes: null }, existsSync(draftsFile) ? JSON.parse(readFileSync(draftsFile, 'utf8')) : {});
-function keepDrafts({ answers, axes, comments, corrections, adrs }) {
+function keepDrafts({ answers, axes, comments, corrections, adrs, asks }) {
   const board = view(record), { questions, sentAxes } = board;
   const unsent = questions.map(q => [q.id, Object.entries(comments[q.id] ?? {}).filter(([id, comment]) => comment?.text.trim() && !isCommentSent(record, id))]);
   write(draftsFile, {
     answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && canGive(questions.find(q => q.id === id), answer))),
     corrections: Object.fromEntries(Object.entries(corrections).filter(([id, wording]) => wording && canCorrect(board.terms.find(t => t.id === id), wording))),
     adrs: Object.fromEntries(Object.entries(adrs).filter(([id, verdict]) => verdict && canJudge(board.adrs.find(a => a.id === id), verdict))),
+    asks: Object.fromEntries(Object.entries(asks).filter(([id, asked]) => asked && canAsk(board.assumptions.find(a => a.id === id)))),
     axes: sentAxes ? null : axes,
     comments: Object.fromEntries(unsent.filter(([, list]) => list.length).map(([id, list]) => [id, Object.fromEntries(list)])),
   });
@@ -150,6 +151,15 @@ const routes = {
     keepDrafts(readDrafts());
     json(response, 200, { send: record.sends.at(-1).id });
   },
+  'POST /pause': (request, response) => {
+    watchAgent();
+    // Who waits is told now, and who is at work, however long it has been silent, later.
+    const now = [...waiting].map(waiter => waiter.session);
+    const paused = pause(record, [...lastSigns.keys()].filter(session => isOpen(session) && !now.includes(session)));
+    for (const waiter of waiting) waiter.pause();
+    save(paused);
+    json(response, 200, {});
+  },
   'GET /drafts': (request, response) => json(response, 200, readDrafts()),
   'POST /drafts': async (request, response) => {
     // Only what changed. The rest may have been prepared in another browser.
@@ -167,19 +177,23 @@ const routes = {
   'POST /agent/hello': (request, response) => {
     // It comes to resume the grilling, so what was taken was another's.
     worker = null;
-    tellPages();
+    if (record.paused) save(unpause(record)); else tellPages();
     json(response, 200, {});
   },
   'GET /agent/grilling': (request, response) => json(response, 200, { folder, pid: process.pid }),
   'GET /agent/record': (request, response) => json(response, 200, agentView()),
   'POST /agent/publish': async (request, response) => {
     const input = await readJson(request), before = record, after = publish(before, input);
-    const { comments, corrections } = readDrafts();
+    const { comments, corrections, asks } = readDrafts();
     const lost = Object.keys(comments).find(id => !after.questions.some(q => q.id === id));
     if (lost !== undefined) throw new Refused(`Question "${lost}" can't be dropped: the user is writing a comment on it.`);
     const corrected = Object.keys(corrections).find(id => !after.terms.some(t => t.id === id));
     if (corrected !== undefined) throw new Refused(`Term "${corrected}" can't be dropped: the user is correcting it.`);
+    const asked = (input.dropAssumptions ?? []).find(id => asks[id]);
+    if (asked !== undefined) throw new Refused(`Assumption "${asked}" can't be dropped: the user is about to send that they want to decide it.`);
     writePrototypes(input.prototypes ?? [], after);
+    // With the grilling finished, the agent waits for nothing else.
+    if (after.finished) lastSigns.delete(sessionOf(request));
     save(after);
     // What the user had prepared on an ADR or a prototype doesn't go with a newer one.
     keepDrafts(readDrafts());
@@ -207,11 +221,22 @@ const routes = {
         save(take(record));
         json(response, 200, takenSend(record));
       },
+      // Told of the pause, the agent goes.
+      pause() {
+        waiting.delete(waiter);
+        lastSigns.delete(session);
+        json(response, 200, { paused: true });
+      },
       leave() {
         waiting.delete(waiter);
         json(response, 409, { error: 'The session that was waiting has closed.' });
       },
     };
+    if (isToTell(record, session)) {
+      waiter.pause();
+      return save(tell(record, session));
+    }
+    if (record.paused) save(unpause(record));
     const timer = setTimeout(() => { stop(); json(response, 200, null); }, Math.min(POLL, (seconds ?? Infinity) * 1000));
     response.on('close', () => {
       clearTimeout(timer);

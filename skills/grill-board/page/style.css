@@ -38,7 +38,8 @@ header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-be
 #lost{grid-area:2/1/3/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 32px;padding:12px 22px;background:var(--bad-soft);border-bottom:2px solid var(--bad);font-size:15px;line-height:1.45}#lost[hidden]{display:none}body:has(#lost:not([hidden])) #status{color:var(--bad);font-weight:500}
 #lost-what{flex:1 1 380px;display:flex;gap:14px;align-items:center}#lost-what strong{display:block;font-size:18px;font-weight:600}#lost-what .icon{width:28px;height:28px;color:var(--bad)}
 #lost-work{flex:1 1 300px;display:grid;gap:4px}#lost-work:empty{display:none}#lost-work p{display:flex;gap:8px}#lost-work .icon{margin-top:3px}
-#resume{flex:0 1 420px;font-size:14px}#resume div{display:flex;align-items:center;gap:16px;margin-top:4px;padding:5px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)}
+#lost.paused{background:var(--accent-soft);border-color:var(--accent)}body:has(#lost.paused:not([hidden])) #status,#lost.paused #lost-what .icon{color:var(--accent)}
+#resume{flex:0 1 420px}.resume{font-size:14px}.resume div{display:flex;align-items:center;gap:16px;margin-top:4px;padding:5px 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--bg)}
 code{flex:1;min-width:0;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Consolas,monospace}
 
 /* The list. Hiding it slides it out whole, so that its lines don't wrap again. */
@@ -119,13 +120,16 @@ img{display:block;width:100%;background:#fff}.message .failed{color:var(--bad)}
 .send-only{padding:4px 12px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-weight:500}.send-only:not([aria-disabled=true]):hover{background:var(--accent-soft)}.send-only[aria-disabled=true]{border-color:var(--line-strong)}
 #drawing{width:min(1100px,92vw);max-height:92vh}#drawing img{max-height:76vh;object-fit:contain}#drawing form{margin-top:12px}
 
-/* The decisions, in the place of the question and its thread */
+/* The decisions, or what there is to see before finishing, in the place of the question and its thread */
 .deciding :is(main,aside,#prototype){visibility:hidden}
 #decisions{grid-area:3/2/4/-1;display:grid;grid-template:auto 1fr/minmax(0,3fr) minmax(0,2fr);gap:20px 24px;align-items:start;overflow:auto;padding:22px 28px 28px;overflow-wrap:anywhere;animation:appear .2s}#decisions[hidden]{display:none}@keyframes appear{from{opacity:0;transform:translateY(8px)}}
 #decisions header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;padding:0;border:0;font-size:14px;color:var(--muted)}#decisions h2{font-size:22px;font-weight:600;color:var(--text)}#decisions header .link{margin-inline-start:auto}
+.ending{flex-basis:100%;display:grid;gap:8px;max-width:820px;margin-top:6px;font-size:16px;color:var(--text)}.ending>p{display:flex;gap:8px;align-items:center}.ending .warning{color:var(--key);font-weight:500}.ending .moves{gap:12px;margin-top:6px;font-size:15px}.ending .resume{max-width:420px;color:var(--muted)}
+
 .topics{columns:2 270px;column-gap:16px}.topics .card{break-inside:avoid;margin-bottom:16px}.papers{display:grid;gap:16px}
 .card{border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.card h3{display:flex;justify-content:space-between;gap:12px;margin:0;padding:9px 16px;background:var(--side);border-bottom:1px solid var(--line);font-size:15px;font-weight:600}.card h3 small{font-weight:400;color:var(--muted)}
+.card h3{display:flex;justify-content:space-between;gap:12px;margin:0;padding:9px 16px;background:var(--side);border-bottom:1px solid var(--line);font-size:15px;font-weight:600}.card h3 small{font-weight:400;color:var(--muted)}.card>p{padding:10px 16px;font-size:14px;color:var(--muted)}.decision>.pill{flex:none}
+.still-open,.assumptions{border-color:var(--accent)}:is(.still-open,.assumptions) h3{background:var(--accent-soft);border-color:var(--accent)}
 .decision{display:flex;gap:12px;align-items:center;width:100%;padding:10px 16px;line-height:1.4}.decision:hover{background:var(--hover)}.decision>:first-child{flex:1;min-width:0}.decision small{display:block;font-size:14px;color:var(--muted)}.decision strong{display:block;white-space:pre-line}
 .card>*+:is(.decision,article){border-top:1px solid var(--line)}.card>h3+*{border-top:0!important}
 article{display:grid;gap:7px;padding:12px 16px 14px;font-size:15px;line-height:1.5}article h4{margin:0;font-size:16px;font-weight:600}article .text{white-space:pre-line}article p:not(.text,.state){font-size:14px;color:var(--muted)}article .origin{margin:0}
@@ -137,7 +141,10 @@ dialog label{display:grid;gap:4px;font-size:14px;color:var(--muted)}
 /* The footer and the review */
 footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 22px;border-top:1px solid var(--line);font-size:15px}
 footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}footer>.failed{color:var(--bad)}
-.send{padding:5px 13px;border-radius:4px;background:var(--send);color:#1a1200;font-weight:500}.send[aria-disabled=true]{background:var(--hover);color:var(--muted);cursor:default}
+.send,.other{padding:5px 13px;border-radius:4px;font-weight:500}.send{background:var(--send);color:#1a1200}.send[aria-disabled=true]{background:var(--hover);color:var(--muted);cursor:default}
+.other{box-shadow:inset 0 0 0 1px var(--line-strong)}.other:hover{background:var(--hover)}.other[aria-expanded=true]{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+/* Both the same size, whatever each one says */
+.ends{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.ends button{text-align:center}
 #review{position:fixed;inset-inline-end:22px;bottom:62px;width:470px;max-height:70vh;overflow:auto;padding:16px 20px;background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}
 #review h2{font-size:16px;font-weight:600}
 .row{display:flex;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.row:first-of-type{margin-top:8px}
