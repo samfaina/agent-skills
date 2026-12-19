@@ -896,6 +896,20 @@ test('what the user prepares stays apart from the record until they send it', as
   assert.equal((await fetch(new URL('/drafts', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403);
 });
 
+test('a grilling saved before there were threads goes on', async () => {
+  const { home, ok, url, grilling, page } = await begin();
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const [repo] = readdirSync(join(home, '.grill-board')), file = join(home, '.grill-board', repo, grilling, 'record.json');
+  const { questions, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(({ thread, newReply, ...question }) => question) }));
+  assert.deepEqual((await ok(['list'])).map(g => g.open), [2]);
+  await ok(['open', grilling]);
+  const back = await openPage(url);
+  assert.equal((await back.comment('when', 'Why?')).status, 200);
+  assert.deepEqual((await ok(['wait', grilling])).comments.map(c => c.text), ['Why?']);
+});
+
 test('outside a repo, a grilling has no commit', async () => {
   const { page } = await begin();
   assert.equal(page.board.commit, null);

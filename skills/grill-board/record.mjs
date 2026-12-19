@@ -35,6 +35,12 @@ export function create(input, commit) {
   return publish({ id: randomUUID(), title, commit, language, texts, axes, lastNumber: 0, questions: [], sends: [] }, { questions });
 }
 
+// A record as it was saved. One from before there were threads has none.
+export function load(saved) {
+  const record = JSON.parse(saved);
+  return { ...record, questions: record.questions.map(question => ({ thread: [], newReply: false, ...question })) };
+}
+
 // ── The axes ── What the options of every question are rated on, except the
 // taste ones. The agent proposes them, and from then on only the user changes them.
 function readAxes(axes) {

@@ -8,7 +8,7 @@ import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
 import { merge } from './page/drafts.mjs';
-import { hasSend, isCommentSent, isTaken, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
+import { hasSend, isCommentSent, isTaken, load, publish, read, Refused, report, send, summary, take, takenSend, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
@@ -19,7 +19,7 @@ const POLL = 20_000;
 const silence = Number(process.env.GRILL_BOARD_SILENCE_SECONDS) * 1000;
 const SILENCE = { working: silence || 10 * 60_000, idle: silence || 2 * 60_000 };
 
-let record = JSON.parse(readFileSync(recordFile, 'utf8'));
+let record = load(readFileSync(recordFile, 'utf8'));
 const pages = new Set(), waiting = new Set();
 
 function write(file, value) {
