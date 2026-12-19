@@ -1,12 +1,14 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
+import { merge } from './drafts.mjs';
+
 let board = null, selected = null, reviewing = false, failed = false;
 // What is prepared, by question: { option } or { text }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
 let prepared = Object.create(null);
-// The comments not sent, by question, each with its id and its text. The last
-// one is the one in the box, so it can be empty.
+// The comments not sent, by question and id: { text, added }. One that wasn't
+// added to the thread yet is in the box.
 let comments = Object.create(null);
 // The axes the user changed and hasn't sent, if any.
 let preparedAxes = null;
@@ -27,10 +29,11 @@ const question = id => board.questions.find(q => q.id === id);
 const open = () => board.questions.filter(q => q.state === 'open');
 const answerable = q => q.state === 'open' && !q.sent;
 const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
-const blank = () => ({ id: crypto.randomUUID(), text: '' });
-const inBox = id => comments[id]?.at(-1) ?? blank();
-const added = id => (comments[id] ?? []).slice(0, -1);
-const written = id => (comments[id] ?? []).filter(c => c.text.trim());
+const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
+const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
+// Another browser can have left one in its box, which isn't in this one.
+const added = id => { const box = inBox(id); return unsent(id).filter(c => c.id !== box.id); };
+const written = id => unsent(id).filter(c => c.text.trim());
 const commented = () => board.questions.filter(q => written(q.id).length);
 const toSend = () => Object.keys(prepared).length + commented().flatMap(q => written(q.id)).length + (preparedAxes ? 1 : 0);
 const canSend = () => board.connected && !sending;
@@ -80,7 +83,7 @@ const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.im
 // The state of a question in the list. What is new in its thread goes first.
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
-  const name = q.unread ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
+  const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
     ?? (prepared[q.id] ? 'prepared' : written(q.id).length ? 'comment' : q.state === 'decided' ? 'decided' : null);
   return name && icon(name, t(name));
 }
@@ -99,7 +102,7 @@ function block(key, title, questions, { mark = null, byDefault, hint = null }, i
   const isOpen = unfolded.get(key) ?? byDefault;
   return h('section', { class: `block${isOpen ? ' unfolded' : ''}`, 'data-block': key },
     h('h2', {}, h('button', { class: 'fold', 'data-key': `fold-${key}`, 'aria-expanded': String(isOpen), 'aria-controls': `block-${key}`, onclick: () => { unfolded.set(key, !isOpen); showList(); } },
-      icon('fold'), h('span', {}, title), h('small', {}, questions.length), questions.some(q => q.unread) ? icon('replied', t('replied')) : mark)),
+      icon('fold'), h('span', {}, title), h('small', {}, questions.length), questions.some(q => q.newReply) ? icon('replied', t('replied')) : mark)),
     h('div', { class: 'body', id: `block-${key}` }, h('div', {}, hint, questions.map(item))));
 }
 
@@ -212,13 +215,13 @@ function editAxes() {
 
 // An update of the board fills the question again only if it changes it.
 let shown = null;
-const signature = () => JSON.stringify([selected, { ...question(selected), thread: null, unread: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
+const signature = () => JSON.stringify([selected, { ...question(selected), thread: null, newReply: null }, ...[...question(selected).dependsOn.map(question), ...opensWith(selected)].map(q => [q.number, q.title, q.state])]);
 
 // ── The thread ── What was said about the question, what the user adds before
 // sending it, and the box they write in, which stays the same one.
-let talk = { question: null, said: null, ids: [] };
+let talk = { question: null, shows: null, ids: [] };
 function showThread() {
-  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), said = JSON.stringify([q.thread, added(q.id), locked]);
+  const q = question(selected), locked = Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked]);
   const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
   $('thread-title').textContent = t('thread');
   if (another) {
@@ -228,17 +231,17 @@ function showThread() {
   // Filling the box moves the cursor, even with the same text.
   if ($('comment').value !== inBox(q.id).text) $('comment').value = inBox(q.id).text;
   $('comment').readOnly = locked;
-  if (another || talk.said !== said) {
+  if (another || talk.shows !== shows) {
     fill('thread', !ids.length && h('p', {}, t('threadHint')), q.thread.map(message), added(q.id).map(c => pending(q.id, c, locked)));
     // What is new comes into view: the reply, or else the last thing said.
-    const isNew = another ? [] : ids.filter(id => !talk.ids.includes(id)), reply = q.thread.findLast(m => m.from === 'agent' && isNew.includes(m.id))?.id;
-    if (another || isNew.length) $('thread').querySelector(`[data-message="${reply ?? ids.at(-1)}"]`)?.scrollIntoView({ block: 'nearest' });
-    talk = { question: q.id, said, ids };
+    const last = q.newReply ? q.thread.findLast(m => m.from === 'agent').id : ids.at(-1);
+    if (another || ids.some(id => !talk.ids.includes(id))) $('thread').querySelector(`[data-message="${last}"]`)?.scrollIntoView({ block: 'nearest' });
+    talk = { question: q.id, shows, ids };
   }
   const n = written(q.id).length, ready = canSend() && n > 0, canAdd = !locked && Boolean(inBox(q.id).text.trim());
   fill('thread-actions',
-    h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComments(q.id, inBox(q.id)); } }, t('addComment')),
-    h('button', { class: 'link', 'data-key': 'draw', 'aria-disabled': String(locked), onclick: () => addComments(q.id, ...[inBox(q.id)].filter(c => c.text.trim()), { ...blank(), text: t('drawIt') }) }, t('askDrawing')),
+    h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
+    h('button', { class: 'link', 'data-key': 'draw', 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('drawIt'), added: true } }) }, t('askDrawing')),
     h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : t('noAgent'), board.connected && n > 1 && ` (${n})`));
 }
 
@@ -262,14 +265,14 @@ function picture(svg) {
 
 // What is new in a thread is read once its question is on screen.
 function markRead() {
-  if (question(selected).unread && document.visibilityState === 'visible') post('read', { question: selected });
+  if (question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
 }
 document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 
 // ── What the agent is doing ──
 function showAgent() {
-  const { working } = board, unread = board.sentAxes || board.questions.some(q => q.sent || unhandled(q).length);
-  const status = !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(unread ? 'unread' : 'waiting');
+  const { working } = board, waits = board.sentAxes || board.questions.some(q => q.sent || unhandled(q).length);
+  const status = !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(waits ? 'unread' : 'waiting');
   document.body.classList.toggle('working', Boolean(working));
   // Screen readers say it each time it is filled, so only when it changes.
   if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
@@ -282,9 +285,9 @@ function showClock() {
 setInterval(showClock, 1000);
 
 // With no agent, what happened, what becomes of the user's work and how to go
-// on. With nothing left to decide, an agent that goes isn't missed.
+// on. With nothing left to decide or to say, an agent that goes isn't missed.
 function showLost() {
-  const lost = !board.connected && board.questions.some(q => ['open', 'foreseen'].includes(q.state)), appears = lost && $('lost').hidden;
+  const lost = !board.connected && (toSend() > 0 || board.questions.some(q => ['open', 'foreseen'].includes(q.state) || unhandled(q).length)), appears = lost && $('lost').hidden;
   $('lost').hidden = !lost;
   if (!lost) return;
   const sent = open().filter(q => q.sent).length + board.questions.flatMap(unhandled).length + (board.sentAxes ? 1 : 0), n = toSend();
@@ -336,7 +339,7 @@ const keepHere = () => localStorage.setItem(storeKey(), JSON.stringify({ answers
 const keptHere = () => JSON.parse(localStorage.getItem(storeKey()));
 
 function keep(change) {
-  untold = { ...untold, ...change, answers: { ...untold?.answers, ...change.answers }, comments: { ...untold?.comments, ...change.comments } };
+  untold = merge(untold, change);
   keepHere();
   tellServer();
 }
@@ -361,8 +364,9 @@ async function tellServer() {
   telling = false;
 }
 
-function usePrepared({ answers, axes, comments: list }) {
-  comments = Object.assign(Object.create(null), list);
+function usePrepared({ answers, axes, comments: kept }) {
+  comments = Object.assign(Object.create(null), kept);
+  for (const id of Object.keys(comments)) leaveComments(id, (commentId, comment) => comment);
   prepared = Object.assign(Object.create(null), answers);
   for (const id of Object.keys(prepared)) if (!prepared[id]) delete prepared[id];
   preparedAxes = axes;
@@ -379,22 +383,32 @@ function prepare(id, answer, typing = false) {
   showSend();
 }
 
-function prepareComments(id, list) {
+// Leaves only some of the comments on a question.
+function leaveComments(id, stays) {
+  comments[id] = Object.fromEntries(Object.entries(comments[id]).filter(([commentId, comment]) => stays(commentId, comment)));
+  if (!Object.keys(comments[id]).length) delete comments[id];
+}
+
+// Takes the comments that change, by id, with null for one taken away.
+function prepareComments(id, change) {
   if (sending?.threads.includes(id)) return;
-  comments[id] = list;
+  comments[id] = { ...comments[id], ...change };
+  leaveComments(id, (commentId, comment) => comment);
   failed = false;
-  keep({ comments: { [id]: list } });
+  keep({ comments: { [id]: change } });
   showThread();
   showList();
   showSend();
 }
-$('comment').addEventListener('input', e => prepareComments(selected, [...added(selected), { ...inBox(selected), text: e.target.value }]));
-// What was in the box goes up to the thread, and the box is ready for the next one.
-function addComments(id, ...list) {
-  prepareComments(id, [...added(id), ...list, blank()]);
+$('comment').addEventListener('input', e => prepareComments(selected, { [inBox(selected).id]: e.target.value ? { text: e.target.value } : null }));
+// What was in the box goes up to the thread, before any other, and the box is
+// ready for the next one.
+function addComment(id, others) {
+  const { id: box, text } = inBox(id);
+  prepareComments(id, { [box]: text.trim() ? { text, added: true } : null, ...others });
   $('comment').focus();
 }
-const removeComment = (id, { id: removed }) => prepareComments(id, removed === inBox(id).id ? [...added(id), blank()] : comments[id].filter(c => c.id !== removed));
+const removeComment = (id, comment) => prepareComments(id, { [comment.id]: null });
 
 const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 
@@ -410,11 +424,11 @@ function prepareAxes(names) {
 // Everything prepared, or only the thread of one question.
 async function send(only) {
   const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer })), threads = only ? [only] : commented().map(q => q.id);
-  const said = threads.flatMap(id => written(id).map(c => ({ question: id, ...c })));
+  const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text })));
   const show = () => { showAnswer(); showThread(); showSend(); };
   sending = { answers: answers.map(a => a.question), threads };
   show();
-  const response = await post('sends', { answers, comments: said, axes: (!only && preparedAxes) || undefined });
+  const response = await post('sends', { answers, comments: toSay, axes: (!only && preparedAxes) || undefined });
   // Once sent, the board comes back with all of it, which is what takes it out
   // of what is prepared.
   sending = null;
@@ -433,20 +447,17 @@ function update(next) {
     const here = keptHere();
     untold = here?.untold ?? null;
     // What the server has, with the changes it never got. Without its answer, what is here.
-    if (drafts) usePrepared({ ...drafts, ...untold, answers: { ...drafts.answers, ...untold?.answers }, comments: { ...drafts.comments, ...untold?.comments } });
+    if (drafts) usePrepared(merge(drafts, untold));
     else if (here) usePrepared(here);
   }
   // The server takes out what was sent by itself.
   if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
   for (const id of Object.keys(prepared)) if (!question(id) || !answerable(question(id))) delete prepared[id];
-  for (const id of Object.keys(comments)) {
-    comments[id] = comments[id].filter(c => question(id) && !question(id).thread.some(m => m.id === c.id));
-    if (!comments[id].length) delete comments[id];
-  }
+  for (const id of Object.keys(comments)) leaveComments(id, commentId => question(id) && !question(id).thread.some(m => m.id === commentId));
   tellServer();
   // Once the question on screen is decided, the next one to answer takes its
   // place, unless the user is in its thread.
-  const talking = () => question(selected).unread || inBox(selected).text || document.activeElement === $('comment');
+  const talking = () => question(selected).newReply || inBox(selected).text || document.activeElement === $('comment');
   if (!question(selected) || (was === 'open' && question(selected).state !== 'open' && !talking())) selected = (toAnswer()[0] ?? question(selected) ?? board.questions[0]).id;
   if (signature() === shown) showAnswer(); else showQuestion();
   showThread();

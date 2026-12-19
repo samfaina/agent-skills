@@ -328,57 +328,85 @@ test('a thread takes comments in any state of its question, which is then never 
 
 test('a reply marks its question as having something new until the user reads it', async () => {
   const { ok, url, grilling, page } = await begin();
-  const unread = () => page.board.questions.filter(q => q.unread).map(q => q.id);
+  const news = () => page.board.questions.filter(q => q.newReply).map(q => q.id);
   await page.comment('when', 'Why?');
   const { send } = await ok(['wait', grilling]);
-  assert.deepEqual(unread(), []);
+  assert.deepEqual(news(), []);
   // The agent can also write first.
   await ok(['publish', grilling], { send, replies: [{ question: 'when', text: 'Because' }, { question: 'lost', text: 'Shall I draw it?' }] });
-  await page.until(() => unread().length === 2);
+  await page.until(() => news().length === 2);
   assert.equal((await page.read('when')).status, 200);
-  await page.until(() => unread().length === 1);
+  await page.until(() => news().length === 1);
   // It is kept for a page that opens later.
-  assert.deepEqual((await openPage(url)).board.questions.map(q => q.unread), [false, false, true]);
+  assert.deepEqual((await openPage(url)).board.questions.map(q => q.newReply), [false, false, true]);
   assert.equal((await page.read('nope')).status, 409);
   // Only the user reads.
   assert.equal((await fetch(new URL('/read', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"question":"lost"}' })).status, 403);
   await ok(['publish', grilling], { replies: [{ question: 'when', text: 'And more' }] });
-  await page.until(() => unread().length === 2);
+  await page.until(() => news().length === 2);
 });
 
 test('sending one thread leaves everything else prepared as it was', async () => {
   const { ok, grilling, page } = await begin();
-  const [a, b, c] = ['Why?', 'And if it breaks?', 'Who?'].map(text => ({ id: randomUUID(), text })), half = { id: randomUUID(), text: 'And th' };
+  const why = { text: 'Why?', added: true }, breaks = { text: 'And if it breaks?' }, half = { text: 'And th' };
   const rest = { answers: { when: { option: 'A' } }, axes: ['Cost'] };
-  await page.prepare({ ...rest, comments: { when: [a, b] } });
-  await page.prepare({ comments: { who: [c, half], nope: [a] } });
-  assert.deepEqual(await page.prepared(), { ...rest, comments: { when: [a, b], who: [c, half] } });
-  // The last one is the box, also while it is empty.
-  const empty = { id: randomUUID(), text: '' };
-  await page.prepare({ comments: { who: [c, empty] } });
-  assert.deepEqual((await page.prepared()).comments.who, [c, empty]);
-  // Taking one away tells the ones that stay.
-  await page.prepare({ comments: { who: [half] } });
-  assert.deepEqual((await page.prepared()).comments.who, [half]);
+  await page.prepare({ ...rest, comments: { when: { c1: why }, who: { c3: half }, nope: { c4: why } } });
+  // Another browser adds to the same thread, and takes away only what it says.
+  await page.prepare({ comments: { when: { c2: breaks, c5: half } } });
+  await page.prepare({ comments: { when: { c5: null } } });
+  assert.deepEqual(await page.prepared(), { ...rest, comments: { when: { c1: why, c2: breaks }, who: { c3: half } } });
 
-  await page.send([], undefined, [a, b].map(comment => ({ question: 'when', ...comment })));
-  assert.deepEqual(await page.prepared(), { ...rest, comments: { who: [half] } });
+  await page.send([], undefined, [{ question: 'when', id: 'c1', text: why.text }, { question: 'when', id: 'c2', text: breaks.text }]);
+  assert.deepEqual(await page.prepared(), { ...rest, comments: { who: { c3: half } } });
   const { answers, comments, axes } = await ok(['wait', grilling]);
   assert.deepEqual([answers, comments.map(c => c.text), axes], [[], ['Why?', 'And if it breaks?'], undefined]);
   assert.equal(page.question('when').sent, null);
   // The page can be late to tell what it had before the send.
-  await page.prepare({ comments: { when: [a, b, c] } });
-  assert.deepEqual((await page.prepared()).comments, { when: [c], who: [half] });
-  await page.prepare({ comments: { when: null, who: [{ ...half, text: ' ' }] } });
+  await page.prepare({ comments: { when: { c1: why, c6: half } } });
+  assert.deepEqual((await page.prepared()).comments, { when: { c6: half }, who: { c3: half } });
+  await page.prepare({ comments: { when: { c6: null }, who: { c3: { text: ' ' } } } });
   assert.deepEqual(await page.prepared(), { ...rest, comments: {} });
   assert.doesNotMatch(JSON.stringify(await ok(['show', grilling])), /And th/);
+});
+
+test('what the user is writing on a foreseen question keeps it from being dropped', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  await page.prepare({ comments: { lost: { c1: { text: 'Is this nee' } } } });
+  assert.match(await refused(['publish', grilling], { drop: ['lost'] }), /"lost".*comment/);
+  await page.prepare({ comments: { lost: { c1: null } } });
+  await ok(['publish', grilling], { drop: ['lost'] });
+});
+
+test('reading a thread loses nothing that arrives at the same time', async () => {
+  const { ok, url, grilling, page } = await begin();
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'Shall I draw it?' }] });
+  // The rest of the request comes after the user has sent something else.
+  const reading = request(new URL('/read', url), { method: 'POST', headers: { 'content-type': 'application/json', origin: new URL(url).origin } });
+  const answered = new Promise((resolve, reject) => reading.on('response', response => resolve(response.resume().statusCode)).on('error', reject));
+  reading.write('{"question":');
+  await sleep(200);
+  assert.equal((await page.comment('when', 'Yes')).status, 200);
+  reading.end('"when"}');
+  assert.equal(await answered, 200);
+  assert.deepEqual((await ok(['show', grilling])).questions[0].thread.map(m => m.text), ['Shall I draw it?', 'Yes']);
+});
+
+test('a comment without a reply keeps a grilling with everything decided in the list', async () => {
+  const { ok, grilling, page } = await begin({ ...returns, questions: [who] });
+  await page.send([{ question: 'who', option: 'A' }]);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  assert.deepEqual(await ok(['list']), []);
+  await page.comment('who', 'Guests too?');
+  assert.deepEqual((await ok(['list'])).map(g => [g.grilling, g.open]), [[grilling, 0]]);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, replies: [{ question: 'who', text: 'Yes' }] });
+  assert.deepEqual(await ok(['list']), []);
 });
 
 test('a reply can bring a drawing, in SVG', async () => {
   const { ok, refused, grilling, page } = await begin();
   const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><text x="2" y="12">A &amp; B</text></svg>';
   const replies = drawing => ({ replies: [{ question: 'when', text: 'Like this:', drawing }] });
-  for (const bad of ['', 3, 'a picture', '<p>Hi</p>', '<svg viewBox="0 0 40 20"></svg>', '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>', drawing.replace('</svg>', '')]) {
+  for (const bad of ['', 3, 'a picture', '<p>Hi</p>', '<svg viewBox="0 0 40 20"></svg>', '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>', drawing.replace('0 0 40 20', '0 0 40'), drawing.replace('</svg>', '')]) {
     assert.match(await refused(['publish', grilling], replies(bad)), /"when".*drawing.*svg/i, String(bad));
   }
   await ok(['publish', grilling], replies(`\n${drawing}\n`));
@@ -820,7 +848,7 @@ test('a grilling is resumed from another worktree, with what was decided, sent a
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   // The session ends with a send read and not handled, and something prepared.
   await page.send([{ question: 'who', text: 'Anyone, with the email' }]);
-  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'], comments: { when: [{ id: 'c1', text: 'And if' }] } };
+  const unhandled = await ok(['wait', grilling]), drafts = { answers: { name: { option: 'A' }, lost: { text: 'The carr' } }, axes: ['Cost'], comments: { when: { c1: { text: 'And if' } } } };
   assert.equal((await page.prepare(drafts)).status, 200);
   page.close();
   await opened();
@@ -1007,7 +1035,16 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   await other.click('[data-option=A]');
   await until(async () => (await draftsAt(url)).answers.when.option === 'A', 'the server to keep the other answer');
   await kept('Anyone');
+  await other.click('#comment');
+  await other.type('From the other');
+  await until(async () => (await draftsAt(url)).comments.when, 'the server to keep the comment');
   await other.close();
+  await user.click('[data-key=when]');
+  await user.click('#comment');
+  await user.type('From this one');
+  await until(async () => Object.keys((await draftsAt(url)).comments.when).length === 2, 'the server to keep both comments');
+  await user.click('[data-key=who]');
+  await user.click('#own');
 
   // What the server didn't get is in the browser, and gets to the server later.
   await user.read(() => { window.fetch = () => Promise.reject(new TypeError()); });
@@ -1018,13 +1055,13 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   await user.type('And if th');
   await user.read(() => { window.old = true; setTimeout(() => location.reload()); });
   await user.until(() => !window.old && document.querySelector('#own'));
-  await ready(user, 4);
+  await ready(user, 6);
   assert.equal(await user.read(() => document.querySelector('[data-option=A]').getAttribute('aria-pressed')), 'true');
   await user.click('[data-key=who]');
   assert.equal(await own(user), 'Anyone with the email');
   assert.deepEqual(await user.read(() => [document.querySelector('.pending p').textContent, document.querySelector('#comment').value]), ['And guests?', 'And if th']);
   await kept('Anyone with the email');
-  await until(async () => (await draftsAt(url)).comments.who?.length === 2, 'the server to keep the comments');
+  await until(async () => Object.keys((await draftsAt(url)).comments.who ?? {}).length === 2, 'the server to keep the comments');
 
   // Two tabs show the same, so neither writes an old text over the other's. A frame is as good as a tab.
   await user.read(() => document.body.append(Object.assign(document.createElement('iframe'), { src: '/' })));
@@ -1039,11 +1076,12 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   // Resumed in a browser that never saw the board.
   await until(async () => !(await listening(url)), 'the server to stop');
   const back = await visit('new', (await ok(['open', grilling])).url);
-  await ready(back, 4);
+  await ready(back, 6);
+  assert.deepEqual(await back.read(() => [document.querySelector('.pending p').textContent, document.querySelector('#comment').value]), ['From the other', 'From this one']);
   await back.click('.send');
   const send = await ok(['wait', grilling]);
   assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'A'], ['who', 'A']]);
-  assert.deepEqual(send.comments.map(c => [c.question, c.text]), [['who', 'And guests?'], ['who', 'And if th']]);
+  assert.deepEqual(send.comments.map(c => [c.question, c.text]), [['when', 'From the other'], ['when', 'From this one'], ['who', 'And guests?'], ['who', 'And if th']]);
   // What was sent is no longer prepared.
   await until(async () => { const { answers, comments } = await draftsAt(url); return !Object.keys({ ...answers, ...comments }).length; }, 'the server to forget what was sent');
 });
@@ -1102,7 +1140,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   await shows('#thread', 'Shall I draw it?');
   assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .message')].map(m => m.textContent)), ['YouWhy B?', 'You<b>And</b> if it breaks?', 'YouWho pays?', 'AgentThe carrier pays. Shall I draw it?']);
   await user.until(() => document.querySelector('[data-key=when] [role=img]').ariaLabel === 'Answered, not sent');
-  assert.equal((await ok(['show', grilling])).questions[0].unread, false);
+  assert.equal((await ok(['show', grilling])).questions[0].newReply, false);
 
   // A drawing is only an image: nothing in it acts on the board.
   await user.click('[data-key=draw]');
@@ -1224,6 +1262,11 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   idle.kill();
   await shows('#status', 'No agent is connected');
   assert.equal(await warned(), false);
+  // Unless they still have something to say.
+  await user.click('#comment');
+  await user.type('Wait');
+  await gone();
+  await shows('#lost', 'Prepared and not sent: 1');
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {

@@ -114,7 +114,7 @@ EOF
 - `send` says this send is handled. Its questions are then decided, and the ones that waited only for them open as the next round.
 - `replies` answers the comments, as [Threads](#threads) says.
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
-- `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on stays: when it opens, let them decide whether it still matters.
+- `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
 - An answer in the user's own words may leave something unsettled, or ask you something. Reply in its thread, and ask what is missing in a new question that depends on it.
 
@@ -159,4 +159,4 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open or foreseen. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
+Then [wait for a send](#4-wait-for-a-send) and go on from there, or [close](#6-close) when nothing is open or foreseen and every comment has its reply: one that doesn't has a `progress` in its thread. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.

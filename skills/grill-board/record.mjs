@@ -19,6 +19,9 @@ function onlyFields(what, value, allowed, why = '') {
 }
 
 const find = (record, id) => record.questions.find(q => q.id === id);
+function onBoard(record, id) {
+  return find(record, id) ?? refuse(`Question "${id}" isn't on the board.`);
+}
 const stateOf = question => question.decision ? 'decided' : question.round ? 'open' : 'foreseen';
 const idsIn = (record, state) => record.questions.filter(q => stateOf(q) === state).map(q => q.id);
 
@@ -122,15 +125,13 @@ export function send(before, input) {
 // the agent replies. Nothing in a thread decides its question. A comment is in
 // its thread as soon as it is sent, and says in which send it goes.
 function addComment(record, sent, comment) {
-  const { question: id, id: commentId, text } = comment ?? {};
-  const question = find(record, id);
-  if (!question) refuse(`Question "${id}" isn't on the board.`);
+  const { question: id, id: commentId, text } = comment ?? {}, question = onBoard(record, id);
   if (!isText(commentId) || !isText(text)) refuse(`A comment on question "${id}" needs an id and a text.`);
-  if (isSent(record, commentId)) refuse('That comment was already sent.');
+  if (isCommentSent(record, commentId)) refuse('That comment was already sent.');
   question.thread.push({ id: commentId, from: 'user', text: text.trim(), send: sent.id });
 }
 
-export const isSent = (record, commentId) => record.questions.some(q => q.thread.some(m => m.id === commentId));
+export const isCommentSent = (record, commentId) => record.questions.some(q => q.thread.some(m => m.id === commentId));
 const commentsIn = (record, s) => record.questions.flatMap(question => question.thread.filter(m => m.send === s.id).map(({ text }) => ({ question, text })));
 
 function handle(record) {
@@ -250,25 +251,24 @@ function rate(record, ratings, changedAxes) {
 
 // The page shows a drawing as an image, so that nothing in it can act on the
 // board, and an image needs the namespace and its own proportions.
-const isDrawing = value => isText(value) && /^<svg\s[^>]*>.*<\/svg>$/s.test(value.trim()) && [/\sxmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/, /\sviewBox=["']/].every(needed => needed.test(value.match(/<svg[^>]*>/)[0]));
+const isDrawing = value => isText(value) && /^<svg\s[^>]*>.*<\/svg>$/s.test(value.trim())
+  && [/\sxmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/, /\sviewBox=["']\s*(-?[\d.]+[\s,]+){3}[\d.]+\s*["']/].every(needed => needed.test(value.match(/<svg[^>]*>/)[0]));
 
 function reply(record, input) {
   onlyFields('A reply', input, ['question', 'text', 'drawing'], ONLY_THE_USER);
-  const { question: id, text, drawing } = input, question = find(record, id);
-  if (!question) refuse(`You can't reply in question "${id}": it isn't on the board.`);
+  const { question: id, text, drawing } = input, question = onBoard(record, id);
   if (!isText(text)) refuse(`Your reply in question "${id}" needs a text.`);
   if (drawing !== undefined && !isDrawing(drawing)) refuse(`Your reply in question "${id}": its drawing must be a whole <svg>, with xmlns="http://www.w3.org/2000/svg" and a viewBox.`);
   // Before the comments it hasn't read yet.
-  const unread = question.thread.findIndex(m => m.send && !record.sends.find(s => s.id === m.send).taken);
-  question.thread.splice(unread < 0 ? question.thread.length : unread, 0, { id: randomUUID(), from: 'agent', text: text.trim(), ...(drawing && { drawing: drawing.trim() }) });
-  question.unread = true;
+  const untaken = question.thread.findIndex(m => m.send && !record.sends.find(s => s.id === m.send).taken);
+  question.thread.splice(untaken < 0 ? question.thread.length : untaken, 0, { id: randomUUID(), from: 'agent', text: text.trim(), ...(drawing && { drawing: drawing.trim() }) });
+  question.newReply = true;
 }
 
 // The user has seen what was new in the thread.
 export function read(before, { question: id } = {}) {
-  const record = structuredClone(before), question = find(record, id);
-  if (!question) refuse(`Question "${id}" isn't on the board.`);
-  question.unread = false;
+  const record = structuredClone(before);
+  onBoard(record, id).newReply = false;
   return record;
 }
 
@@ -300,7 +300,7 @@ export function publish(before, input) {
   }
   for (const given of questions) {
     const old = find(record, given?.id), question = readQuestion(given, old);
-    if (!old) record.questions.push({ number: ++record.lastNumber, round: null, decision: null, thread: [], unread: false, ...question });
+    if (!old) record.questions.push({ number: ++record.lastNumber, round: null, decision: null, thread: [], newReply: false, ...question });
     else if (stateOf(old) === 'foreseen') Object.assign(old, question);
     else refuse(`Question "${question.id}" was already asked. Ask what is missing in a new question.`);
   }
@@ -331,10 +331,11 @@ export function summary(before, after) {
   return { opened, open: idsIn(after, 'open'), foreseen: idsIn(after, 'foreseen') };
 }
 
-// A grilling in the list, from its view. It is unfinished while it has something to decide.
+// A grilling in the list, from its view. It is unfinished while it has something
+// to decide or a comment without a reply.
 export function listed({ title, questions }) {
   const count = state => questions.filter(q => q.state === state).length, open = count('open'), foreseen = count('foreseen');
-  return { title, decided: count('decided'), open, foreseen, unfinished: open + foreseen > 0 };
+  return { title, decided: count('decided'), open, foreseen, unfinished: open + foreseen > 0 || questions.some(q => q.thread.some(m => m.progress)) };
 }
 
 // A round is finished when nothing in it is open. One that ends with nothing
