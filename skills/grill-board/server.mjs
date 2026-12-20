@@ -15,9 +15,9 @@ const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'serv
 const idleAfter = Number(process.env.GRILL_BOARD_IDLE_SECONDS || 30 * 60) * 1000;
 const POLL = 20_000;
 // How long the agent can go without a command before it counts as gone: with a
-// send to work on, and with nothing to do but wait for one. While a subagent
-// builds a prototype it has nothing to say, so only the end of its session tells,
-// when the session is known.
+// send to work on, and with nothing to do but wait for one. While it
+// waits for a subagent, such as one that builds a prototype, it has nothing to say,
+// so only the end of its session tells, when the session is known.
 const silence = Number(process.env.GRILL_BOARD_SILENCE_SECONDS) * 1000;
 const SILENCE = { working: silence || 10 * 60_000, idle: silence || 2 * 60_000 };
 

@@ -73,6 +73,14 @@ When the agent replies to an answer, the thread shows the answer too, before the
 
 When the agent writes in a thread, its question gets a message icon beside its state, and its round says how many have one. The footer also says it in every view, and takes you to the first one. Once you open the question the icon goes, and the new messages stay marked until you go to another question.
 
+## Looking things up
+
+The agent doesn't ask you for anything it can look up, in the repo or on the web. Subagents do it, and give back only the conclusion, its source and what they couldn't confirm, so what they read never fills the session that runs the grilling. In a harness without subagents, the agent of the grilling looks it up itself.
+
+Only what depends on the fact waits for it. You get the rest of the round meanwhile, and the question appears when the fact arrives. If you asked in a thread, a reply says that it is being looked up, and another gives you the answer. A question the agent had foreseen can leave the list until then: a reply in the thread of one it came from says so.
+
+Nothing is left in your repo. If you want to keep what was found, ask for it, and Matt's `research` writes it in a file there.
+
 ## Prototypes
 
 When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board.

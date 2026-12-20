@@ -390,11 +390,11 @@ Start Claude Code in `<board-sandbox>`, with `agent-skills` at the version under
 1. Run this, and answer that terms and ADRs are written in the repo:
 
    ```
-   /grill-board A web page where people try kitbag's helpers in the browser, with nothing to install. Keep it short: five questions at most. I want to decide at least what the page looks like and where it is published.
+   /grill-board A web page where people try kitbag's helpers in the browser, with nothing to install. Keep it short: five questions at most. I want to decide at least what the page looks like and where it is published, going by what each place gives for free today.
    ```
 
-2. In the thread of the question about where it is published, comment "go with the one you recommend", without picking an option, and send only that thread. If it is still a foreseen question, its thread takes comments too.
-3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, write in the box of the question one thing you want to see in it, such as an example with an empty result, and send it. If it is still a foreseen question, first answer what it waits for. While a subagent builds it, comment on another question and send that too.
+2. If the question about where it is published isn't on the board yet, wait for it: what each place gives for free has to be looked up. In its thread, comment "go with the one you recommend", without picking an option, and send only that thread. If it is still a foreseen question, its thread takes comments too.
+3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, write in the box of the question one thing you want to see in it, such as an example with an empty result, and send it. If it is still a foreseen question, first answer what it waits for. While a subagent builds it, ask on another question, in a comment, what share of the browsers in use today can load JavaScript modules, and send that too.
 4. Ask for one change on one variant, such as a larger title, and look at the terminal while it is made. In the next version, accept a variant.
 5. Take the question about where it is published to a grilling of its own. If the agent asks about questions that depend on it, answer that they stay.
 6. Answer some of what is left, or none. If the agent proposes an ADR, discard it. Then finish from the board, and answer **yes** when it asks whether to keep the prototype on a branch.

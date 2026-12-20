@@ -5,7 +5,7 @@
 //   node board.mjs publish <grilling> [file]   Publish questions, and that a send is handled
 //   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds. If the user pauses, say so
 //   node board.mjs report <grilling> [file]    Tell the user what you are doing with the send you read
-//   node board.mjs building <grilling> [file]  The same, and that a subagent builds a prototype: until the send is handled, your silence isn't taken for leaving while your session is known to be open
+//   node board.mjs building <grilling> [file]  The same, and that a subagent builds a prototype, or finds a fact the send waits for: until the send is handled, your silence isn't taken for leaving while your session is known to be open
 //   node board.mjs show <grilling>             Print every question with its state and its answer
 //   node board.mjs show <grilling>/q<number>   Print what was stored of a split-off question, to start its grilling
 //   node board.mjs list                        Print this repo's unfinished grillings, the last one used first, and the split-off questions with none yet

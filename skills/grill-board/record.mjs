@@ -428,7 +428,8 @@ export function take(before) {
 }
 
 // What the agent says it is doing with the send it has taken. With `building`, it
-// has left a prototype to a subagent, and that holds until the send is handled.
+// waits for a subagent, such as one that builds a prototype, and that holds until
+// the send is handled.
 export function report(before, { text, building = false } = {}) {
   const record = structuredClone(before), next = firstUnhandled(record);
   if (!next?.taken) refuse('You have no send to report on. Read one first, with wait.');
