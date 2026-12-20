@@ -661,6 +661,45 @@ test('a subagent goes with the session that closes, and the next one is not take
   assert.equal(page.board.connected, true);
 });
 
+test('what a subagent left over from another session says does not make that session the one at work', async () => {
+  const { env, ok, grilling, page, first } = await beginBuilding(), old = env.CLAUDE_PID;
+  session(env);
+  await ok(['open', grilling]);
+  await ok(['wait', grilling]);
+  await ok(['building', grilling], 'Building it again');
+  const now = env.CLAUDE_PID;
+  env.CLAUDE_PID = old;
+  await ok(['report', grilling], 'Still on the old one');
+  env.CLAUDE_PID = now;
+  first.close();
+  await sleep(3500);
+  assert.deepEqual([page.board.connected, page.question('form').progress], [true, 'working']);
+});
+
+test('a session that comes back from a pause while its subagent builds goes on with the send it had', async () => {
+  const board = await beginBuilding(), { ok, grilling, page, send } = board;
+  await page.pause();
+  await ok(['open', grilling]);
+  await ok(['building', grilling], 'Still building');
+  await page.until(b => !b.paused && b.working?.text === 'Still building');
+  await sleep(3500);
+  assert.equal(page.board.connected, true);
+  await ok(['publish', grilling], { send, prototypes: [{ question: 'form', file: draw(board, 'First'), variants, note: 'Both.' }] });
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+});
+
+test('with a prototype left to build and no send in hand, the agent is there while it waits for the next one', async () => {
+  const board = await beginBuilding(), { ok, refused, grilling, page, send } = board;
+  await ok(['publish', grilling], { send, replies: [{ question: 'form', text: 'With which data?' }] });
+  assert.match(await refused(['building', grilling], 'Building it'), /no send/i);
+  const waiting = ok(['wait', grilling, '6']);
+  await sleep(3500);
+  assert.equal(page.board.connected, true);
+  await ok(['publish', grilling], { prototypes: [{ question: 'form', file: draw(board, 'First'), variants, note: 'Both.' }] });
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+  assert.equal(await waiting, null);
+});
+
 test('with no session to watch, a subagent keeps the agent at work by saying how it goes', async () => {
   const { ok, grilling, page } = await beginBuilding(false);
   for (const text of ['One', 'Two', 'Three']) {
@@ -2097,7 +2136,7 @@ test('what is sent about a prototype says where its last version is, for a subag
   const change = (text, version) => ({ id: randomUUID(), question: 'form', text, on: { version, variant: 'B' } });
   await page.send([], undefined, [change('Bigger total', 1)]);
   const first = await ok(['wait', grilling]);
-  assert.deepEqual(first.lastVersions.map(v => [v.question, v.version]), [['form', 1]]);
+  assert.deepEqual(first.lastVersions.map(({ file, ...version }) => version), [{ question: 'form', version: 1, variants: [{ key: 'A', title: 'One page' }, { key: 'B', title: 'Step by step' }] }]);
   // It works on a copy, and the board keeps the version it came from.
   const copy = join(board.root, 'copy.html');
   writeFileSync(copy, readFileSync(first.lastVersions[0].file, 'utf8').replace('First', 'First, bigger'));
@@ -2194,7 +2233,7 @@ test('a prototype is a page of its own, unless the user asks for it inside the r
   // Its code is in the real page, so there is no file of it.
   await page.comment('form', 'Bigger');
   const { send: asked, lastVersions } = await ok(['wait', grilling]);
-  assert.deepEqual(lastVersions, [{ question: 'form', version: 2, url: inApp.url }]);
+  assert.deepEqual(lastVersions, [{ question: 'form', version: 2, url: inApp.url, variants: [{ key: 'A', title: 'One page' }, { key: 'B', title: 'Step by step' }] }]);
   await ok(['publish', grilling], { send: asked, replies: [{ question: 'form', text: 'Right' }] });
 });
 

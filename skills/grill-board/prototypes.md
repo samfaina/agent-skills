@@ -16,7 +16,7 @@ Load Matt's `prototype`, under that name or as `mattpocock-skills:prototype`. It
 
 ## A new version
 
-Work on a copy of the file of the last one, which is the board's own. Go through every change in the brief. One with a variant is about that one alone, and one without is about all of them. What nobody asked to change stays as it was.
+Work on a copy of the file of the last one, which is the board's own. One inside the real page has no such file: change it where it is. Go through every change in the brief. One with a variant is about that one alone, and one without is about all of them. One asked for on an earlier version may already be made. What nobody asked to change stays as it was.
 
 ## Look at it
 
@@ -24,7 +24,7 @@ Before you give it back, see every variant in a browser, at 600 and at 1,100 pix
 
 ## Say how it goes
 
-As you move on to something else, and at least every few minutes, tell the user what you are on, in one line of up to 80 characters in the language of the board. Run it from the folder the user is working in:
+As you move on to something else, and at least every few minutes, tell the user what you are on, which also says that somebody is there: one line of up to 80 characters, in the language of the board. Run it from the folder the user is working in:
 
 ```bash
 node <this file's folder>/board.mjs report <grilling> <<'EOF'

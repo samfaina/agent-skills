@@ -117,7 +117,7 @@ On 0.13.0, `qwen3.8` with a 128k context was too slow for either role ([#107](ht
 
 ## The board
 
-- [ ] `node --test testing/grill-board-test.mjs` passes, with no test skipped. It runs `grill-board`'s real server with a temporary home folder and a scripted agent in place of the model, with no network, and takes about a minute. The tests whose name starts with "in a browser" drive the page in a headless browser. Without one they are skipped, and the summary counts them under `skipped`.
+- [ ] `node --test testing/grill-board-test.mjs` passes, with no test skipped. It runs `grill-board`'s real server with a temporary home folder and a scripted agent in place of the model, with no network, and takes a minute or two. The tests whose name starts with "in a browser" drive the page in a headless browser. Without one they are skipped, and the summary counts them under `skipped`.
 
 ## Automated runs
 

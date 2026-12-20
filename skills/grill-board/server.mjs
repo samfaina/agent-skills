@@ -118,12 +118,12 @@ function agentView() {
 }
 
 // A send that can ask for a new version of a prototype says where the last one is,
-// so that whoever builds it needs nothing else from the record.
+// so that the agent doesn't have to read the whole record for it.
 function withLastVersions(sent) {
   const ids = [...sent.comments, ...sent.reopens].map(({ question }) => question);
   const lastVersions = agentView().questions.filter(q => ids.includes(q.id) && lastVersion(q.prototype)).map(({ id, prototype }) => {
-    const { version, file, url } = lastVersion(prototype);
-    return { question: id, version, ...(url ? { url } : { file }) };
+    const { version, file, url, variants } = lastVersion(prototype);
+    return { question: id, version, ...(url ? { url } : { file }), variants };
   });
   return { ...sent, ...(lastVersions.length && { lastVersions }) };
 }
@@ -227,7 +227,8 @@ const routes = {
   'POST /agent/report': async (request, response) => {
     const input = await readJson(request);
     const reported = report(record, input);
-    worker = sessionOf(request);
+    // One whose session went and left a subagent behind doesn't take over from the one at work.
+    if (!isHere(worker)) worker = sessionOf(request);
     save(reported);
     json(response, 200, view(record, agent).working);
   },

@@ -109,7 +109,7 @@ What the user and the agent say about one question of a grilling, beside it. The
 _Avoid_: chat, conversation, discussion
 
 **Prototype**:
-Throwaway work the user looks at to decide one question of a grilling, shown on the board and built with Matt Pocock's `prototype`. The agent can propose it, but builds it only once the user asks for it on the board. A subagent builds it, and each version of it, from a brief that the agent of the grilling writes. It changes in versions, until the user accepts one of its variants or discards it.
+Throwaway work the user looks at to decide one question of a grilling, shown on the board and built with Matt Pocock's `prototype`. The agent can propose it, but builds it only once the user asks for it on the board. A subagent builds each version of it, where the harness has them, from a brief that the agent of the grilling writes. It changes in versions, until the user accepts one of its variants or discards it.
 _Avoid_: mockup, demo, preview
 
 **Directions**:

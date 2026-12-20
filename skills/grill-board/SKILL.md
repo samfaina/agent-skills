@@ -107,11 +107,11 @@ Looking for who pays the carrier today
 EOF
 ```
 
-It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text. While a subagent builds a [prototype](#prototypes), `building` covers you instead.
+It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text. While a subagent builds a [prototype](#prototypes), step 1 there covers you instead.
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. `lastVersions` says where the last version of a prototype is, when the user commented on its question or reopened it. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. `lastVersions` gives the last version of a prototype, with its `file` or `url` and its `variants`, when the user commented on its question or reopened it. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -164,13 +164,17 @@ When seeing it would settle a question better than reading about it, propose a p
 
 **A subagent builds it, and each new version of it**, so that the code and the images stay out of your context, which the rest of the grilling needs. You decide what to ask it for, and publish what it gives back:
 
-1. Say that it is being built, with `building` in place of the first `report`. From then on you aren't taken for gone, however long it takes, until you handle the send:
+1. Say that it is being built, with `building` in place of the first `report`:
 
    ```bash
    node <this skill's folder>/board.mjs building <grilling> <<'EOF'
    Building the two return forms
    EOF
    ```
+
+   From then on, in Claude Code, you aren't taken for gone until you handle the send, however long it takes. In any other harness the board can't tell that your session is still open, so it goes by what the subagent reports every few minutes.
+
+   With no send in hand, such as when you build one that was asked for earlier, `building` is refused. Keep a `wait` running instead, which tells the board that you are there, and say `building` if a send comes before the subagent ends.
 
 2. Start one subagent for each prototype, with a [brief](#the-subagents-brief). Where it runs in the background, as in Claude Code, get the rest of the send ready and end your turn: it wakes you when it ends. Wait for it and not for the next send, which stays in the queue until this one is handled.
 3. It gives back the path of the file, its variants, the note for the user, and what it couldn't do and why. Publish that as it is, **without opening the file**. When it couldn't do something that the user asked for, see whether it needs a reply as well.
@@ -208,7 +212,7 @@ The subagent saw nothing of the grilling, whether it builds the first version or
 - **What the user wants to see**, in their own words: their `directions`, which come beside `build`, and their `comments` on that question. Directions decide nothing, and in the thread they are a message with `directionsIn`, the id of the send, which asks for no reply. Comments still need theirs, from you.
 - **Where to see what the app looks like:** the files with its styles and a page like this one, or the address where it runs.
 - **Whether it goes [inside the real page](#inside-the-real-page)**, which is only when the send has `inPage`.
-- **For a new version**, all of the above and also the file of the last one, which the send gives in `lastVersions`, its variants, and **every change asked for**, in the user's words and with the variant it is about.
+- **For a new version**, all of the above and also the file of the last one and its variants, which the send gives in `lastVersions`, and **every change asked for**, in the user's words and with the version and the variant it is about. One inside the real page has no file: give its address and the files it touched.
 
 #### Inside the real page
 
@@ -299,7 +303,7 @@ Paths in `file` start at the root of the repo. Don't commit any of it: the user 
 
 ### Pause
 
-`{ "paused": true }` means that the user leaves the grilling for another day. Nothing has changed, and what they sent is kept. Don't wait again: tell them in one line that `/grill-board <name>` goes on with it, and end your turn. If they come back in this same session, run `open` and wait.
+`{ "paused": true }` means that the user leaves the grilling for another day. Nothing has changed, and what they sent is kept. Don't wait again: tell them in one line that `/grill-board <name>` goes on with it, and end your turn. If they come back in this same session, run `open` and wait. With a send still in hand, such as while a subagent builds a prototype, say `building` again and go on with that send and that subagent, with no `wait`.
 
 ## 6. Finish
 
@@ -367,7 +371,7 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-A question whose `prototype` has the `state` `asked` waits for one that the other session didn't build: [have it built](#prototypes) from its `directions`, if it has any, and the thread. One that another session built changes like any other, from the `file` of its last version. One inside the real page has a `url` instead, and its code may be in another worktree.
+A question whose `prototype` has the `state` `asked` waits for one that the other session didn't build: [have it built](#prototypes) from its `directions`, if it has any, and the thread. One that another session built changes like any other, from the `file` of its last version. One inside the real page has a `url` instead, and its code may be in another worktree: find which files hold it, for the [brief](#the-subagents-brief).
 
 Then [wait for a send](#4-wait-for-a-send) and go on from there. When nothing is open and nothing sent is left to handle, [propose finishing](#5-handle-the-send) too. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
 
