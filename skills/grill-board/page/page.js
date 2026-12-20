@@ -212,29 +212,37 @@ function origin(q) {
     to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')));
 }
 
-// Why each option is recommended, or isn't. Each text starts with what it is.
+// Why each option is recommended, or isn't, and what the user said of theirs. Each text starts with what it is.
 const part = (name, text) => text && h('span', { class: name }, h('strong', {}, t(name)), ' ', text);
 const reasons = (q, o) => h('span', { class: 'reasons' }, o.key === q.recommended ? [part('why', q.why), part('weakPoint', q.weakPoint), part('wouldChange', q.wouldChange)] : part('whyNot', o.whyNot));
 const rating = ([axis, value]) => h('span', { class: `rating r-${value}`, title: t(value) }, axis, h('span', { role: 'img', 'aria-label': t(value) }, h('i'), h('i'), h('i')));
 const ratings = o => Object.keys(o.ratings).length > 0 && h('span', { class: 'ratings' }, Object.entries(o.ratings).map(rating));
 
+// The option that an answer picks, if any. A variant accepted is one only if it
+// is still called the same, since the options can change.
+const optionIn = (q, given) => given?.option ?? (given?.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key);
+
 let filled = null;
 function showQuestion() {
   const another = filled !== selected;
   filled = selected;
-  const q = question(selected), given = q.decision ?? (q.state === 'open' && !isAboutPrototype(q.sent) ? q.sent : null), locked = !answerable(q);
+  const q = question(selected), locked = !answerable(q);
+  // What the user answered is the card of its option or, with none, one of its own before
+  // them. Either says whether it is decided or on its way, even as the question is being reopened.
+  const given = q.decision ?? (isAnswer(q.sent) ? q.sent : null), picked = optionIn(q, given), state = q.decision ? 'decided' : q.progress;
+  const yours = () => h('div', { class: 'yours' }, h('span', {}, h('strong', {}, t('yourAnswer')), h('span', { class: 'words' }, words(q, given))), icon(state, t(state)));
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepareAnswer(q.id, { option: prepared[q.id]?.option === o.key ? null : o.key }) },
-    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), locked && icon('locked'));
+    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && part('yourNuance', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
   fill('ask',
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
   fill('answers',
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
-      : [given && h('p', { class: `given ${q.state}` }, icon(q.progress ?? 'decided', t(q.progress ?? 'decided')), words(q, given)),
+      : [q.state === 'open' && q.sent && !given && !isAboutPrototype(q.sent) && h('p', { class: 'given' }, icon(q.progress, t(q.progress)), words(q, q.sent)),
         q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
         ...(q.split ? apartLines(q) : []),
         q.previous && h('p', { class: 'previous' }, t('previous', { answer: q.previous })),
         q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
-        h('div', { class: 'options' }, q.options.map(option))]);
+        h('div', { class: 'options' }, given && !picked && yours(), q.options.map(option))]);
   // The box the user types in stays the same one while they can type in it. A new
   // one would lose the cursor, what can be undone and a letter half composed.
   if (another || locked || !$('own')) {
@@ -256,7 +264,7 @@ function showQuestion() {
 
 // What changes in the question while it is being answered.
 function showAnswer() {
-  const q = question(selected), given = q.decision ?? q.sent ?? prepared[q.id], chosen = given?.option ?? (given?.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key);
+  const q = question(selected), chosen = optionIn(q, q.decision ?? q.sent ?? prepared[q.id]);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
   if ($('own')) {
@@ -411,6 +419,7 @@ const signature = () => JSON.stringify([selected, isClosed(), { ...question(sele
 // ── The thread ── What was said about the question, what the user adds before
 // sending it, and the box they write in, which stays the same one. With a
 // prototype, the user says whether each comment is about the question or about it.
+// An answer that the agent replied to is there too, as an answer.
 const onWhat = on => on ? `v${on.version} · ${on.variant ?? t('aboutAll')}` : null;
 function aimOf(q) {
   const box = inBox(q.id), last = lastVersion(q.prototype);
@@ -466,8 +475,8 @@ function showThread() {
 }
 
 const message = (m, q, isFresh) => h('div', { class: `message by-${m.from}${isFresh ? ' fresh' : ''}`, 'data-message': m.id },
-  h('b', {}, t(m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
-  m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
+  h('b', {}, t(m.answerIn ? 'yourAnswer' : m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
+  m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), m.title && h('strong', {}, [m.option, m.title].filter(Boolean).join(' · ')), m.text && h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
   !looking && m.version && m.version === lastVersion(q.prototype)?.version && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
   h('p', {}, c.on && h('small', {}, onWhat(c.on)), c.text), !locked && h('button', { class: 'undo', 'data-key': `remove-${c.id}`, onclick: () => { removeComment(id, c); $('comment').focus(); } }, icon('undo', t('undo'))));

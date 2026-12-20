@@ -23,13 +23,14 @@ export const isAboutPrototype = answer => Boolean(answer?.build || answer?.disca
 // Whether it decides its question.
 export const isAnswer = answer => Boolean(answer?.option ?? answer?.text ?? answer?.accept);
 
+// What the option picked or the variant accepted is called, if the answer has one.
+export const titleIn = ({ options, prototype }, answer) => (answer.accept ? accepted(prototype, answer) : options.find(o => o.key === answer.option))?.title;
+
 // An answer that decides its question, in words: the option picked with what the
 // user wrote to qualify it, the variant accepted, or what they wrote alone.
-export function inWords({ options, prototype }, answer) {
-  if (answer.accept) return accepted(prototype, answer).title;
-  if (!answer.option) return answer.text;
-  const { title } = options.find(o => o.key === answer.option);
-  return answer.text ? `${title} (${answer.text.trim()})` : title;
+export function inWords(question, answer) {
+  const title = titleIn(question, answer);
+  return title && answer.text ? `${title} (${answer.text.trim()})` : title ?? answer.text;
 }
 
 // Whether a question is still to be decided in this grilling, now or later.

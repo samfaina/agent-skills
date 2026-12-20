@@ -79,16 +79,18 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .number,.origin{font-size:14px;color:var(--muted)}.number .pill{margin-inline:8px 6px}.origin strong{color:var(--text)}
 :is(main,#preparing) h2{font-size:26px;line-height:1.25;font-weight:600;text-wrap:balance}
 .body{white-space:pre-line;margin-top:12px}.origin{margin-top:12px}
-.given{display:flex;gap:10px;align-items:center;font-size:20px;font-weight:500}.given.decided{color:var(--ok)}.given:is(.deferred,.split){color:var(--muted)}.previous{font-size:14px;color:var(--muted)}
+.given{display:flex;gap:10px;align-items:center;font-size:20px;font-weight:500}.given:is(.deferred,.split){color:var(--muted)}.previous{font-size:14px;color:var(--muted)}
 #rated-on{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 18px;font-size:14px;color:var(--muted)}#rated-on>span{display:flex;gap:8px;align-items:center}
 .options{display:grid;gap:8px}.scroll .column>*+.options{margin-top:12px}
-.option{display:flex;gap:14px;border:1px solid var(--line);border-radius:6px;padding:12px 16px}
-.option>span{flex:1;min-width:0}.option b{color:var(--muted)}.option em{margin-inline-start:8px;font-size:14px;color:var(--accent)}
+.option,.yours{display:flex;gap:14px;border:1px solid var(--line);border-radius:6px;padding:12px 16px}
+:is(.option,.yours)>span:first-of-type{flex:1;min-width:0}.option b{color:var(--muted)}.option em{margin-inline-start:8px;font-size:14px;color:var(--accent)}
 .option:enabled:hover{border-color:var(--line-strong);background:var(--side)}
 /* One that can't be picked, unless it is the one that was */
 .option:disabled:not([aria-pressed=true]){border-style:dashed;background:var(--side);color:var(--muted)}.option:disabled:not([aria-pressed=true]) :is(em,.why strong){color:inherit}.option:disabled:not([aria-pressed=true]) .rating i{opacity:.55}
-.option>:has(>.i-locked){flex:none;margin-top:4px}.option[aria-pressed=true]>:has(>.i-locked){display:none}
-.option[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+:is(.option,.yours)>:has(>.icon){flex:none;margin-top:4px}.option[aria-pressed=true]>:has(>.i-locked){display:none}
+.option[aria-pressed=true],.yours{border-color:var(--accent);background:var(--accent-soft)}
+/* What the user wrote, told apart from what the agent did */
+.words{display:block;white-space:pre-line}.yourNuance{display:block;margin:6px 0 8px;padding-inline-start:10px;border-inline-start:2px solid var(--accent);white-space:pre-line}.yourNuance strong{font-size:14px;color:var(--accent)}
 .detail{display:block;white-space:pre-line;font-size:15px;color:var(--muted)}
 .ratings{display:flex;flex-wrap:wrap;gap:0 16px;margin-top:5px;font-size:13px;color:var(--muted)}
 .rating{display:flex;gap:6px;align-items:center}.rating>span{display:flex;gap:2px}.rating i{width:9px;height:6px;background:var(--line-strong)}

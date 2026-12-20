@@ -31,6 +31,8 @@
   "cancel": "Cancelar",
   "ownWords": "Otra respuesta, con tus palabras",
   "nuance": "Tu matiz a la opción {option}, con tus palabras",
+  "yourAnswer": "Tu respuesta",
+  "yourNuance": "Tu matiz:",
   "done": "Listo",
   "doneNext": "Listo, siguiente",
   "thread": "Hilo",
