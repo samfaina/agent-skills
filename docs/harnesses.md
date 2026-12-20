@@ -115,7 +115,7 @@ On the [board](grill-board), you answer on a page and then **send**, and the age
 
 A harness in the second row can end its turn instead of running the command again. Two minutes after its last command, the board says that no agent is connected and stops you from sending. What you prepared stays there: to go on, type the command the board gives you.
 
-In Claude Code the board also notices at once when you close the session. In the others it takes those two minutes, or ten if the agent was working on a send.
+When you close the session, the board notices at once in Claude Code. In the others it does too if closing it ends the command that waits. Otherwise, it takes those two minutes, or ten if the agent was working on a send.
 
 ## Shell
 

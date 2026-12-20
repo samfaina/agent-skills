@@ -61,7 +61,6 @@ Write down the versions. They go into `docs/harnesses.md` at the end:
 | Orca | |
 | Claude Code (`claude --version`) | |
 | OpenCode (`opencode --version`), if its cases ran | |
-| Node (`node --version`) | |
 | OpenCode model (`model` in `opencode.json`), if its cases ran | |
 | mattpocock-skills, Claude Code (`claude plugin list`) | |
 | mattpocock/skills, OpenCode (`~/.agents/.skill-lock.json`), if its cases ran | |
@@ -395,7 +394,7 @@ Start Claude Code in `<board-sandbox>`, with `agent-skills` at the version under
    ```
 
 2. In the thread of the question about where it is published, comment "go with the one you recommend", without picking an option, and send only that thread. If it is still a foreseen question, its thread takes comments too.
-3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, and send it. While the agent builds it, comment on another question and send that too.
+3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, and send it. If it is still a foreseen question, first answer what it waits for. While the agent builds it, comment on another question and send that too.
 4. Ask for one change on one variant, such as a larger title. In the next version, accept a variant.
 5. Take the question about where it is published to a grilling of its own. If the agent asks about questions that depend on it, answer that they stay.
 6. Answer some of what is left, or none. If the agent proposes an ADR, discard it. Then finish from the board, and answer **yes** when it asks whether to keep the prototype on a branch.
@@ -421,4 +420,4 @@ Write down each property that fails, with what the board or the terminal showed,
 - [ ] Put the GitHub install back: `bash testing/release-install.sh ../agent-skills-release --remove`, then `git worktree remove ../agent-skills-release`.
 - [ ] Delete `<board-sandbox>`, and its grillings: the folder in `~/.grill-board/` that starts with its name ([Deleting them](docs/grill-board.md#deleting-them)).
 - [ ] Delete the sandbox and the route sandbox with `gh repo delete <sandbox> --yes` and `gh repo delete <route-sandbox> --yes`. Deleting a repo needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.
-- [ ] Release the version, last, and only once its tag is on GitHub (`git ls-remote --tags origin v<version>`): open a PR titled `Release v<version>` from `main` that moves `ref` in `.claude-plugin/marketplace.json` to `v<version>`, and the tag of every `npx skills add samfaina/agent-skills#v<...>` in `README.md` and `docs/` with it. `bash testing/docs-test.sh` fails on any it missed. Merge it: from then on a new install, `claude plugin update` and the version check get the new release. Until then they keep the previous one.
+- [ ] Release the version, last, and only once its tag is on GitHub (`git ls-remote --tags origin v<version>`): open a PR titled `Release v<version>` from `main` that moves `ref` in `.claude-plugin/marketplace.json` to `v<version>`, with the plugin's `description` there if the release adds a skill it doesn't name, and the tag of every `npx skills add samfaina/agent-skills#v<...>` in `README.md` and `docs/` with it. `bash testing/docs-test.sh` fails on any it missed. Merge it: from then on a new install, `claude plugin update` and the version check get the new release. Until then they keep the previous one.

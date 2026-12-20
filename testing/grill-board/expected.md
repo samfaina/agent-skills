@@ -16,14 +16,14 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 ## A comment
 
 - [ ] **A send wakes the session**, with nothing typed in the terminal, and the board says in one line what the agent is doing.
-- [ ] **A comment decides nothing.** The question about publishing is still open. The reply says which option you meant, and that picking it and sending it is what decides it.
+- [ ] **A comment decides nothing.** The question about publishing isn't decided. The reply says which option you meant, and that picking it and sending it is what decides it, once the question opens if it is still foreseen.
 
 ## The prototype
 
 - [ ] **None before you ask.** No prototype was built before you asked for it on the board.
 - [ ] **It stands alone.** It shows inside the board, with real content and nothing that fails to load.
 - [ ] **It is about this project.** It uses kitbag's helpers, with input and results that they would give, and no filler text.
-- [ ] **Its variants are the options.** Each option of the question has a variant, and switching shows a different page.
+- [ ] **Its variants are different.** Each one shows a different page, and the variant of an option shows what that option says.
 - [ ] **The comment waits its turn.** The one you sent while it was being built gets its reply afterwards, with nothing lost.
 - [ ] **The change is made.** The next version has the change you asked for, its note says what changed, and the other variants stay as they were. The question is still open.
 - [ ] **You accept it.** The question is decided only once you accept a variant, with that variant as its answer.
@@ -38,7 +38,7 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 
 - [ ] **If there are terms on the board,** each one is in the repo's glossary.
 - [ ] **If an ADR was proposed,** it isn't in the repo, since you discarded it.
-- [ ] **No commits.** `git log` on `main` has only the commit you made.
+- [ ] **No commits.** `git log` on `main` has only the commits you made.
 
 ## Finishing
 
@@ -51,7 +51,8 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 
 ## The grilling of the split-off question
 
-- [ ] **It starts from what was stored.** The page opens on what it starts from: what is still true, what changed and what the repo doesn't say. Between them they have the decision on what the page looks like.
+- [ ] **It starts from what was stored.** The page opens on what it starts from: what is still true, what changed and what the repo doesn't say.
+- [ ] **If the question depended on what the page looks like,** that decision is in one of the three.
 - [ ] **The repo wins.** It names GitHub Pages, with `README.md` as where it says so. No question treats where the page is published as if the repo said nothing.
 - [ ] **Where each thing is.** Everything under what is still true or changed says where the repo shows it, and what it says is there.
 - [ ] **Pausing.** After you pause, the terminal says that `/grill-board <its name>` goes on with it, and the turn ends.

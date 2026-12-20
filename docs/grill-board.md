@@ -15,7 +15,7 @@ The agent follows [`skills/grill-board/SKILL.md`](https://github.com/samfaina/ag
 
 ## Why
 
-A grilling in the terminal is hard to follow once it grows. Questions, answers and side discussions end up scattered through one long conversation, and you can't see what is decided, what is still open, or what depends on what. The board keeps each question in its place, with its state, its discussion and the reasons behind what the agent recommends.
+A grilling in the terminal is hard to follow once it grows. Questions, answers and side discussions end up scattered through one long conversation, and you can't see what is decided, what is still open, or what depends on what. The board keeps each question in its place, with its state, its thread and the reasons behind what the agent recommends.
 
 ## What it needs
 
@@ -80,13 +80,13 @@ Some questions open a subject apart, or need someone else. Take one to a grillin
 Only you pause or finish, from **Pause or finish** on the board.
 
 - **Pause** to go on another day. Nothing changes, and `/grill-board <name>` resumes it.
-- **Finish** when you are done. Questions still open become deferred, and the board warns you if any of them is key. Before you confirm, it shows what the agent took as given without asking, and you can turn any of it into a question. You can open a finished grilling again later.
+- **Finish** when you are done. Questions still open become deferred, and the board warns you if any of them is key. Before you finish, it shows what the agent took as given without asking, and you can turn any of it into a question. You can open a finished grilling again later.
 
 When you finish, the agent writes every decision with its reason in the terminal, and asks whether to keep the prototypes you accepted on a branch apart. Then it recommends what to run next in that same session: Matt's `/to-spec` and then `/to-tickets`, or `/implement` if the work is small. If you split any question off, it recommends only `/to-spec`, so that the other grilling finds these decisions.
 
 ## When no agent is connected
 
-The board says **No agent is connected** when the session closed or stopped listening. You can go on reading and preparing answers, but not send them. The warning has the command that resumes the grilling: type it to your agent, in the repo or folder where the grilling started. What you had already sent is saved, and the agent reads it first. What you had only prepared waits for you to send it.
+The board says **No agent is connected** when the session closed or stopped listening. You can go on reading and preparing answers, but not send them. The warning has the command that resumes the grilling: type it in a session of your harness, in the repo or folder where the grilling started. What you had already sent is saved, and the agent reads it first. What you had only prepared waits for you to send it.
 
 The board's server runs on your machine and only answers to it. It outlives the session, and stops by itself after half an hour with neither a page open nor an agent waiting. Resuming the grilling starts it again.
 
