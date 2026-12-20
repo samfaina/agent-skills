@@ -37,6 +37,7 @@
   "yourNuance": "Your nuance:",
   "done": "Done",
   "doneNext": "Done, next",
+  "nextOnPick": "Go to the next question when I pick an option",
   "thread": "Thread",
   "threadHint": "Ask or comment anything you like. Commenting never decides the question.",
   "commentBox": "Ask or comment",

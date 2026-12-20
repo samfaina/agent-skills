@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Twenty-five tests
+// requests over HTTP and the agent's commands, with a scripted agent. Twenty-nine tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -120,6 +120,8 @@ async function openPage(url) {
   page.prepared = () => draftsAt(url);
   page.read = question => post('/read', { question });
   page.pause = () => post('/pause', {});
+  // What the user chooses for the board itself, in every grilling.
+  page.choose = settings => post('/settings', settings);
   await page.until(() => true);
   return page;
 }
@@ -4046,6 +4048,221 @@ test('in a browser, the user says that an answer is done and goes to the next qu
   assert.ok(under <= footer, `it ends at ${under}, and the footer starts at ${footer}`);
   // Nothing was sent by it.
   assert.deepEqual(page.board.questions.map(q => q.sent), [null, null, null, null]);
+});
+
+test('what the user chose for the board holds in every grilling, whatever its repo', async () => {
+  const { root, cwd, ok } = machine(), first = await ok(['start'], returns), page = await openPage(first.url);
+  assert.deepEqual(page.board.settings, { nextOnPick: false });
+  assert.equal((await page.choose({ nextOnPick: true })).status, 200);
+  await page.until(b => b.settings.nextOnPick);
+
+  // Another repo, another port and another server.
+  const elsewhere = join(root, 'elsewhere');
+  mkdirSync(elsewhere);
+  const other = await openPage((await ok(['start'], returns, elsewhere)).url);
+  assert.deepEqual(other.board.settings, { nextOnPick: true });
+  await other.choose({ nextOnPick: false });
+  await other.until(b => !b.settings.nextOnPick);
+  assert.deepEqual((await openPage((await ok(['start'], returns)).url)).board.settings, { nextOnPick: false });
+
+  // The agent has no use for it, and it is no grilling of the repo.
+  assert.equal((await ok(['show', first.grilling])).settings, undefined);
+  assert.deepEqual((await ok(['list'])).map(one => one.title), [returns.title, returns.title]);
+  assert.deepEqual(readdirSync(cwd), []);
+  // Only the page chooses, and only what there is to choose.
+  for (const wrong of [{}, { nextOnPick: 'yes' }, { nextOnPick: null }, null]) assert.equal((await page.choose(wrong)).status, 409);
+  assert.equal((await fetch(new URL('/settings', first.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"nextOnPick":true}' })).status, 403);
+  assert.deepEqual((await openPage(first.url)).board.settings, { nextOnPick: false });
+});
+
+test('a board whose settings can not be read opens as if nothing had been chosen', async () => {
+  const { home, ok } = machine();
+  mkdirSync(join(home, '.grill-board'));
+  writeFileSync(join(home, '.grill-board', 'settings.json'), '{"nextOn');
+  const page = await openPage((await ok(['start'], returns)).url);
+  assert.deepEqual(page.board.settings, { nextOnPick: false });
+  await page.choose({ nextOnPick: true });
+  await page.until(b => b.settings.nextOnPick);
+});
+
+// Four questions on the board, and what a test needs to follow the user from one to another.
+async function beginPicking(t) {
+  const ask = (id, title) => ({ id, title, ...choice('A', 'Yes', 'No') });
+  const board = await begin({ ...returns, questions: [when, who, ask('photo', 'Is a photo enough?'), ask('box', 'Is the box needed?')] }), { root, url, page } = board;
+  const user = await openBrowser(join(root, 'profile'), url), { text } = eyes(user);
+  t.after(() => user.close());
+  const answers = async () => Object.fromEntries(Object.entries((await page.prepared()).answers).map(([id, answer]) => [id, answer.option ?? answer]));
+  return {
+    ...board, user,
+    turnOn: async () => { await user.click('#next-on-pick'); await page.until(b => b.settings.nextOnPick); },
+    comesTo: n => user.until(n => document.querySelector('.number').textContent.startsWith(`Q${n}`), n),
+    // Long enough for it to have moved, if it was going to.
+    stays: async n => { await sleep(1000); assert.match(await text('.number'), new RegExp(`^Q${n}`)); },
+    picked: () => user.read(() => [...document.querySelectorAll('.option[aria-pressed=true]')].map(o => o.dataset.option)),
+    focused: () => user.read(() => document.activeElement.dataset.key),
+    kept: wanted => until(async () => JSON.stringify(await answers()) === JSON.stringify(wanted), `the server to keep ${JSON.stringify(wanted)}`),
+  };
+}
+
+test('in a browser, picking an option goes to the next question without an answer, once the user turns it on', { skip: noBrowser }, async t => {
+  const { user, turnOn, comesTo, stays, picked, focused, kept, url, root, page } = await beginPicking(t), { text } = eyes(user);
+  const isOn = who => who.read(() => document.querySelector('#next-on-pick').checked);
+
+  // Off until then, and the board stays where it is.
+  assert.deepEqual([await isOn(user), await text('label:has(#next-on-pick)')], [false, 'Go to the next question when I pick an option']);
+  await user.click('[data-option=A]');
+  await stays(1);
+  assert.deepEqual([await picked(), await focused()], [['A'], 'option-A']);
+  // A double click takes it back and picks it again.
+  await user.click('[data-option=A]', { times: 2 });
+  assert.deepEqual(await picked(), ['A']);
+  await user.click('[data-option=A]', { times: 3 });
+  await kept({});
+
+  // On, it goes forward from the one on screen, and the option is seen as chosen before.
+  await turnOn();
+  await user.click('[data-key=who]');
+  await user.read(() => {
+    window.seen = [];
+    new MutationObserver(() => {
+      const now = [document.querySelector('.number').textContent.slice(0, 2), document.querySelector('.option[aria-pressed=true]')?.dataset.option ?? null];
+      if (String(window.seen.at(-1)?.now) !== String(now)) window.seen.push({ now, at: performance.now() });
+    }).observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true });
+  });
+  await user.click('[data-option=B]');
+  await comesTo(3);
+  const seen = await user.read(() => window.seen);
+  assert.deepEqual(seen.map(({ now }) => now), [['Q2', 'B'], ['Q3', null]]);
+  assert.ok(seen[1].at - seen[0].at > 250, `it was seen for ${seen[1].at - seen[0].at} ms`);
+  assert.deepEqual([await picked(), await focused()], [[], 'question']);
+
+  // Then to the first one that was skipped, and with none left it stays.
+  await user.click('[data-option=A]');
+  await comesTo(4);
+  await user.click('[data-option=A]');
+  await comesTo(1);
+  await user.click('[data-option=B]');
+  await stays(1);
+  await kept({ who: 'B', photo: 'A', box: 'A', when: 'B' });
+  assert.deepEqual([await picked(), await focused()], [['B'], 'option-B']);
+
+  // A board opened later has it too, and one that is open sees it change.
+  const other = await openBrowser(join(root, 'other'), url);
+  t.after(() => other.close());
+  assert.equal(await isOn(other), true);
+  await page.choose({ nextOnPick: false });
+  for (const who of [user, other]) await who.until(() => !document.querySelector('#next-on-pick').checked);
+});
+
+test('in a browser, the board goes on to the next question only for an option picked where there was no answer', { skip: noBrowser }, async t => {
+  const { user, turnOn, comesTo, stays, kept, picked } = await beginPicking(t);
+  await turnOn();
+  await user.click('[data-option=A]');
+  await comesTo(2);
+  // Another option, none, and one that qualifies what was written.
+  await user.click('[data-key=when]');
+  await user.click('[data-option=B]');
+  await stays(1);
+  await user.click('[data-option=B]');
+  await stays(1);
+  await kept({});
+  await user.click('#own');
+  await user.type('By hand');
+  await user.click('[data-option=B]');
+  await stays(1);
+  await kept({ when: 'B' });
+  // What isn't an option, and an option in place of it.
+  await user.click('[data-key=who]');
+  for (const key of ['move', 'split', 'build']) {
+    await user.click(`main [data-key=${key}]`);
+    await stays(2);
+    await user.click('[data-option=A]');
+    await stays(2);
+    await user.click('[data-option=A]');
+    await kept({ when: 'B' });
+  }
+  // Changing their mind at once, or going to do something else, keeps them where they are.
+  await user.read(() => { for (const key of 'AB') { const option = document.querySelector(`[data-option=${key}]`); option.focus(); option.click(); } });
+  await stays(2);
+  assert.deepEqual(await picked(), ['B']);
+  await user.click('[data-option=B]');
+  await user.read(() => { document.querySelector('[data-option=A]').click(); document.querySelector('#comment').focus(); });
+  await stays(2);
+  await user.click('[data-option=A]');
+  await user.read(() => { document.querySelector('[data-option=A]').click(); document.querySelector('[data-key=edit-axes]').click(); });
+  await stays(2);
+  await user.press('Escape');
+  await user.click('[data-option=A]');
+  await user.read(() => { document.querySelector('[data-option=A]').click(); document.querySelector('[data-key=box]').click(); });
+  await stays(4);
+});
+
+test('in a browser, neither a double click nor a repeated key answers the question that comes next', { skip: noBrowser }, async t => {
+  const { user, turnOn, comesTo, stays, kept, picked, focused } = await beginPicking(t);
+  await turnOn();
+  // The second click comes while the option is seen as chosen, or once the next question is there.
+  await user.click('[data-option=A]', { times: 2 });
+  await comesTo(2);
+  await stays(2);
+  await kept({ when: 'A' });
+  assert.deepEqual([await picked(), await focused()], [[], 'question']);
+  await user.click('[data-option=A]', { times: 2, gap: 900 });
+  await stays(3);
+  await kept({ when: 'A', who: 'A' });
+  assert.deepEqual(await picked(), []);
+
+  // The same with the key pressed again, and with the key held down.
+  const focus = key => user.read(k => document.querySelector(`[data-option=${k}]`).focus(), key);
+  await focus('B');
+  await user.press('Enter', 2);
+  await comesTo(4);
+  await user.press('Enter', 2);
+  await stays(4);
+  await kept({ when: 'A', who: 'A', photo: 'B' });
+  await user.click('[data-key=photo]');
+  await user.click('[data-option=B]');
+  await kept({ when: 'A', who: 'A' });
+  await focus('B');
+  await user.press('Enter', 12, { held: true, gap: 80 });
+  await stays(4);
+  await kept({ when: 'A', who: 'A', photo: 'B' });
+  assert.deepEqual([await picked(), await focused()], [[], 'question']);
+  // From there, the keyboard goes on into the question.
+  await user.press('Tab');
+  assert.equal(await user.read(() => document.querySelector('main').contains(document.activeElement)), true);
+
+  // In the last one, neither takes back what was just picked.
+  await focus('B');
+  await user.press('Enter', 12, { held: true, gap: 80 });
+  await stays(4);
+  await kept({ when: 'A', who: 'A', photo: 'B', box: 'B' });
+  await user.click('[data-option=B]');
+  await kept({ when: 'A', who: 'A', photo: 'B' });
+  await user.click('[data-option=A]', { times: 2, gap: 900 });
+  await stays(4);
+  await kept({ when: 'A', who: 'A', photo: 'B', box: 'A' });
+});
+
+test('in a browser, nothing the user does with a prototype takes them to the next question', { skip: noBrowser }, async t => {
+  const { root, url, page } = await beginPrototype({ variants }), user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  await page.choose({ nextOnPick: true });
+  await page.until(b => b.settings.nextOnPick);
+  const stays = async () => { await sleep(1000); assert.match(await user.read(() => document.querySelector('.number').textContent), /^Q1/); };
+  await user.click('[data-key=form]');
+  await user.click('[data-key=see-prototype]');
+  await user.click('[data-key=variant-B]');
+  for (const key of ['accept', 'discard-prototype']) {
+    await user.click(`#prototype-actions [data-key=${key}]`);
+    await stays();
+    await user.click('#prototype-actions [data-key=undo-prototype]');
+    await stays();
+  }
+});
+
+test('the page says how to go on by itself to the next question in Spanish too', async () => {
+  const { page } = await begin({ ...returns, language: 'es' });
+  assert.equal(page.board.texts.nextOnPick, 'Pasar a la siguiente pregunta al elegir una opción');
 });
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {

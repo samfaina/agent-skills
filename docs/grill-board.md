@@ -63,6 +63,8 @@ For each question you can:
 
 The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 
+To save that click, turn on **Go to the next question when I pick an option**, over the options. Once you pick an option in a question without an answer, the board shows it as chosen for a moment and goes on to the same question as **Done, next**. Nothing else moves you: not changing an answer or taking it back, deferring, or anything you do with a prototype. If you start doing something else in that moment, such as writing a nuance or a comment, you stay. It is off until you turn it on, and then it holds in every grilling on this computer.
+
 Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared with **Send all**, at the end of the footer. What you leave out stays open. Once no question is open, **Send all** is there only while you have something prepared, such as a comment or a correction.
 
 While the agent works, a line moves under the header of the board, which says what it is doing and for how long. The questions you sent are locked: their options are greyed out with a padlock, except the one you picked, and an icon tells the one the agent is on from the ones in the queue. An answer in your own words is a card before the options, titled **Your answer**, and a nuance is inside the option it qualifies. They stay there once the question is decided. You can go on answering and sending the rest: the agent takes it next.
@@ -129,7 +131,7 @@ Each grilling is saved as you go, in a folder in your home, never in the repo:
 - `<repo>-<id>` is the repo's folder name and eight characters that tell it from another with the same name. All the worktrees of a repo share it. Outside a repo, it is the folder you ran the skill in.
 - `<name>` is the grilling's name, the one `/grill-board <name>` takes.
 
-The folder holds the questions, your answers, the threads, every version of the prototypes and what you have prepared and not sent.
+The folder holds the questions, your answers, the threads, every version of the prototypes and what you have prepared and not sent. Whether [picking an option goes to the next question](#answering) is for all your grillings, so it is apart, in `~/.grill-board/settings.json`.
 
 **Grillings don't move between computers.** Nothing syncs them, and they don't travel with the repo, so you can only resume one on the computer where you started it. What reaches the rest of the team is what the repo gets, the terms and ADRs, and the spec you write at the end. The `<id>` comes from the repo's path, so `/grill-board` stops listing a repo's grillings if you move or rename its folder.
 
@@ -139,6 +141,6 @@ There is no command for it: close the board's page and delete the folder. Nothin
 
 - **One grilling:** delete its `<name>` folder.
 - **All of a repo's:** delete its `<repo>-<id>` folder.
-- **All of them:** delete `~/.grill-board`.
+- **All of them:** delete `~/.grill-board`. What you chose for every grilling goes too.
 
 Before you delete a grilling with a question you split off, start that question's grilling, or what was stored for it goes too. Your browser also keeps a copy of what you prepared on the page. To remove it, clear the browser's data for `127.0.0.1`.
