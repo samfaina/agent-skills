@@ -60,7 +60,8 @@ export async function browse(program, profile, address) {
     }
     throw new Error(`The page never came to: ${body} ${JSON.stringify(args)}`);
   }
-  async function click(selector) {
+  // Takes the mouse to the middle of an element.
+  async function point(selector) {
     await until(s => document.querySelector(s), selector);
     const [x, y] = await read(s => {
       const element = document.querySelector(s);
@@ -68,6 +69,11 @@ export async function browse(program, profile, address) {
       const { left, top, width, height } = element.getBoundingClientRect();
       return [left + width / 2, top + height / 2];
     }, selector);
+    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    return [x, y];
+  }
+  async function click(selector) {
+    const [x, y] = await point(selector);
     for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
   async function press(key, times = 1) {
@@ -78,10 +84,13 @@ export async function browse(program, profile, address) {
   await call('Emulation.setFocusEmulationEnabled', { enabled: true });
   await call('Page.navigate', { url: address });
   return {
-    read, until, click, press,
+    read, until, point, click, press,
     type: text => call('Input.insertText', { text }),
     // What a dead key or an input method shows before the letter is finished.
     compose: text => call('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }),
+    // The setting of the system to see less movement.
+    reduceMotion: () => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+    resize: (width, height) => call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
     async close() {
       const exited = new Promise(resolve => child.exitCode === null ? child.on('exit', resolve) : resolve());
       call('Browser.close').catch(() => {});

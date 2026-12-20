@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Nine tests
+// requests over HTTP and the agent's commands, with a scripted agent. Thirteen tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -2999,6 +2999,182 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   await second.click('#to-brief');
   await there('#decisions', apart.why);
   assert.equal(page.board.finished, true);
+});
+
+// The graph as the user sees it once it stops moving: what each node says and, by
+// where each line starts and ends, the questions it joins, the nodes it crosses and
+// whether some of it is cut off.
+const drawn = user => user.read(async () => {
+  await Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
+  const nodes = [...document.querySelectorAll('[data-key^=node-]')].map(node => {
+    const { left, right, top, bottom } = node.getBoundingClientRect();
+    return { id: node.dataset.key.slice(5), says: node.textContent, isCurrent: node.ariaCurrent === 'true', faded: getComputedStyle(node).opacity < 1, left, right, top, bottom };
+  });
+  const whole = document.querySelector('#graph svg').getBoundingClientRect();
+  const edges = [...document.querySelectorAll('#graph .edge')].map(path => {
+    const length = path.getTotalLength(), at = path.getScreenCTM();
+    const points = Array.from({ length: Math.ceil(length / 3) + 1 }, (_, i) => path.getPointAtLength(Math.min(i * 3, length)).matrixTransform(at));
+    const touches = (side, { x, y }) => nodes.find(n => Math.abs(n[side] - x) < 2 && n.top < y && y < n.bottom)?.id;
+    return {
+      joins: `${touches('right', points[0])} > ${touches('left', points.at(-1))}`, faded: getComputedStyle(path).opacity < 1,
+      isCut: points.some(({ x, y }) => x < whole.left || x > whole.right || y < whole.top + 1 || y > whole.bottom - 1),
+      crosses: nodes.filter(n => points.some(({ x, y }) => n.left + 2 < x && x < n.right - 2 && n.top - 2 < y && y < n.bottom + 2)).map(n => n.id),
+    };
+  });
+  return { nodes, edges };
+});
+const lit = all => all.filter(one => !one.faded).map(one => one.id ?? one.joins).sort();
+
+test('in a browser, the user sees every question and what depends on what, follows one and goes to it', { skip: noBrowser }, async t => {
+  // One chain, with a dependency that skips two of its questions, a pair apart and one on its own.
+  const board = await begin({ ...returns, questions: [when, who, lost, name,
+    { id: 'claim', title: 'Until when can it be claimed?', ...choice('A', 'A week', 'A month'), dependsOn: ['lost'] },
+    { id: 'paid', title: 'Who <b>pays</b> for it?', ...choice('A', 'The carrier', 'The shop'), dependsOn: ['claim', 'when'] },
+    { id: 'mails', title: 'What mails go out?', ...choice('A', 'One', 'Two'), dependsOn: ['who'] }] });
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'name', defer: true }]);
+  const user = await openBrowser(join(board.root, 'profile'), board.url);
+  t.after(() => user.close());
+  const says = (graph, id) => graph.nodes.find(n => n.id === id).says;
+  const sees = selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility({ visibilityProperty: true })), selector);
+
+  await user.click('[data-key=who]');
+  await user.click('#to-graph');
+  assert.deepEqual([await sees('#graph'), await sees('main'), await sees('aside')], [true, false, false]);
+  const graph = await drawn(user);
+  assert.deepEqual(graph.nodes.map(n => n.id).sort(), ['claim', 'lost', 'mails', 'name', 'paid', 'when', 'who']);
+  assert.deepEqual(graph.edges.map(e => e.joins).sort(), ['claim > paid', 'lost > claim', 'when > lost', 'when > paid', 'who > mails']);
+  assert.deepEqual(graph.edges.flatMap(e => e.crosses), []);
+  for (const [id, state] of [['when', /^Q1Decided: On the carrier scan/], ['who', /^Q2Open/], ['lost', /^Q3Open/], ['name', /^Q4Deferred/], ['claim', /^Q5Foreseen/]]) assert.match(says(graph, id), state);
+  assert.match(says(graph, 'paid'), /Who <b>pays<\/b> for it\?$/);
+  assert.deepEqual(graph.nodes.filter(n => n.isCurrent).map(n => n.id), ['who']);
+
+  // Pointing at one leaves lit all that it comes from and all that it opens, however far.
+  await user.point('[data-key=node-claim]');
+  let followed = await drawn(user);
+  assert.deepEqual([lit(followed.nodes), lit(followed.edges)], [['claim', 'lost', 'paid', 'when'], ['claim > paid', 'lost > claim', 'when > lost']]);
+  await user.point('[data-key=node-name]');
+  followed = await drawn(user);
+  assert.deepEqual([lit(followed.nodes), lit(followed.edges)], [['name'], []]);
+  await user.point('#graph h2');
+  followed = await drawn(user);
+  assert.deepEqual([lit(followed.nodes).length, lit(followed.edges).length], [7, 5]);
+  // The same without a mouse.
+  await user.read(() => document.querySelector('[data-key=node-mails]').focus());
+  assert.deepEqual(lit((await drawn(user)).nodes), ['mails', 'who']);
+
+  await user.click('[data-key=node-claim]');
+  assert.deepEqual([await sees('#graph'), await sees('main')], [false, true]);
+  assert.match(await user.read(() => document.querySelector('#ask').textContent), /^Q5/);
+  // Back in it, nothing is left lit, and Escape goes back to the question.
+  await user.click('#to-graph');
+  assert.deepEqual((await drawn(user)).nodes.filter(n => n.faded), []);
+  await user.press('Escape');
+  assert.deepEqual([await sees('#graph'), await sees('main')], [false, true]);
+});
+
+test('in a browser, the graph moves as questions are decided and appear, unless the system asks for less movement', { skip: noBrowser }, async t => {
+  const board = await begin(), { ok, url } = board;
+  const user = await openBrowser(join(board.root, 'profile'), url);
+  t.after(() => user.close());
+  await user.click('#to-graph');
+  await drawn(user);
+  await user.read(() => document.querySelector('[data-key=node-lost]').focus());
+  await drawn(user);
+  // What moves from now on: the nodes, by their question, and the lines.
+  await user.read(() => {
+    window.moved = new Set();
+    window.node = document.querySelector('[data-key=node-lost]');
+    for (const event of ['animationstart', 'transitionrun']) document.querySelector('#graph').addEventListener(event, e => window.moved.add(e.target.closest('[data-key]')?.dataset.key ?? e.target.tagName));
+  });
+  const moved = () => user.read(() => { const all = [...window.moved].sort(); window.moved.clear(); return all; });
+
+  await settle(board, [{ question: 'when', option: 'B' }], { questions: [{ id: 'claim', title: 'Until when can it be claimed?', dependsOn: ['lost'] }] });
+  await user.until(() => document.querySelector('[data-key=node-claim]'));
+  let graph = await drawn(user);
+  assert.deepEqual(graph.edges.map(e => e.joins).sort(), ['lost > claim', 'when > lost']);
+  const first = await moved();
+  for (const one of ['node-when', 'node-claim', 'path']) assert.ok(first.includes(one), `${one} didn't move: ${first}`);
+  // The one the user points at is still the same, and what has just appeared after it is lit too.
+  assert.equal(await user.read(() => window.node === document.querySelector('[data-key=node-lost]') && window.node === document.activeElement), true);
+  assert.deepEqual(lit(graph.nodes), ['claim', 'lost', 'when']);
+
+  // So does every line that goes elsewhere, even one that comes to skip a question.
+  await user.read(() => {
+    window.lines = new Map([...document.querySelectorAll('#graph .edge')].map(line => [line, line.getAttribute('d')]));
+    window.movedLines = new Set();
+    for (const event of ['animationstart', 'transitionrun']) document.querySelector('#graph').addEventListener(event, e => window.movedLines.add(e.target));
+  });
+  await ok(['publish', board.grilling], { questions: [{ id: 'photo', title: 'Is a photo enough?', dependsOn: ['lost'] }, { id: 'claim', dependsOn: ['lost', 'photo'] }] });
+  await user.until(() => document.querySelector('[data-key=node-photo]'));
+  assert.equal((await drawn(user)).edges.length, 4);
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#graph .edge')].filter(line => window.lines.get(line) !== line.getAttribute('d') && !window.movedLines.has(line)).map(line => line.getAttribute('d'))), []);
+
+  await user.reduceMotion();
+  await moved();
+  await settle(board, [{ question: 'who', option: 'A' }], { drop: ['claim', 'photo'], questions: [{ id: 'mails', title: 'What mails go out?', dependsOn: ['who', 'lost'] }] });
+  await user.until(() => document.querySelector('[data-key=node-mails]'));
+  graph = await drawn(user);
+  assert.deepEqual(graph.nodes.map(n => n.id).sort(), ['lost', 'mails', 'when', 'who']);
+  assert.match(graph.nodes.find(n => n.id === 'who').says, /^Q2Decided/);
+  assert.deepEqual(graph.edges.map(e => e.joins).sort(), ['lost > mails', 'when > lost', 'who > mails']);
+  assert.deepEqual(await moved(), []);
+});
+
+test('in a browser, a tangled graph crosses no question, and scrolls inside the page', { skip: noBrowser }, async t => {
+  // Each depends on up to three of any before it, near and far, and every ninth on none.
+  const questions = Array.from({ length: 40 }, (_, i) => ({ id: `q${i}`, title: `Question ${i}, with a title that takes more than a line`, ...choice('A', 'Yes', 'No'),
+    dependsOn: i % 9 ? [...new Set([i - 1 - i % 4, (i * 7) % i, (i * 5 + 3) % i])].filter(n => n >= 0).map(n => `q${n}`) : [] }));
+  const { root, url } = await begin({ ...returns, questions });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  await user.click('#to-graph');
+  // The graph has its new places once the page has been painted again.
+  const resize = async (width, height) => {
+    await user.resize(width, height);
+    await user.until(w => innerWidth === w, width);
+    await user.read(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  for (const [width, height] of [[1400, 900], [1000, 600], [2400, 1300]]) {
+    await resize(width, height);
+    const { nodes, edges } = await drawn(user), size = `at ${width} by ${height}`;
+    assert.equal(nodes.length, 40);
+    assert.deepEqual(edges.map(e => e.joins).sort(), questions.flatMap(q => q.dependsOn.map(from => `${from} > ${q.id}`)).sort(), size);
+    assert.deepEqual(edges.filter(e => e.crosses.length || e.isCut), [], size);
+    const over = nodes.flatMap((a, i) => nodes.slice(i + 1).filter(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(b => [a.id, b.id]));
+    assert.deepEqual(over, [], size);
+    assert.deepEqual(await user.read(() => {
+      const { scrollWidth, scrollHeight } = document.documentElement, map = document.querySelector('#map');
+      map.scrollTo(1e6, 1e6);
+      const { right, bottom } = map.getBoundingClientRect(), all = [...document.querySelectorAll('[data-key^=node-]')].map(n => n.getBoundingClientRect());
+      return { page: scrollWidth <= innerWidth && scrollHeight <= innerHeight, footer: document.querySelector('#footer').getBoundingClientRect().bottom <= innerHeight, reaches: all.every(n => n.right <= right && n.bottom <= bottom) };
+    }), { page: true, footer: true, reaches: true }, size);
+  }
+  // It opens on the question that was on screen, and any other can be reached.
+  await resize(1000, 600);
+  await drawn(user);
+  await user.click('[data-key=node-q39]');
+  assert.match(await user.read(() => document.querySelector('#ask').textContent), /^Q40/);
+  await user.click('#to-graph');
+  assert.equal(await user.read(() => {
+    const node = document.querySelector('[data-key=node-q39]').getBoundingClientRect(), map = document.querySelector('#map').getBoundingClientRect();
+    return node.left >= map.left && node.right <= map.right && node.top >= map.top && node.bottom <= map.bottom;
+  }), true);
+});
+
+test('in a browser, a line that goes round the questions crosses none below them, and is never cut off', { skip: noBrowser }, async t => {
+  const graphs = {
+    below: { q0: [], q1: ['q0'], q2: ['q1'], q3: [], q4: ['q2'], q6: ['q3'], q11: ['q1', 'q6'], q17: ['q4', 'q3'], q18: ['q0'], q19: ['q0'], q23: ['q0', 'q18'], z3: [], z4: [] },
+    above: { q1: [], q2: ['q1'], q3: ['q2', 'q1'], q4: [], q5: ['q4', 'q2'], q6: [], q7: ['q4'], q9: ['q1', 'q6'] },
+  };
+  for (const [name, graph] of Object.entries(graphs)) {
+    const questions = Object.entries(graph).map(([id, dependsOn]) => ({ id, title: `Question ${id}`, ...choice('A', 'Yes', 'No'), dependsOn }));
+    const { root, url } = await begin({ ...returns, questions }), user = await openBrowser(join(root, 'profile'), url);
+    t.after(() => user.close());
+    await user.click('#to-graph');
+    const { edges } = await drawn(user);
+    assert.equal(edges.length, Object.values(graph).flat().length);
+    assert.deepEqual(edges.filter(e => e.crosses.length || e.isCut), [], name);
+  }
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {

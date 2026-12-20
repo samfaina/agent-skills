@@ -1,10 +1,12 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
 import { accepted, canAsk, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, isLeft, lastVersion, merge } from './drafts.mjs';
+import { chain, layout } from './graph.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // What is on screen over the question and its thread: the 'decisions', what there
-// is to see before the 'end', the 'brief' the grilling started with, or null.
+// is to see before the 'end', the 'brief' the grilling started with, the 'graph' of
+// what depends on what, or null.
 let over = null;
 // Whether its prototype is on screen, over the question and beside its thread;
 // the variant the user switched to, by question; and what they say that their next
@@ -113,7 +115,7 @@ function icon(name, label = '') {
 }
 // How much a question matters. A normal one has no pill.
 const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.importance}`, title: t(`${q.importance}Hint`) }, t(q.importance));
-// The state of a question in the list. What is new in its thread goes first.
+// The state of a question, in the list and in the graph. What is new in its thread goes first.
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
   const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
@@ -461,7 +463,7 @@ const asCorrected = id => ({ ...term(id), ...(term(id).sent ?? corrections[id]) 
 const verdictIn = verdict => verdict.approve ? 'willApprove' : 'willDiscard';
 
 function see(what) {
-  const focused = $('decisions').contains(document.activeElement), from = over;
+  const focused = ['decisions', 'graph'].some(id => $(id).contains(document.activeElement)), from = over;
   if (over === what) return;
   over = what;
   showSend();
@@ -469,7 +471,8 @@ function see(what) {
   markRead();
 }
 const toggle = what => see(over === what ? null : what);
-for (const what of ['brief', 'decisions']) $(`to-${what}`).addEventListener('click', () => { if (board) toggle(what); });
+const VIEWS = ['brief', 'decisions', 'graph'];
+for (const what of VIEWS) $(`to-${what}`).addEventListener('click', () => { if (board) toggle(what); });
 
 const card = (name, title, n, ...children) => h('section', { class: `card ${name}` }, h('h3', {}, title, h('small', {}, n)), ...children);
 // Filled again only when it changes, so that a text being selected stays so.
@@ -477,13 +480,13 @@ let decided = null;
 function showDecisions() {
   const questions = board.questions.filter(q => q.state === 'decided'), waits = adrsToAnswer().length > 0;
   document.body.classList.toggle('deciding', Boolean(over));
-  $('decisions').hidden = !over;
-  for (const what of ['brief', 'decisions']) $(`to-${what}`).setAttribute('aria-expanded', String(over === what));
+  $('decisions').hidden = !over || over === 'graph';
+  for (const what of VIEWS) $(`to-${what}`).setAttribute('aria-expanded', String(over === what));
   $('to-brief').hidden = !board.brief;
   $('to-brief').textContent = t('brief');
   $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('replied', t('adrWaits'))] : []));
   const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay(), Boolean(sending)]);
-  if (!over || decided === shows) return;
+  if ($('decisions').hidden || decided === shows) return;
   decided = shows;
   if (over === 'brief') return showBrief();
   const topics = [...new Set(questions.map(q => q.topic))].sort((a, b) => !a - !b);
@@ -555,12 +558,12 @@ const file = one => one.file && h('p', {}, h('code', {}, one.file));
 // What the user said of it, on its way or still to be sent.
 const said = (one, label, undo) => [icon(one.progress ?? 'prepared', t(one.progress ?? 'prepared')), h('span', {}, label), !one.sent && h('button', { class: 'link', 'data-key': `undo-${one.id}`, onclick: undo }, t('undo'))];
 
-const STATES = { proposed: 'adrProposed', approved: 'adrApproved', written: 'adrWritten', discarded: 'adrDiscarded' };
+const ADR_STATES = { proposed: 'adrProposed', approved: 'adrApproved', written: 'adrWritten', discarded: 'adrDiscarded' };
 function showAdr(a) {
   const verdict = a.sent ?? verdicts[a.id], { version } = a;
   const answer = (name, given) => h('button', { class: name === 'approve' ? 'send-only' : 'link', 'data-key': `${name}-${a.id}`, onclick: () => prepareVerdict(a.id, { version, ...given }) }, t(name));
   return h('article', { class: `adr ${a.state}` },
-    h('p', { class: 'state' }, t(STATES[a.state])), h('h4', {}, a.title),
+    h('p', { class: 'state' }, t(ADR_STATES[a.state])), h('h4', {}, a.title),
     // Once written, it is in its file.
     a.state !== 'written' && [h('p', { class: 'text' }, a.text), h('p', {}, h('strong', {}, t('adrWhy')), ' ', a.why)],
     source(a.from), file(a),
@@ -593,6 +596,70 @@ function editTerm(id) {
   $('term').setAttribute('aria-label', t('correct'));
   $('term').showModal();
 }
+
+// ── The graph ── Every question and what depends on what, in the place of the
+// question and its thread. Each node and each line stays the same one while it is
+// on the board, so that the style sheet animates what changes of it.
+const QUESTION_STATES = { foreseen: 'isForeseen', open: 'isOpen', decided: 'decided', deferred: 'deferred', split: 'split' };
+const nodes = new Map(), edges = new Map();
+const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+lines.setAttribute('aria-hidden', 'true');
+lines.innerHTML = '<defs><marker id="tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 .5L8 4 0 7.5z" fill="context-stroke"/></marker></defs>';
+$('canvas').append(lines);
+// The question that the user points at, with the mouse or the keyboard.
+let pointed = null;
+
+function showGraph() {
+  const appears = $('graph').hidden;
+  $('to-graph').textContent = t('graph');
+  $('graph').hidden = over !== 'graph';
+  if (over !== 'graph') { pointed = null; return; }
+  $('graph').setAttribute('aria-label', t('graph'));
+  if (appears) fill('graph-head', h('h2', {}, t('graph')), h('p', {}, t('graphHint')), h('button', { class: 'link', 'data-key': 'leave-graph', onclick: () => see(null) }, t('back')));
+  const { width, height, nodes: places, edges: paths } = layout(board.questions, $('map').clientWidth);
+  Object.assign($('canvas').style, { width: `${width}px`, height: `${height}px` });
+  for (const [name, value] of Object.entries({ width, height })) lines.setAttribute(name, value);
+
+  keepOnly(nodes, places.map(({ id }) => id));
+  for (const { id, x, y, width, height } of places) {
+    const q = question(id), state = [t(QUESTION_STATES[q.state]), q.decision && words(q, q.decision)].filter(Boolean).join(': ');
+    const node = nodes.get(id)?.element ?? h('button', { 'data-key': `node-${id}`, onclick: () => select(id) });
+    node.className = `node ${q.state}`;
+    node.title = `${q.title}\n${state}`;
+    if (id === selected) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
+    Object.assign(node.style, { insetInlineStart: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+    node.replaceChildren(h('span', {}, h('b', {}, `Q${q.number}`), h('small', {}, state), stateIcon(q)), h('strong', {}, q.title));
+    if (!nodes.has(id)) nodes.set(id, { element: node }), $('canvas').append(node);
+  }
+
+  // A line that comes to cross more columns, or fewer, has another shape, which
+  // can't be reached by moving: it is drawn again.
+  const key = ({ from, to, columns }) => JSON.stringify([from, to, columns]);
+  keepOnly(edges, paths.map(key));
+  for (const path of paths) {
+    const { element } = edges.get(key(path)) ?? { element: document.createElementNS(lines.namespaceURI, 'path') };
+    for (const [name, value] of Object.entries({ d: path.d, pathLength: 1, 'marker-end': 'url(#tip)', class: `edge${question(path.from).state === 'decided' ? ' met' : ''}` })) element.setAttribute(name, value);
+    if (!edges.has(key(path))) edges.set(key(path), { element, from: path.from, to: path.to }), lines.append(element);
+  }
+  light(pointed);
+  if (appears) nodes.get(selected).scrollIntoView({ block: 'center', inline: 'center' });
+}
+
+function keepOnly(shown, keys) {
+  for (const [key, { element }] of shown) if (!keys.includes(key)) element.remove(), shown.delete(key);
+}
+
+// Leaves lit the question the user points at, all that it comes from and all that it opens, or everything with null.
+function light(id) {
+  pointed = nodes.has(id) ? id : null;
+  $('canvas').classList.toggle('following', Boolean(pointed));
+  const { before, after } = pointed ? chain(board.questions, pointed) : { before: new Set(), after: new Set() };
+  for (const [one, { element }] of nodes) element.classList.toggle('lit', before.has(one) || after.has(one));
+  for (const { from, to, element } of edges.values()) element.classList.toggle('lit', [before, after].some(side => side.has(from) && side.has(to)));
+}
+const nodeAt = target => [...nodes].find(([, { element }]) => element === target?.closest?.('.node'))?.[0] ?? null;
+for (const [event, isOn] of [['pointerover', true], ['pointerleave', false], ['focusin', true], ['focusout', false]]) $('canvas').addEventListener(event, e => light(isOn ? nodeAt(e.target) : null));
+new ResizeObserver(() => { if (over === 'graph') showGraph(); }).observe($('map'));
 
 // ── What the agent is doing ──
 function showAgent() {
@@ -643,6 +710,7 @@ function showLost() {
 // prepared, so all of it changes together.
 function showSend() {
   showDecisions();
+  showGraph();
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = canSend() && n > 0;
   reviewing &&= n > 0;
   showLost();
