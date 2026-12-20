@@ -83,6 +83,16 @@ function keepDrafts({ answers, axes, comments, corrections, adrs, asks }) {
   });
 }
 
+// What the user chose for the board itself, in any grilling of any repo. It is kept beside
+// the folders of the repos, since each grilling is served from a port of its own and the
+// browser would forget it. Another server can write it, so it is read each time.
+const settingsFile = join(folder, '..', '..', 'settings.json');
+function readSettings() {
+  let kept = null;
+  try { kept = JSON.parse(readFileSync(settingsFile, 'utf8')); } catch { /* Nothing chosen, or nothing that can be read. */ }
+  return { nextOnPick: kept?.nextOnPick === true };
+}
+
 // ── The prototypes ── Each version is a file beside the record, named by the
 // number of its question. Its code is shut off twice: in the frame of the page,
 // and by what it is served with, so that it has an origin of its own, loads
@@ -128,7 +138,7 @@ function withLastVersions(sent) {
   return { ...sent, ...(lastVersions.length && { lastVersions }) };
 }
 
-const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected })}\n\n`;
+const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected, settings: readSettings() })}\n\n`;
 
 // The server outlives the agent's session and the page, and stops by itself
 // after a while with neither.
@@ -183,6 +193,13 @@ const routes = {
     // Only what changed. The rest may have been prepared in another browser.
     const change = await readJson(request);
     keepDrafts(merge(readDrafts(), change));
+    json(response, 200, {});
+  },
+  'POST /settings': async (request, response) => {
+    const nextOnPick = (await readJson(request))?.nextOnPick;
+    if (typeof nextOnPick !== 'boolean') throw new Refused('"nextOnPick" has to be true or false.');
+    write(settingsFile, { nextOnPick });
+    tellPages();
     json(response, 200, {});
   },
   'POST /read': async (request, response) => {

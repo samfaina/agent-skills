@@ -244,17 +244,18 @@ function showQuestion() {
   // them. Either says whether it is decided or on its way, even as the question is being reopened.
   const given = q.decision ?? (isAnswer(q.sent) ? q.sent : null), picked = optionIn(q, given), state = q.decision ? 'decided' : q.progress;
   const yours = () => h('div', { class: 'yours' }, h('span', {}, h('strong', {}, t('yourAnswer')), h('span', { class: 'words' }, words(q, given))), icon(state, t(state)));
-  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepareAnswer(q.id, { option: isAnswer(prepared[q.id]) && prepared[q.id].option === o.key ? null : o.key }) },
+  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: e => pickOption(q.id, o.key, e.detail > 1), onkeydown: notHeld },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && part('yourNuance', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
   fill('ask',
-    h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
+    h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', { tabindex: -1, 'data-key': 'question' }, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
   fill('answers',
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [q.state === 'open' && q.sent && !given && !isAboutPrototype(q.sent) && h('p', { class: 'given' }, icon(q.progress, t(q.progress)), words(q, q.sent)),
         q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
         ...(q.split ? apartLines(q) : []),
         q.previous && h('p', { class: 'previous' }, t('previous', { answer: q.previous })),
-        q.state === 'open' && q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
+        q.state === 'open' && h('div', { class: 'over-options' }, q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
+          !isClosed() && h('label', {}, h('input', { type: 'checkbox', role: 'switch', id: 'next-on-pick', 'data-key': 'next-on-pick', onchange: chooseNextOnPick }), t('nextOnPick'))),
         h('div', { class: 'options' }, given && !picked && yours(), q.options.map(option))]);
   // The box the user types in stays the same one while they can type in it. A new
   // one would lose the cursor, what can be undone and a letter half composed.
@@ -280,6 +281,7 @@ function showAnswer() {
   const q = question(selected), chosen = optionIn(q, q.decision ?? q.sent ?? prepared[q.id]);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
+  if ($('next-on-pick')) $('next-on-pick').checked = board.settings.nextOnPick;
   if ($('own')) {
     const { option, text, build } = prepared[q.id] ?? {};
     $('own-is').textContent = build ? t('directions') : option ? t('nuance', { option }) : t('ownWords');
@@ -848,6 +850,7 @@ function showSend() {
 
 // ── What the user does ──
 function goTo(id) {
+  cancelMove();
   selected = id;
   looking = false;
   aim = undefined;
@@ -920,6 +923,56 @@ const ownIn = ({ option, text }) => option || text ? { ...(option && { option })
 function prepareAnswer(id, change, typing) {
   if (prepared[id]?.build && !change.option) prepareRequest(id, change, typing);
   else prepare(id, ownIn({ ...prepared[id], ...change }), typing);
+}
+
+// With the setting on, an option picked in a question with nothing prepared is seen as
+// chosen for a moment, and then the board goes on to the next one without an answer. The
+// timer of that moment, or null, and whether the last click was the one that led to the move.
+const MOMENT = 500;
+let leaving = null, movedOn = false;
+function cancelMove() {
+  clearTimeout(leaving);
+  leaving = null;
+}
+// The user picks an option, or takes it back if it is the one they had. With the setting
+// on, the second click of a double click does nothing, and neither does anything done
+// again to the option that was just picked.
+function pickOption(id, option, again) {
+  const { nextOnPick } = board.settings, isPicked = isAnswer(prepared[id]) && prepared[id].option === option, isNew = !prepared[id];
+  if (nextOnPick && (again || (leaving && isPicked))) return;
+  cancelMove();
+  prepareAnswer(id, { option: isPicked ? null : option });
+  if (nextOnPick && isNew) leaving = setTimeout(goOn, MOMENT, id, option);
+}
+// Held down, Enter would go on clicking the option.
+function notHeld(e) {
+  if (e.key === 'Enter' && e.repeat && board.settings.nextOnPick) e.preventDefault();
+}
+// Not if the user went to do something else meanwhile, which takes the focus off the
+// option. Some browsers don't give it to a button that is clicked. The focus goes to the
+// question, so that a key pressed again doesn't answer it.
+function goOn(id, option) {
+  leaving = null;
+  const next = nextToAnswer(), { activeElement } = document;
+  if (!next || over || looking || prepared[id]?.option !== option || (activeElement !== document.body && activeElement?.dataset.key !== `option-${option}`)) return;
+  select(next.id);
+  movedOn = true;
+  document.querySelector('#ask h2').focus();
+}
+// The second click of a slow double click comes once the next question is there, on
+// whatever is in that spot.
+document.addEventListener('click', e => {
+  if (movedOn && e.detail > 1) e.preventDefault(), e.stopPropagation();
+  else movedOn = false;
+}, true);
+
+// The server keeps it for every grilling. If it can't, the switch goes back.
+async function chooseNextOnPick({ target }) {
+  const nextOnPick = target.checked, was = board.settings;
+  board.settings = { nextOnPick };
+  if ((await post('settings', { nextOnPick }))?.ok) return;
+  board.settings = was;
+  showAnswer();
 }
 
 // Asks for a prototype, with the answer that was there, so that it is one again

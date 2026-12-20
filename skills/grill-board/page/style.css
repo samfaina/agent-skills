@@ -21,7 +21,7 @@ h1{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overfl
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:start;cursor:pointer}
 button:disabled{cursor:default}
 body.list-hidden{grid-template-columns:0px minmax(0,1fr) var(--thread)}
-:is(button,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}#decisions:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+:is(button,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}:is(#decisions,#ask h2):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .link{text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}.link:hover{color:var(--accent)}
 .icon{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .i-prepared,.i-queued,.i-saved{color:var(--accent);stroke-width:2}.i-working{color:var(--accent);fill:currentColor;fill-rule:evenodd}.i-decided{color:var(--ok)}.i-willDefer,.i-willReopen,.i-willSplit,.i-willBuild,.i-willDiscardPrototype,.i-comment,.i-replied,.i-waits{color:var(--accent)}.i-waits{fill:currentColor}.i-replied{fill:var(--accent-soft)}.i-undo{color:var(--bad);stroke-width:2.2}
@@ -80,7 +80,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 :is(main,#preparing) h2{font-size:26px;line-height:1.25;font-weight:600;text-wrap:balance}
 .body{white-space:pre-line;margin-top:12px}.origin{margin-top:12px}
 .given{display:flex;gap:10px;align-items:center;font-size:20px;font-weight:500}.given:is(.deferred,.split){color:var(--muted)}.previous{font-size:14px;color:var(--muted)}
-#rated-on{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 18px;font-size:14px;color:var(--muted)}#rated-on>span{display:flex;gap:8px;align-items:center}
+.over-options,#rated-on{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 18px;font-size:14px;color:var(--muted)}#rated-on{flex:1 1 auto}.over-options>label{display:flex;gap:6px;align-items:center;margin-inline-start:auto}#rated-on>span{display:flex;gap:8px;align-items:center}
 .options{display:grid;gap:8px}.scroll .column>*+.options{margin-top:12px}
 .option,.yours{display:flex;gap:14px;border:1px solid var(--line);border-radius:6px;padding:12px 16px}
 :is(.option,.yours)>span:first-of-type{flex:1;min-width:0}.option b{color:var(--muted)}.option em{margin-inline-start:8px;font-size:14px;color:var(--accent)}
@@ -102,12 +102,13 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .move{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.move .link+.link{margin-inline-start:10px}#affects{max-height:96px;overflow:auto}#affects strong{color:var(--text)}
 .apart{display:grid;gap:12px;margin-top:12px}.apart .resume{max-width:480px;color:var(--muted)}
 :is(textarea,input){display:block;width:100%;min-height:42px;max-height:170px;field-sizing:content;resize:none;font:inherit;font-size:15px;color:var(--text);background:var(--bg);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px}
+[type=checkbox]{width:auto;min-height:0;margin:0;accent-color:var(--send)}
 textarea::placeholder{color:var(--muted)}
 .own{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end}.own label{grid-column:1/-1;margin-bottom:5px}#done button{margin-inline-start:12px;min-height:42px}#own{max-height:min(170px,22vh)}#own.chosen{border-color:var(--accent);background:var(--accent-soft)}
 
 /* The prototype, in the place of the question */
 #proto{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}:is(#proto,#prototype-actions) p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}#proto strong{color:var(--text)}.building{color:var(--text)}
-#proto label{display:flex;gap:6px;align-items:center}#proto [type=checkbox]{width:auto;min-height:0;margin:0;accent-color:var(--send)}
+#proto label{display:flex;gap:6px;align-items:center}
 :is(.looking,.preparing) main{visibility:hidden}
 #prototype{display:flex;flex-direction:column;min-width:0;min-height:0}#prototype[hidden]{display:none}
 #prototype-bar,#prototype-actions{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 18px;font-size:14px;color:var(--muted)}#prototype-actions>:last-child{margin-inline-start:auto}

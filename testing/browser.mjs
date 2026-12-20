@@ -17,7 +17,7 @@ export function findBrowser({ CHROME_PATH, PATH = '', ProgramFiles, 'ProgramFile
   return places.find(existsSync);
 }
 
-const KEYS = { Backspace: 8, Tab: 9, Enter: 13, ArrowLeft: 37, Escape: 27 };
+const KEYS = { Backspace: 8, Tab: 9, Enter: 13, ArrowLeft: 37, Escape: 27, ' ': 32 };
 
 // Opens an address, with a profile of its own in `profile`, and gives what a
 // user does on the page and what they see.
@@ -72,16 +72,25 @@ export async function browse(program, profile, address) {
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     return [x, y];
   }
-  // Twice is a double click: the second one lands on the same spot, whatever is there by then.
-  async function click(selector, { times = 1, across } = {}) {
+  // Twice is a double click: the second one lands on the same spot, whatever is there by then,
+  // after a `gap` in milliseconds, since each system has its own for how slow one can be.
+  async function click(selector, { times = 1, across, gap = 0 } = {}) {
     const [x, y] = await point(selector, across);
-    for (let clickCount = 1; clickCount <= times; clickCount++) for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
+    for (let clickCount = 1; clickCount <= times; clickCount++) {
+      if (clickCount > 1) await sleep(gap);
+      for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
+    }
   }
-  async function press(key, times = 1, { ctrl = false, meta = false } = {}) {
+  // Held, the key goes down again each time without coming up, as the system repeats it.
+  async function press(key, times = 1, { ctrl = false, meta = false, held = false, gap = 0 } = {}) {
     const modifiers = (ctrl ? 2 : 0) + (meta ? 4 : 0);
     // Enter writes a line only if it comes with its text.
     const down = key === 'Enter' && !modifiers ? { type: 'keyDown', text: '\r' } : { type: 'rawKeyDown' };
-    for (let i = 0; i < times; i++) for (const event of [down, { type: 'keyUp' }]) await call('Input.dispatchKeyEvent', { ...event, modifiers, key, code: key, windowsVirtualKeyCode: KEYS[key] });
+    for (let i = 1; i <= times; i++) {
+      if (i > 1) await sleep(gap);
+      const isLast = !held || i === times;
+      for (const event of [{ ...down, autoRepeat: held && i > 1 }, isLast && { type: 'keyUp' }].filter(Boolean)) await call('Input.dispatchKeyEvent', { ...event, modifiers, key, code: key, windowsVirtualKeyCode: KEYS[key] });
+    }
   }
 
   await call('Page.enable');
