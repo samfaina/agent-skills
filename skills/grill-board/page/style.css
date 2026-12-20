@@ -90,7 +90,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 :is(.option,.yours)>:has(>.icon){flex:none;margin-top:4px}.option[aria-pressed=true]>:has(>.i-locked){display:none}
 .option[aria-pressed=true],.yours{border-color:var(--accent);background:var(--accent-soft)}
 /* What the user wrote, told apart from what the agent did */
-.words{display:block;white-space:pre-line}.nuance{display:block;margin:6px 0 8px;padding-inline-start:10px;border-inline-start:2px solid var(--accent);white-space:pre-line}.nuance strong{font-size:14px;color:var(--accent)}
+.words{display:block;white-space:pre-line}.yourNuance{display:block;margin:6px 0 8px;padding-inline-start:10px;border-inline-start:2px solid var(--accent);white-space:pre-line}.yourNuance strong{font-size:14px;color:var(--accent)}
 .detail{display:block;white-space:pre-line;font-size:15px;color:var(--muted)}
 .ratings{display:flex;flex-wrap:wrap;gap:0 16px;margin-top:5px;font-size:13px;color:var(--muted)}
 .rating{display:flex;gap:6px;align-items:center}.rating>span{display:flex;gap:2px}.rating i{width:9px;height:6px;background:var(--line-strong)}

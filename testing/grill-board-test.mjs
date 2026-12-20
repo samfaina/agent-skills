@@ -1136,9 +1136,9 @@ test('an answer the agent replies to is in the thread before the reply, whatever
   await ok(['publish', grilling], { send, replies });
   await page.until(() => page.question('limit').thread.length);
   const reply = question => ({ from: 'agent', text: `On ${question}` });
-  assert.deepEqual(said(page, 'when'), [{ from: 'user', answer: 's1', option: 'A', title: 'On inspection' }, reply('when')]);
-  assert.deepEqual(said(page, 'who'), [{ from: 'user', answer: 's1', text: own }, reply('who')]);
-  assert.deepEqual(said(page, 'limit'), [{ from: 'user', answer: 's1', option: 'B', title: 'None', text: 'for now' }, reply('limit')]);
+  assert.deepEqual(said(page, 'when'), [{ from: 'user', answerIn: 's1', option: 'A', title: 'On inspection' }, reply('when')]);
+  assert.deepEqual(said(page, 'who'), [{ from: 'user', answerIn: 's1', text: own }, reply('who')]);
+  assert.deepEqual(said(page, 'limit'), [{ from: 'user', answerIn: 's1', option: 'B', title: 'None', text: 'for now' }, reply('limit')]);
   // Only what the agent says is new, and the agent reads the same in the record.
   assert.deepEqual(page.question('when').thread.map(m => Boolean(m.unread)), [false, true]);
   assert.deepEqual((await ok(['show', grilling])).questions[1].thread.map(m => m.text), [own, 'On who']);
@@ -1148,7 +1148,7 @@ test('a variant accepted is in the thread too, with the version it was in', asyn
   const board = await beginPrototype(), { page } = board;
   await settle(board, [{ question: 'form', accept: 'B', version: 1 }], { replies: [{ question: 'form', text: 'Then it has four steps.' }] });
   await page.until(() => page.question('form').state === 'decided');
-  assert.deepEqual(said(page, 'form').slice(1), [{ from: 'user', answer: 's2', title: 'Step by step', on: { version: 1, variant: 'B' } }, { from: 'agent', text: 'Then it has four steps.' }]);
+  assert.deepEqual(said(page, 'form').slice(1), [{ from: 'user', answerIn: 's2', title: 'Step by step', on: { version: 1, variant: 'B' } }, { from: 'agent', text: 'Then it has four steps.' }]);
 });
 
 test('an answer with no reply adds nothing to the thread, and the ones that had one stay as the user answers again', async () => {
@@ -1167,7 +1167,7 @@ test('an answer with no reply adds nothing to the thread, and the ones that had 
   await settle(board, [{ question: 'when', option: 'B', text: 'by hand' }], reply('Who does it?'));
   await page.until(() => texts().includes('Who does it?'));
   assert.deepEqual(texts(), ['Was it right?', 'Yes', 'Then say which.', 'On the carrier scan', 'It costs more.', 'On the carrier scan', 'Who does it?']);
-  assert.deepEqual(said(page, 'when').filter(m => m.answer).map(m => [m.answer, m.text]), [['s4', undefined], ['s8', 'by hand']]);
+  assert.deepEqual(said(page, 'when').filter(m => m.answerIn).map(m => [m.answerIn, m.text]), [['s4', undefined], ['s8', 'by hand']]);
   // What the agent says later, with no send in hand, is to no answer.
   await settle(board, [{ question: 'who', option: 'A' }]);
   await ok(['publish', grilling], { replies: [{ question: 'who', text: 'By the way' }] });
@@ -1211,7 +1211,7 @@ test('the replies of a grilling saved before the thread had answers stay as they
   await until(async () => !(await listening(url)), 'the server to stop');
   const [repo] = readdirSync(join(home, '.grill-board')), file = join(home, '.grill-board', repo, grilling, 'record.json');
   const { questions, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
-  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(q => ({ ...q, thread: q.thread.filter(m => !m.answer) })) }));
+  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(q => ({ ...q, thread: q.thread.filter(m => !m.answerIn) })) }));
   await ok(['open', grilling]);
   const back = await openPage(url);
   await settle({ ...board, page: back }, [{ question: 'who', option: 'A' }], { replies: [{ question: 'when', text: 'It still does.' }, { question: 'who', text: 'Fine.' }] });
@@ -3317,7 +3317,7 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   const { send, answers } = await ok(['wait', grilling]);
   assert.deepEqual(answers.map(a => [a.question, a.option, a.text, a.answer]).sort(), [['form', undefined, undefined, 'Neither'], ['when', 'B', 'for now', answer]]);
   await user.click('[data-key=when]');
-  await shows('.option .nuance', 'for now');
+  await shows('.option .yourNuance', 'for now');
   assert.deepEqual(await picked(), ['B']);
   await ok(['publish', grilling], { send, questions: [{ ...lost, dependsOn: ['when'] }] });
   await user.click('[data-key=lost]');
@@ -3359,9 +3359,9 @@ test('in a browser, the user sees what they answered as their answer, in the que
   const mine = await look('.yours');
   await user.click('[data-key=when]');
   assert.deepEqual(await cards(), [['A', true, queued], ['B', false, null]]);
-  assert.deepEqual([await text('.option .nuance'), await sees('.yours'), await look('[data-option=A]')], ['Your nuance: by hand\nat first', false, mine]);
+  assert.deepEqual([await text('.option .yourNuance'), await sees('.yours'), await look('[data-option=A]')], ['Your nuance: by hand\nat first', false, mine]);
   await user.click('[data-key=limit]');
-  assert.deepEqual([await cards(), await sees('.nuance')], [[['A', false, null], ['B', true, queued]], false]);
+  assert.deepEqual([await cards(), await sees('.yourNuance')], [[['A', false, null], ['B', true, queued]], false]);
 
   const { send } = await ok(['wait', grilling]);
   await user.until(label => document.querySelector('.option[aria-pressed=true] [role=img]:not(.rating *)').ariaLabel === label, onIt);
@@ -3372,7 +3372,7 @@ test('in a browser, the user sees what they answered as their answer, in the que
   assert.deepEqual([await cards(), await thread()], [[['A', false, null], ['B', true, 'Decided']], []]);
   await user.click('[data-key=when]');
   assert.deepEqual(await cards(), [['A', true, 'Decided'], ['B', false, null]]);
-  assert.equal(await text('.option .nuance'), 'Your nuance: by hand\nat first');
+  assert.equal(await text('.option .yourNuance'), 'Your nuance: by hand\nat first');
   assert.deepEqual(await thread(), [['Your answer', 'A · On inspection', 'by hand\nat first'], ['Agent', 'Who does it?']]);
   // Read, it loses its mark, which can move the rest of the list.
   await user.until(() => !document.querySelector('[data-key=when] .i-replied'));

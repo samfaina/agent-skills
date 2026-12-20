@@ -212,7 +212,7 @@ function origin(q) {
     to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')));
 }
 
-// Why each option is recommended, or isn't. Each text starts with what it is.
+// Why each option is recommended, or isn't, and what the user said of theirs. Each text starts with what it is.
 const part = (name, text) => text && h('span', { class: name }, h('strong', {}, t(name)), ' ', text);
 const reasons = (q, o) => h('span', { class: 'reasons' }, o.key === q.recommended ? [part('why', q.why), part('weakPoint', q.weakPoint), part('wouldChange', q.wouldChange)] : part('whyNot', o.whyNot));
 const rating = ([axis, value]) => h('span', { class: `rating r-${value}`, title: t(value) }, axis, h('span', { role: 'img', 'aria-label': t(value) }, h('i'), h('i'), h('i')));
@@ -232,7 +232,7 @@ function showQuestion() {
   const given = q.decision ?? (isAnswer(q.sent) ? q.sent : null), picked = optionIn(q, given), state = q.decision ? 'decided' : q.progress;
   const yours = () => h('div', { class: 'yours' }, h('span', {}, h('strong', {}, t('yourAnswer')), h('span', { class: 'words' }, words(q, given))), icon(state, t(state)));
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepareAnswer(q.id, { option: prepared[q.id]?.option === o.key ? null : o.key }) },
-    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && given.text && h('span', { class: 'nuance' }, h('strong', {}, t('yourNuance')), ' ', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
+    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && part('yourNuance', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
   fill('ask',
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
   fill('answers',
@@ -475,7 +475,7 @@ function showThread() {
 }
 
 const message = (m, q, isFresh) => h('div', { class: `message by-${m.from}${isFresh ? ' fresh' : ''}`, 'data-message': m.id },
-  h('b', {}, t(m.answer ? 'yourAnswer' : m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
+  h('b', {}, t(m.answerIn ? 'yourAnswer' : m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
   m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), m.title && h('strong', {}, [m.option, m.title].filter(Boolean).join(' · ')), m.text && h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
   !looking && m.version && m.version === lastVersion(q.prototype)?.version && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },

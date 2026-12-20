@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { accepted, fits, hasNone, inWords, isAbout, isAboutPrototype, isAnswer, isLeft, lastVersion } from './page/drafts.mjs';
+import { accepted, fits, hasNone, inWords, isAbout, isAboutPrototype, isAnswer, isLeft, lastVersion, titleIn } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -574,13 +574,13 @@ function reply(record, input, inHand) {
 
 // What the user answered goes in the thread once the agent replies to it, before
 // the comments it came with, so that the reply comes after all it can be about. It
-// keeps the words it had, since the options can change later. It says in `answer`
+// keeps the words it had, since the options can change later. It says in `answerIn`
 // which send it was in, and not in `send`, which is what makes a comment.
 function putAnswer(record, question, inHand) {
   const given = inHand?.answers.find(a => a.question === question.id);
-  if (!isAnswer(given) || question.thread.some(m => m.answer === inHand.id)) return;
-  const { option, text, accept, version } = given, title = accept ? accepted(question.prototype, given).title : question.options.find(o => o.key === option)?.title;
-  addBefore(question, m => m.send === inHand.id || isUntaken(record, m), { from: 'user', answer: inHand.id, ...(option && { option }), ...(title && { title }), ...(text && { text }), ...(accept && { on: { version, variant: accept } }) });
+  if (!isAnswer(given) || question.thread.some(m => m.answerIn === inHand.id)) return;
+  const { option, text, accept, version } = given, title = titleIn(question, given);
+  addBefore(question, m => m.send === inHand.id || isUntaken(record, m), { from: 'user', answerIn: inHand.id, ...(option && { option }), ...(title && { title }), ...(text && { text }), ...(accept && { on: { version, variant: accept } }) });
 }
 
 // What the agent says goes before the comments it hasn't read yet.
@@ -844,7 +844,7 @@ export function publish(before, input, answering = []) {
   for (const given of assumptions) putAssumption(record, given);
   const unasked = next?.asks.find(id => !find(record, id));
   if (unasked !== undefined) refuse(`The user wants to decide assumption "${unasked}", so give a question with that id in "questions".`);
-  const inHand = next ?? record.sends.find(s => s.taken && !s.handled);
+  const inHand = next ?? sendWith(record, s => s.taken);
   for (const given of replies) reply(record, given, inHand);
   for (const given of prototypes) putPrototype(record, given);
   const twice = prototypes.find((given, i) => prototypes.findIndex(p => p.question === given.question) < i);
