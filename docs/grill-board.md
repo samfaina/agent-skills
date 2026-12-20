@@ -61,7 +61,7 @@ For each question you can:
 - **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
 - ask for a [prototype](#prototypes), or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling).
 
-The box you write in says whether the text is an answer of your own or a nuance to the option you picked. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
+The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 
 Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open.
 
@@ -75,7 +75,11 @@ When the agent writes in a thread, its question gets a message icon beside its s
 
 ## Prototypes
 
-When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board. By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.
+When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board.
+
+When you ask for one, what you write in the box of the question is no longer your answer but your directions for the prototype: what you want to see in it. You can write them before or after asking, or leave them out. If you undo the request before sending it, the text is your answer again, with the option you had picked. Picking an option undoes it too, and the text is then a nuance to that option. Once sent, the directions are in the thread. The question stays open, and as soon as the agent has handled the request its box is back, empty, for your answer.
+
+By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.
 
 ## Decisions, terms and ADRs
 

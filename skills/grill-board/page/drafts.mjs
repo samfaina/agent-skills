@@ -20,8 +20,8 @@ export const hasNone = prototype => !prototype || prototype.state === 'discarded
 export const lastVersion = prototype => prototype?.state === 'shown' ? prototype.versions.at(-1) : null;
 export const accepted = (prototype, { accept, version }) => prototype?.versions[version - 1]?.variants.find(v => v.key === accept);
 export const isAboutPrototype = answer => Boolean(answer?.build || answer?.discard);
-// Whether it decides its question.
-export const isAnswer = answer => Boolean(answer?.option ?? answer?.text ?? answer?.accept);
+// Whether it decides its question. What is kept with a request for a prototype doesn't.
+export const isAnswer = answer => !isAboutPrototype(answer) && Boolean(answer?.option ?? answer?.text ?? answer?.accept);
 
 // What the option picked or the variant accepted is called, if the answer has one.
 export const titleIn = ({ options, prototype }, answer) => (answer.accept ? accepted(prototype, answer) : options.find(o => o.key === answer.option))?.title;

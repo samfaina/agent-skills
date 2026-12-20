@@ -21,6 +21,7 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 ## The prototype
 
 - [ ] **None before you ask.** No prototype was built before you asked for it on the board.
+- [ ] **It follows your directions.** It shows what you wrote when you asked for it, or its note says why not.
 - [ ] **It stands alone.** It shows inside the board, with real content and nothing that fails to load.
 - [ ] **It is about this project.** It uses kitbag's helpers, with input and results that they would give, and no filler text.
 - [ ] **Its variants are different.** Each one shows a different page, and the variant of an option shows what that option says.
