@@ -63,6 +63,8 @@ For each question you can:
 
 Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open. While the agent works, the board shows what it is doing, and you can go on answering and sending: the agent takes it next.
 
+When the agent writes in a thread, its question gets a message icon beside its state, and its round says how many have one. The footer also says it in every view, and takes you to the first one. Once you open the question the icon goes, and the new messages stay marked until you go to another question.
+
 ## Prototypes
 
 When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board. By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.

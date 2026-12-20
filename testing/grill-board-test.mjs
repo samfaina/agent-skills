@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Thirteen tests
+// requests over HTTP and the agent's commands, with a scripted agent. Fourteen tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -349,8 +349,27 @@ test('a reply marks its question as having something new until the user reads it
   assert.equal((await page.read('nope')).status, 409);
   // Only the user reads.
   assert.equal((await fetch(new URL('/read', url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"question":"lost"}' })).status, 403);
-  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'And more' }] });
-  await page.until(() => news().length === 2);
+  // In the thread, only what came since then is new.
+  const unread = () => page.question('when').thread.filter(m => m.unread).map(m => m.text);
+  assert.deepEqual(unread(), []);
+  for (const text of ['And more', 'And that is all']) await ok(['publish', grilling], { replies: [{ question: 'when', text }] });
+  await page.until(() => news().length === 2 && unread().length === 2);
+  assert.deepEqual(unread(), ['And more', 'And that is all']);
+});
+
+test('a reply left unread in a grilling saved before each message said so is still unread', async () => {
+  const { home, ok, url, grilling, page } = await begin();
+  for (const text of ['Because', 'Shall I draw it?']) await ok(['publish', grilling], { replies: [{ question: 'when', text }] });
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const [repo] = readdirSync(join(home, '.grill-board')), file = join(home, '.grill-board', repo, grilling, 'record.json');
+  const { questions, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(q => ({ ...q, newReply: q.id === 'when', thread: q.thread.map(({ unread, ...message }) => message) })) }));
+  await ok(['open', grilling]);
+  const back = await openPage(url);
+  assert.deepEqual(back.board.questions.map(q => [q.newReply, q.thread.filter(m => m.unread).map(m => m.text)]), [[true, ['Shall I draw it?']], [false, []], [false, []]]);
+  await back.read('when');
+  await back.until(() => !back.question('when').newReply);
 });
 
 test('sending one thread leaves everything else prepared as it was', async () => {
@@ -2343,12 +2362,13 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   await user.press('ArrowLeft', 2);
   const at = await box();
   await ok(['publish', grilling], { send: first.send, replies: [{ question: 'when', text: 'The carrier pays. Shall I draw it?' }] });
-  await user.until(() => document.querySelector('[data-key=when] [role=img]').ariaLabel === 'The agent has replied');
+  await user.until(() => [...document.querySelectorAll('[data-key=when] [role=img]')].some(mark => mark.ariaLabel === 'The agent has replied'));
   assert.deepEqual(await box(), at);
   await user.click('[data-key=when]');
   await shows('#thread', 'Shall I draw it?');
-  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .message')].map(m => m.textContent)), ['YouWhy B?', 'You<b>And</b> if it breaks?', 'YouWho pays?', 'AgentThe carrier pays. Shall I draw it?']);
-  await user.until(() => document.querySelector('[data-key=when] [role=img]').ariaLabel === 'Answered, not sent');
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .message')].map(m => m.textContent)), ['YouWhy B?', 'You<b>And</b> if it breaks?', 'YouWho pays?', 'AgentNewThe carrier pays. Shall I draw it?']);
+  await user.until(() => document.querySelectorAll('[data-key=when] [role=img]').length === 1);
+  assert.equal(await markOf('when'), 'Answered, not sent');
   assert.equal((await ok(['show', grilling])).questions[0].newReply, false);
 
   // A drawing is only an image: nothing in it acts on the board.
@@ -2558,9 +2578,10 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   await user.click('[data-key=decision-who]');
   await user.click('#to-decisions');
   await ok(['publish', grilling], { replies: [{ question: 'who', text: 'One more thing' }] });
-  await user.until(() => document.querySelector('[data-key=who] [role=img]')?.ariaLabel === 'The agent has replied');
+  const marks = (...labels) => user.until(wanted => [...document.querySelectorAll('[data-key=who] [role=img]')].map(mark => mark.ariaLabel).join() === wanted, labels.join());
+  await marks('Decided', 'The agent has replied');
   await user.press('Escape');
-  await user.until(() => document.querySelector('[data-key=who] [role=img]')?.ariaLabel === 'Decided');
+  await marks('Decided');
   assert.equal(await focused(), 'decisions');
 });
 
@@ -2999,6 +3020,74 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   await second.click('#to-brief');
   await there('#decisions', apart.why);
   assert.equal(page.board.finished, true);
+});
+
+test('in a browser, the user tells a new reply apart from the state of its question, and goes to it from any view', { skip: noBrowser }, async t => {
+  const board = await begin(), { root, ok, url, grilling } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  // Each mark as a screen reader says it, which is also what it says on hover.
+  const marks = key => user.read(k => [...document.querySelectorAll(`[data-key="${k}"] [role=img]`)].map(mark => mark.closest('[title]').title === mark.ariaLabel && mark.ariaLabel), key);
+  const marked = (key, ...labels) => until(async () => JSON.stringify(await marks(key)) === JSON.stringify(labels), `${key} to be marked with ${labels}`);
+  const link = () => user.read(() => document.querySelector('#footer [data-key=new-reply]')?.textContent);
+  const linked = text => until(async () => await link() === text, `the footer to say ${text}`);
+  const fresh = () => user.read(() => [...document.querySelectorAll('#thread .message')].filter(m => m.querySelector('.new')).map(m => [m.querySelector('.new').textContent, m.querySelector('p').textContent]));
+  const shapes = key => user.read(k => [...document.querySelectorAll(`[data-key="${k}"] [role=img] path`)].map(path => path.getAttribute('d')), key);
+
+  // A finished round, with replies that come with the next one.
+  await user.click('[data-key=lost]');
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'who', text: 'Anyone, for a month' }],
+    { replies: [{ question: 'when', text: 'It costs more.' }, { question: 'who', text: 'Even guests?' }] });
+  await linked('Questions with a new reply: 2');
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'Shall I draw it?' }] });
+  await marked('fold-1', 'Questions with a new reply: 2', 'Round finished');
+  await marked('when', 'Decided', 'The agent has replied');
+  await marked('who', 'Decided', 'The agent has replied');
+  await marked('lost');
+  await marked('fold-foreseen');
+
+  // No state looks like the mark, not even that of a comment.
+  await user.click('#comment');
+  await user.type('And if it is found?');
+  await marked('lost', 'Commented, not sent');
+  const [decided, reply] = await shapes('when'), [comment] = await shapes('lost');
+  assert.equal(new Set([decided, reply, comment]).size, 3);
+
+  // The footer takes the user to the first one, whatever is on screen.
+  await user.click('#to-decisions');
+  assert.equal(await link(), 'Questions with a new reply: 2');
+  await user.click('#to-graph');
+  await marked('node-when', 'Decided', 'The agent has replied');
+  await user.click('[data-key=new-reply]');
+  await user.until(() => document.querySelector('#graph').hidden && document.querySelector('.number').textContent.startsWith('Q1'));
+  await linked('Questions with a new reply: 1');
+  await marked('when', 'Decided');
+  await marked('fold-1', 'Questions with a new reply: 1', 'Round finished');
+
+  // Read, it is still seen as new until the user leaves the question, and so is what comes meanwhile.
+  const both = [['New', 'It costs more.'], ['New', 'Shall I draw it?']];
+  assert.deepEqual(await fresh(), both);
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'Or not.' }], questions: [{ id: 'mails', title: 'What mails go out?', ...choice('A', 'One', 'Two') }] });
+  await user.until(() => document.querySelector('[data-key=mails]') && document.querySelectorAll('#thread .message').length === 3);
+  await marked('when', 'Decided');
+  await user.click('#to-graph');
+  await user.press('Escape');
+  assert.deepEqual(await fresh(), [...both, ['New', 'Or not.']]);
+  await user.click('[data-key=new-reply]');
+  await user.until(() => document.querySelector('.number').textContent.startsWith('Q2'));
+  assert.deepEqual(await fresh(), [['New', 'Even guests?']]);
+  await linked(undefined);
+  await marked('fold-1', 'Round finished');
+  await user.click('[data-key=when]');
+  assert.deepEqual(await fresh(), []);
+
+  // One not asked yet can have one too, and a finished board still shows them.
+  await ok(['publish', grilling], { questions: [{ id: 'claim', title: 'Until when can it be claimed?', dependsOn: ['lost'] }], replies: [{ question: 'claim', text: 'A month?' }] });
+  await marked('claim', 'The agent has replied');
+  await marked('fold-foreseen', 'Questions with a new reply: 1');
+  await finish(board);
+  await user.until(() => document.querySelector('[data-key=go-on]'));
+  assert.equal(await link(), 'Questions with a new reply: 1');
 });
 
 // The graph as the user sees it once it stops moving: what each node says and, by

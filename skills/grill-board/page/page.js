@@ -64,6 +64,7 @@ const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
+const withNewReply = questions => questions.filter(q => q.newReply).sort((a, b) => (a.round ?? Infinity) - (b.round ?? Infinity) || a.number - b.number);
 const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.split ? 'willSplit' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
@@ -90,8 +91,9 @@ const ICONS = {
   willReopen: 'M5.6 2.8L2.6 5.8l3 3M2.6 5.8h6.6a3.7 3.7 0 010 7.4H5.4',
   split: 'M2 8h4.5l4-4H14M11.8 1.8L14 4l-2.2 2.2M6.5 8l4 4H14M11.8 9.8L14 12l-2.2 2.2',
   lost: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M3.6 3.6l8.8 8.8',
-  comment: 'M2.5 3.5h11V11H8l-3 2.6V11H2.5z',
-  replied: 'M11.6 8a3.6 3.6 0 11-7.2 0 3.6 3.6 0 017.2 0',
+  comment: 'M2.8 13.2l.7-3.2 7.3-7.3 2.5 2.5L6 12.5zM9 4.5L11.5 7',
+  replied: 'M2 2.8h12v8.4H8.2L5 13.8v-2.6H2zM4.9 5.7h6.2M4.9 8.3h3.8',
+  waits: 'M11.6 8a3.6 3.6 0 11-7.2 0 3.6 3.6 0 017.2 0',
   undo: 'M4 4l8 8M12 4l-8 8',
   fold: 'M6 3.5L10.5 8 6 12.5',
   list: 'M2 3h12v10H2zM6.5 3v10',
@@ -115,12 +117,18 @@ function icon(name, label = '') {
 }
 // How much a question matters. A normal one has no pill.
 const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.importance}`, title: t(`${q.importance}Hint`) }, t(q.importance));
-// The state of a question, in the list and in the graph. What is new in its thread goes first.
+// The state of a question, in the list and in the graph.
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
-  const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
+  const name = progress.find(p => p === 'working') ?? progress[0]
     ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred', 'split'].includes(q.state) ? q.state : q.state === 'open' && lastVersion(q.prototype) ? 'hasPrototype' : null);
   return name && icon(name, t(name));
+}
+// What is new in its thread goes beside the state, and a block counts the questions that have something.
+const replyMark = q => q.newReply && icon('replied', t('replied'));
+function repliesIn(questions) {
+  const n = withNewReply(questions).length, label = t('newReplies', { n });
+  return n > 0 && h('span', { class: 'replies', title: label }, icon('replied', label), h('span', { 'aria-hidden': 'true' }, n));
 }
 
 // Fills a part of the page again without losing the focus inside it.
@@ -137,14 +145,14 @@ function block(key, title, questions, { mark = null, byDefault, hint = null }, i
   const isOpen = unfolded.get(key) ?? byDefault;
   return h('section', { class: `block${isOpen ? ' unfolded' : ''}`, 'data-block': key },
     h('h2', {}, h('button', { class: 'fold', 'data-key': `fold-${key}`, 'aria-expanded': String(isOpen), 'aria-controls': `block-${key}`, onclick: () => { unfolded.set(key, !isOpen); showList(); } },
-      icon('fold'), h('span', {}, title), h('small', {}, questions.length), questions.some(q => q.newReply) ? icon('replied', t('replied')) : mark)),
+      icon('fold'), h('span', {}, title), h('small', {}, questions.length), repliesIn(questions), mark)),
     h('div', { class: 'body', id: `block-${key}` }, h('div', {}, hint, questions.map(item))));
 }
 
 function showList() {
   const current = question(selected), related = [...current.dependsOn, ...opensWith(selected).map(q => q.id)];
   const item = q => h('button', { class: `item ${q.state}${related.includes(q.id) ? ' related' : ''}`, 'data-key': q.id, 'aria-current': q.id === selected && 'true', onclick: () => select(q.id) },
-    h('b', {}, `Q${q.number}`), h('span', {}, q.title, q.state === 'foreseen' && h('small', {}, t('waitsFor', { questions: waitsFor(q).map(d => `Q${d.number}`).join(', ') }))), pill(q), stateIcon(q));
+    h('b', {}, `Q${q.number}`), h('span', {}, q.title, q.state === 'foreseen' && h('small', {}, t('waitsFor', { questions: waitsFor(q).map(d => `Q${d.number}`).join(', ') }))), pill(q), stateIcon(q), replyMark(q));
   const foreseen = inState('foreseen'), apart = inState('split').filter(q => !q.round), before = unfoldedBlocks();
   fill('list',
     board.rounds.map(round => {
@@ -397,10 +405,13 @@ function aims(q, locked) {
   return [h('span', {}, t('about')), choice('question', t('aboutQuestion'), null), ...last.variants.map(({ key }) => choice(`variant-${key}`, key, { version, variant: key })), choice('all', t('aboutAll'), { version, variant: null })];
 }
 
-let talk = { question: null, shows: null, ids: [] };
+// Reading a reply doesn't take it out of `fresh`: it is seen as new until the user
+// goes to another question.
+let talk = { question: null, shows: null, ids: [], fresh: [] };
 function showThread() {
-  const q = question(selected), locked = isClosed() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
-  const another = talk.question !== q.id, ids = [...q.thread, ...added(q.id)].map(m => m.id);
+  const q = question(selected), another = talk.question !== q.id, fresh = q.thread.filter(m => m.unread || (!another && talk.fresh.includes(m.id))).map(m => m.id);
+  const locked = isClosed() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread.map(m => ({ ...m, unread: null })), fresh, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
+  const ids = [...q.thread, ...added(q.id)].map(m => m.id);
   $('thread-title').textContent = t('thread');
   if (another) {
     $('comment').dataset.key = 'comment';
@@ -410,11 +421,11 @@ function showThread() {
   if ($('comment').value !== inBox(q.id).text) $('comment').value = inBox(q.id).text;
   $('comment').readOnly = locked;
   if (another || talk.shows !== shows) {
-    fill('thread', !ids.length && h('p', {}, t('threadHint')), q.thread.map(m => message(m, q)), added(q.id).map(c => pending(q.id, c, locked)));
+    fill('thread', !ids.length && h('p', {}, t('threadHint')), q.thread.map(m => message(m, q, fresh.includes(m.id))), added(q.id).map(c => pending(q.id, c, locked)));
     // What is new comes into view: the reply, or else the last thing said.
     const last = q.newReply ? q.thread.findLast(m => m.from === 'agent').id : ids.at(-1);
     if (another || ids.some(id => !talk.ids.includes(id))) $('thread').querySelector(`[data-message="${last}"]`)?.scrollIntoView({ block: 'nearest' });
-    talk = { question: q.id, shows, ids };
+    talk = { question: q.id, shows, ids, fresh };
   }
   $('about').setAttribute('aria-label', t('about'));
   fill('about', aims(q, locked));
@@ -425,8 +436,8 @@ function showThread() {
     h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : away(), board.connected && n > 1 && ` (${n})`));
 }
 
-const message = (m, q) => h('div', { class: `message by-${m.from}`, 'data-message': m.id },
-  h('b', {}, t(m.from), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
+const message = (m, q, isFresh) => h('div', { class: `message by-${m.from}${isFresh ? ' fresh' : ''}`, 'data-message': m.id },
+  h('b', {}, t(m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
   m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
   !looking && m.version && m.version === lastVersion(q.prototype)?.version && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
@@ -484,7 +495,7 @@ function showDecisions() {
   for (const what of VIEWS) $(`to-${what}`).setAttribute('aria-expanded', String(over === what));
   $('to-brief').hidden = !board.brief;
   $('to-brief').textContent = t('brief');
-  $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('replied', t('adrWaits'))] : []));
+  $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('waits', t('adrWaits'))] : []));
   const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay(), Boolean(sending)]);
   if ($('decisions').hidden || decided === shows) return;
   decided = shows;
@@ -628,7 +639,7 @@ function showGraph() {
     node.title = `${q.title}\n${state}`;
     if (id === selected) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
     Object.assign(node.style, { insetInlineStart: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
-    node.replaceChildren(h('span', {}, h('b', {}, `Q${q.number}`), h('small', {}, state), stateIcon(q)), h('strong', {}, q.title));
+    node.replaceChildren(h('span', {}, h('b', {}, `Q${q.number}`), h('small', {}, state), stateIcon(q), replyMark(q)), h('strong', {}, q.title));
     if (!nodes.has(id)) nodes.set(id, { element: node }), $('canvas').append(node);
   }
 
@@ -711,13 +722,14 @@ function showLost() {
 function showSend() {
   showDecisions();
   showGraph();
-  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = canSend() && n > 0;
+  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, replied = withNewReply(board.questions), n = toSend(), ready = canSend() && n > 0;
   reviewing &&= n > 0;
   showLost();
   const toEnd = h('button', { class: 'other', 'data-key': 'to-end', 'aria-expanded': String(over === 'end'), onclick: () => toggle('end') }, endName());
   const goesOn = board.connected && !sending && !board.reopening;
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isClosed() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
+    replied.length > 0 && h('button', { class: 'link replies', 'data-key': 'new-reply', onclick: () => select(replied[0].id) }, icon('replied'), t('newReplies', { n: replied.length })),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     // Not disabled for the browser, which would take the focus off it.
     h('div', { class: 'ends' }, toEnd, board.finished ? h('button', { class: 'send', 'data-key': 'go-on', 'aria-disabled': String(!goesOn), onclick: () => { if (goesOn) end({ reopen: true }); } }, t('goOn'))

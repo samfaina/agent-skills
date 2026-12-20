@@ -41,6 +41,8 @@
   "agent": "Agente",
   "comment": "Comentada, sin enviar",
   "replied": "El agente ha contestado",
+  "newReplies": "Preguntas con mensajes nuevos del agente: {n}",
+  "newMessage": "Nuevo",
   "commentOn": "Comentario en {question}",
   "drawing": "Dibujo",
   "enlarge": "Ver más grande",
