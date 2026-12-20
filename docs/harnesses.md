@@ -115,7 +115,7 @@ On the [board](grill-board), you answer on a page and then **send**, and the age
 
 A harness in the second row can end its turn instead of running the command again. Two minutes after its last command, the board says that no agent is connected and stops you from sending. What you prepared stays there: to go on, type the command the board gives you.
 
-When you close the session, the board notices at once in Claude Code. In the others it does too if closing it ends the command that waits. Otherwise, it takes those two minutes, or ten if the agent was working on a send.
+When you close the session, the board notices at once in Claude Code. In the others it does too if closing it ends the command that waits. Otherwise, it takes those two minutes, or ten if the agent was working on a send. A [prototype](grill-board#prototypes) can take longer than that to build: in Claude Code the board knows that the session is still there, and in the others the subagent that builds it has to say how it goes every few minutes.
 
 ## Shell
 

@@ -7,15 +7,17 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { canAsk, canCorrect, canGive, canJudge, merge } from './page/drafts.mjs';
-import { hasSend, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, startSplit, storedSplit, summary, take, takenSend, takesPart, tell, unpause, view } from './record.mjs';
+import { canAsk, canCorrect, canGive, canJudge, lastVersion, merge } from './page/drafts.mjs';
+import { hasSend, isBuilding, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, startSplit, storedSplit, summary, take, takenSend, takesPart, tell, unpause, view } from './record.mjs';
 
 const folder = process.argv[2];
 const recordFile = join(folder, 'record.json'), addressFile = join(folder, 'server.json'), draftsFile = join(folder, 'drafts.json');
 const idleAfter = Number(process.env.GRILL_BOARD_IDLE_SECONDS || 30 * 60) * 1000;
 const POLL = 20_000;
 // How long the agent can go without a command before it counts as gone: with a
-// send to work on, and with nothing to do but wait for one.
+// send to work on, and with nothing to do but wait for one. While a subagent
+// builds a prototype it has nothing to say, so only the end of its session tells,
+// when the session is known.
 const silence = Number(process.env.GRILL_BOARD_SILENCE_SECONDS) * 1000;
 const SILENCE = { working: silence || 10 * 60_000, idle: silence || 2 * 60_000 };
 
@@ -46,7 +48,9 @@ let worker = null;
 const isOpen = session => !session || isAlive(session);
 function isHere(session) {
   if (!isOpen(session) || !lastSigns.has(session)) return false;
-  const limit = session === worker && isTaken(record) ? SILENCE.working : SILENCE.idle;
+  const works = session === worker && isTaken(record);
+  if (works && session && isBuilding(record)) return true;
+  const limit = works ? SILENCE.working : SILENCE.idle;
   return [...waiting].some(waiter => waiter.session === session) || Date.now() - lastSigns.get(session) < limit;
 }
 const look = () => ({ connected: [...lastSigns.keys()].some(isHere), working: isHere(worker) });
@@ -113,13 +117,24 @@ function agentView() {
   return board;
 }
 
+// A send that can ask for a new version of a prototype says where the last one is,
+// so that the agent doesn't have to read the whole record for it.
+function withLastVersions(sent) {
+  const ids = [...sent.comments, ...sent.reopens].map(({ question }) => question);
+  const lastVersions = agentView().questions.filter(q => ids.includes(q.id) && lastVersion(q.prototype)).map(({ id, prototype }) => {
+    const { version, file, url, variants } = lastVersion(prototype);
+    return { question: id, version, ...(url ? { url } : { file }), variants };
+  });
+  return { ...sent, ...(lastVersions.length && { lastVersions }) };
+}
+
 const event = () => `data: ${JSON.stringify({ ...view(record, agent), grilling: basename(folder), connected: agent.connected })}\n\n`;
 
 // The server outlives the agent's session and the page, and stops by itself
 // after a while with neither.
 let lastSeen = Date.now();
 setInterval(() => {
-  if (pages.size || waiting.size) lastSeen = Date.now();
+  if (pages.size || waiting.size || (isBuilding(record) && isHere(worker))) lastSeen = Date.now();
   else if (Date.now() - lastSeen > idleAfter) process.exit();
 }, Math.min(idleAfter / 4, 60_000));
 
@@ -212,7 +227,8 @@ const routes = {
   'POST /agent/report': async (request, response) => {
     const input = await readJson(request);
     const reported = report(record, input);
-    worker = sessionOf(request);
+    // One whose session went and left a subagent behind doesn't take over from the one at work.
+    if (!isHere(worker)) worker = sessionOf(request);
     save(reported);
     json(response, 200, view(record, agent).working);
   },
@@ -229,7 +245,7 @@ const routes = {
         stop();
         worker = session;
         save(take(record));
-        json(response, 200, takenSend(record, Object.keys(readDrafts().answers)));
+        json(response, 200, withLastVersions(takenSend(record, Object.keys(readDrafts().answers))));
       },
       // Told of the pause, the agent goes.
       pause() {

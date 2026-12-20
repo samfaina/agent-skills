@@ -417,6 +417,7 @@ function handle(record, answering) {
 
 export const hasSend = record => Boolean(firstUnhandled(record));
 export const isTaken = record => Boolean(firstUnhandled(record)?.taken);
+export const isBuilding = record => Boolean(firstUnhandled(record)?.taken?.building);
 
 // The agent takes the send it has to handle: the same one until it publishes
 // that it has. Reading it again starts the work on it over.
@@ -426,12 +427,13 @@ export function take(before) {
   return record;
 }
 
-// What the agent says it is doing with the send it has taken.
-export function report(before, { text } = {}) {
+// What the agent says it is doing with the send it has taken. With `building`, it
+// has left a prototype to a subagent, and that holds until the send is handled.
+export function report(before, { text, building = false } = {}) {
   const record = structuredClone(before), next = firstUnhandled(record);
   if (!next?.taken) refuse('You have no send to report on. Read one first, with wait.');
   if (!isText(text) || text.trim().length > 80 || /[\r\n]/.test(text.trim())) refuse('Say what you are doing in one line of up to 80 characters.');
-  next.taken.text = text.trim();
+  next.taken = { ...next.taken, text: text.trim(), ...(building && { building: true }) };
   return record;
 }
 

@@ -21,6 +21,10 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 ## The prototype
 
 - [ ] **None before you ask.** No prototype was built before you asked for it on the board.
+- [ ] **A subagent builds it.** The terminal shows one started for the prototype, and another, or the same one again, for the version with your change. Its brief had the question with its options, what you wrote when you asked, and where to see what the project looks like. For the change, also the file of the last version and what you asked for.
+- [ ] **Its code stays out of the session.** In the terminal, the session that runs the grilling reads neither the file of the prototype nor any picture of it, and what the subagent gives back has no code: the path, the variants, the note and, if anything, what it couldn't do.
+- [ ] **It was looked at.** The subagent saw each variant in a browser before giving it back, or says why it couldn't.
+- [ ] **The agent is there all along.** While it was being built, both times, the board said so and never that no agent was connected.
 - [ ] **It follows your directions.** It shows what you wrote when you asked for it, or its note says why not.
 - [ ] **It stands alone.** It shows inside the board, with real content and nothing that fails to load.
 - [ ] **It is about this project.** It uses kitbag's helpers, with input and results that they would give, and no filler text.
