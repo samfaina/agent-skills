@@ -21,10 +21,15 @@ export const lastVersion = prototype => prototype?.state === 'shown' ? prototype
 export const accepted = (prototype, { accept, version }) => prototype?.versions[version - 1]?.variants.find(v => v.key === accept);
 export const isAboutPrototype = answer => Boolean(answer?.build || answer?.discard);
 
+// Whether a question is still to be decided in this grilling, now or later.
+export const isLeft = state => ['open', 'deferred', 'foreseen'].includes(state);
+
 // Whether the user can give that answer to a question as it is. They ask for a
 // prototype when there is none, and discard the one there is or the one they asked for.
-export function fits(answer, { state, prototype }) {
+// `joins` has the questions already split off that it can go with.
+export function fits(answer, { state, prototype, joins }) {
   if (answer.reopen) return ['decided', 'deferred'].includes(state);
+  if (answer.split) return isLeft(state) && (answer.with === undefined || joins.includes(answer.with));
   if (state !== 'open') return false;
   if (isAboutPrototype(answer)) return hasNone(prototype) === Boolean(answer.build);
   // They accept what they saw, so not in an older version.

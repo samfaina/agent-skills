@@ -1,7 +1,7 @@
 ---
 name: grill-board
-description: Grill the user about an idea on the board, a local page where they answer each round of questions and discuss any of them in its thread, or resume a grilling saved by another session.
-argument-hint: "[<idea> | <name of a saved grilling>] (default: list the unfinished ones)"
+description: Grill the user about an idea on the board, a local page where they answer each round of questions and discuss any of them in its thread, resume a grilling saved by another session, or start the one of a question split off from another.
+argument-hint: "[<idea> | <name of a saved grilling> | <name>/q<number> of a split-off question] (default: list the unfinished ones)"
 disable-model-invocation: true
 ---
 
@@ -9,13 +9,14 @@ disable-model-invocation: true
 
 Run this skill only when the user invoked it by name. If you reached it any other way, stop and tell the user to run `grill-board` themselves.
 
-The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, asks for a prototype, approves an ADR, or finishes the grilling, and only the page sends: everything you do on the board goes through `board.mjs`.
+The **board** is a local page where a grilling takes place. Matt Pocock's `grilling` says what to ask and when; this skill changes only where: you publish each round on the board, the user answers there, and each **send**, what they hand you from it, wakes you up. Only a send decides, defers or reopens a question, takes it to a grilling of its own, asks for a prototype, approves an ADR, or finishes the grilling, and only the page sends: everything you do on the board goes through `board.mjs`.
 
 Once step 1 passes, what the user wrote after the skill name says where to go:
 
 - **An idea:** grill them about it, from step 2.
-- **A single word**, such as `returns-in-the-shop`: run `node <this skill's folder>/board.mjs show <word>`. If it finds a grilling, [resume it](#resume-a-grilling). If it doesn't, a word with hyphens is a name that isn't here, so go on as with nothing; any other is an idea.
-- **Nothing:** run `node <this skill's folder>/board.mjs list`, which gives this repo's grillings that the user hasn't finished. Show the user each one's name, title, when it was last used and how much is left to decide, ask which to resume or what new idea to start, and wait for the answer. When there are none, ask for the idea.
+- **A name with `/q` and a number**, such as `returns-in-the-shop/q3`: [start the grilling of that split-off question](#start-a-split-off-question).
+- **Any other single word**, such as `returns-in-the-shop`: run `node <this skill's folder>/board.mjs show <word>`. If it finds a grilling, [resume it](#resume-a-grilling). If it doesn't, a word with hyphens is a name that isn't here, so go on as with nothing; any other is an idea.
+- **Nothing:** run `node <this skill's folder>/board.mjs list`, which gives this repo's grillings that the user hasn't finished and, with `splitFrom`, the split-off questions whose grilling hasn't started. Show the user each one's name, title, when it was last used and how much is left to decide, ask which to resume or start, or what new idea to grill them about, and wait for the answer. When there are none, ask for the idea.
 
 ## 1. Check what it needs
 
@@ -110,7 +111,7 @@ It is one line of up to 80 characters, in the language of the board, about what 
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -122,6 +123,7 @@ EOF
 - `replies` answers the comments, as [Threads](#threads) says.
 - `terms`, `dropTerms` and `adrs` keep the glossary and the ADRs, as [Terms and ADRs](#terms-and-adrs) says.
 - `prototypes` proposes or shows the [prototypes](#prototypes).
+- `splits` stores what the grilling of a [split-off question](#split-off-questions) needs.
 - `assumptions` and `dropAssumptions` keep what you [took as given](#assumptions).
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
 - `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
@@ -132,7 +134,7 @@ A question the user was already asked stays as it is, apart from its ratings whe
 
 Then wait for the next send, as in step 4. Repeat until the user [finishes](#6-finish) or [pauses](#pause): having nothing open ends nothing, and the user may still comment, reopen a question or answer an ADR.
 
-**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about and the [assumptions](#assumptions) on the board are up to date. In what `publish` prints, `onHold` waits for a deferred question, so it isn't left to decide, `proposed` lists the ADRs that wait for the user, and `nextSend` is a send they made meanwhile, which your next `wait` gives you. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
+**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about and the [assumptions](#assumptions) on the board are up to date. In what `publish` prints, `onHold` waits for a question that was deferred or split off, so it isn't left to decide, `proposed` lists the ADRs that wait for the user, and `nextSend` is a send they made meanwhile, which your next `wait` gives you. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
 
 ### Threads
 
@@ -204,6 +206,32 @@ The decisions stay decided until the user reopens them. The other way round, an 
 
 An open question that no longer fits can't be rewritten: publish a corrected one that says which one it replaces, and ask the user to defer the old one.
 
+### Split-off questions
+
+Some questions deserve a grilling of their own: they open a subject apart, need somebody else, or would take longer than all the rest. Suggest it in the question's thread, with the reason. Only the user does it, from the page.
+
+`splits` in a send has each one they took, with the ones that go `along` because they depend only on it. Store what its grilling needs, in the same step as the `send`:
+
+```json
+"splits": [
+  { "question": "lost-parcel", "why": "It needs the contract with the carrier, which another team handles.",
+    "decisions": [{ "question": "refund-moment", "reason": "The user puts ending the wait before the risk of an empty parcel." }],
+    "discarded": [{ "what": "The customer claims it", "why": "They have no contract with the carrier." }],
+    "terms": ["refund"], "adrs": ["pay-on-scan"] }
+]
+```
+
+- It is all that a session which never saw this grilling will know, weeks from now, so each text stands on its own: facts and reasons, and nothing of who said what.
+- `decisions` has at least the ones the send lists, and any other that affects it. `reason` is why the user chose that, above all when it isn't what you recommended. For one decided on a prototype, describe the variant. The board adds the answer, the options discarded and the commit.
+- `discarded` is what was already ruled out for this question, `why` the reason to split it off, and `terms` and `adrs` the ids of the ones it uses.
+- **`toAsk`** has the questions that depend on it and on others too. Ask about each in a reply in its own thread, which the board requires: does it go too, with the button under it, or stay? If they say that it stays, publish it with a `dependsOn` that leaves the split-off one out: alone if it was already asked, since nothing else in it can change. Propose finishing once they have said it of every one.
+- One with `with` goes with another, split off before or in this same send: store that other one, again if it was already stored, with what both need. You can do it at any time until its grilling starts.
+- Go over what it `affects` as for a deferred question.
+
+The page then gives the user the command that starts it. **Its grilling always starts in another session**, so go on with this one. A split-off question doesn't come back: if the user wants to decide it here after all, ask it in a new question.
+
+With three or more split off, suggest Matt's `wayfinder`, which plans work too big for one session, and leave it to the user. Open an issue for a split-off question only if the user asks for it, with what you stored.
+
 ### Assumptions
 
 An assumption is something you took as given without asking, and that the result would change with: a limit you set, something you read between the lines, a default nobody mentioned. A fact you checked in the code isn't one. Publish each as you make it, so that the user sees it before they finish, and not in a burst at the end:
@@ -247,17 +275,20 @@ Paths in `file` start at the root of the repo. Don't commit any of it: the user 
 
 ## 6. Finish
 
-Only the user finishes, from the board, where they see the decisions, your assumptions, the ADRs they haven't approved and what is still open. That is the confirmation `grilling` asks for, so don't ask for another in the terminal. A send with `finish` says they did, and lists in `defers` the questions that were open:
+Only the user finishes, from the board, where they see the decisions, your assumptions, the ADRs they haven't approved and what is still open. That is the confirmation `grilling` asks for, so don't ask for another in the terminal. A send with `finish` says they did, lists in `defers` the questions that were open, and in `splitOff` the ones [split off](#split-off-questions), if any:
 
 1. Publish `{ "send": "<its id>" }` alone. Those questions are then deferred, and the board is only read.
 2. Run `node <this skill's folder>/board.mjs show <grilling>` and read the whole record again: don't write from memory.
 3. Write in the terminal, where `/to-spec` takes it from:
    - **Every decision with its reason**, by topic. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Say which decisions no longer fit an answer that changed, if the user left any.
-   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because of them. Say which are `key`.
+   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because they wait for one of them or for a split-off one. Say which are `key`.
+   - **The split-off questions, as out of scope**: each one in `splitOff`, with the reason and, unless it went with another, the command that starts its grilling, `/grill-board <grilling>/q<number>`.
    - **The assumptions** that the user left standing, as such.
    - **The ADRs** they approved, with their files, and the ones they didn't, which aren't written.
 4. If a question was decided on a prototype and you are in a repo, ask whether to [keep it on a branch](#keep-the-accepted-prototypes), and wait for the answer.
-5. Say what comes next, in this same session: `/to-spec` and then `/to-tickets`, or `/implement` when the work is small enough to do here. Recommend one of the two and say why. The user types it: don't start it yourself, and change nothing else in the repo.
+5. Say what comes next, in this same session. The user types it: don't start it yourself, and change nothing else in the repo.
+   - **With any question split off:** `/to-spec`, however small the work is, and it is the only one you recommend. Its grilling compares what it was given with the repo, and without a spec these decisions wouldn't be there.
+   - **Otherwise:** `/to-spec` and then `/to-tickets`, or `/implement` when the work is small enough to do here. Recommend one of the two and say why.
 
 Don't wait for another send after that. The board gives the command to go on with the grilling.
 
@@ -268,6 +299,28 @@ Ask whether to commit them to a branch apart, `prototype/<grilling>`, so that th
 - Work in a temporary worktree (`git worktree add -b prototype/<grilling> <temporary folder> HEAD`), so that the user's branch and their files stay as they are, and remove it when you finish. If the branch is there from an earlier finish, leave `-b` out and add to it.
 - Commit there only the accepted version of each prototype: its `file`, in a `prototypes` folder and named after its question, or the files in the repo that hold the code of one with a `url`. Say in the commit message which question each settled and with which variant.
 - Don't push it. Give the user the branch and the commit, for the spec to name.
+
+## Start a split-off question
+
+What was stored of it comes from another grilling, maybe from weeks ago. **The repo wins** here too, so the questions start from what is true today.
+
+1. Run `node <this skill's folder>/board.mjs show <grilling>/q<number>`. If this session took part in that grilling, which the command refuses when it can tell, give the user the command to type in a new session, and stop. If it gives a `grilling`, it has already started: [resume that one](#resume-a-grilling).
+2. Inside a repo, give a subagent everything it printed, and have it compare each decision, each thing discarded, each term and ADR, and what the question takes for granted with the repo as it is now: the code, the glossary, the ADRs, the specs and issues, and the commits since `commit`. It is done when each one is in one of three groups, with the file, ADR, issue or commit that shows it: **still true**, **changed**, or **not in the repo**. In a harness without subagents, do it yourself. Outside a repo, everything goes in the last group.
+3. Prepare the first round as [step 2](#2-prepare-the-first-round) says, with the question, the ones that go `along`, and the facts just found. Work from what the repo says. Ask in that round about any doubt: a change that looks unfinished, two things that can't both be true, or something the repo doesn't say and the rest hangs on. A decision with `now`, which changed in the first grilling after the split, is a doubt too, and so is one in `pending` that has no answer there, or that has a grilling of its own, if you need it.
+4. [Start the board](#3-start-the-board) with two more fields:
+
+   ```json
+   "split": { "question": "returns-in-the-shop/q3", "version": "5f1c09ab" },
+   "brief": {
+     "same": [{ "text": "The money is returned when the carrier scans the parcel", "where": "src/refunds.js" }],
+     "changed": [{ "text": "There is one carrier", "now": "There are two, each with its own contract", "where": "docs/adr/0004-two-carriers.md" }],
+     "unsaid": [{ "text": "The customer has no contract with the carrier" }]
+   }
+   ```
+
+   `split` is the one that `show` printed. If the board says that what was stored has changed since, read it again and compare what is new. The page opens on `brief`, so write it for the user, in the language of the board. `where` is what shows it.
+
+Then go on as with any other grilling. The first one doesn't change.
 
 ## Resume a grilling
 

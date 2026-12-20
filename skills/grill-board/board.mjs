@@ -6,11 +6,12 @@
 //   node board.mjs wait <grilling> [seconds]   End when there is a send, and print it, or null after those seconds. If the user pauses, say so
 //   node board.mjs report <grilling> [file]    Tell the user what you are doing with the send you read
 //   node board.mjs show <grilling>             Print every question with its state and its answer
-//   node board.mjs list                        Print this repo's unfinished grillings, the last one used first
+//   node board.mjs show <grilling>/q<number>   Print what was stored of a split-off question, to start its grilling
+//   node board.mjs list                        Print this repo's unfinished grillings, the last one used first, and the split-off questions with none yet
 //   node board.mjs open <grilling>             Open the page of a grilling started before
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { text } from 'node:stream/consumers';
@@ -32,7 +33,8 @@ async function readInput(file) {
   }
 }
 
-// What the agent publishes, with the HTML of each prototype in place of its file.
+// What the agent publishes, with the HTML of each prototype in place of its file,
+// and the commit the repo is at in each split-off question.
 async function readPublished(file) {
   const input = await readInput(file);
   for (const prototype of Array.isArray(input?.prototypes) ? input.prototypes : []) {
@@ -44,6 +46,7 @@ async function readPublished(file) {
       throw new Refused(`The "file" of the prototype of question "${prototype.question}" can't be read: ${error.message}`);
     }
   }
+  for (const split of Array.isArray(input?.splits) ? input.splits : []) if (split) split.commit = head();
   return input;
 }
 
@@ -55,6 +58,8 @@ function git(...args) {
     return null;
   }
 }
+
+const head = () => git('rev-parse', '--verify', 'HEAD');
 
 // ── Where the records are ── In the user's home, grouped by repo. Every worktree
 // of a repo has the same common git folder. Outside a repo, by folder.
@@ -84,6 +89,12 @@ function folderOf(grilling = '') {
   const folder = join(repoFolder(), grilling);
   if (!/^[a-z0-9-]+$/.test(grilling) || !existsSync(recordOf(folder))) throw new Refused(`There is no grilling called "${grilling}" here.`);
   return folder;
+}
+
+// Where a split-off question is, by the name its grilling starts with, or null if it isn't one.
+function splitAt(name) {
+  const [, grilling, number] = /^([^/]*)\/q(\d+)$/.exec(name) ?? [];
+  return number ? { folder: folderOf(grilling), number: Number(number) } : null;
 }
 
 // ── The server ──
@@ -119,10 +130,12 @@ async function serverOf(folder) {
 // The process of the agent's session, which Claude Code tells its commands, so
 // that the server notices when it closes. Without one it goes by the agent's silence.
 const session = isAlive(Number(process.env.CLAUDE_PID) || NaN) ? process.env.CLAUDE_PID : '';
+// And its id, so that a split-off question doesn't start its grilling in the same one.
+const sessionId = process.env.CLAUDE_CODE_SESSION_ID ?? '';
 
 async function ask(folder, path, input) {
   const url = new URL(path, await serverOf(folder));
-  const response = await fetch(url, input && { method: 'POST', headers: { 'content-type': 'application/json', 'grill-board-session': session }, body: JSON.stringify(input) });
+  const response = await fetch(url, input && { method: 'POST', headers: { 'content-type': 'application/json', 'grill-board-session': session, 'grill-board-session-id': sessionId }, body: JSON.stringify(input) });
   const answer = await response.json();
   if (!response.ok) throw new Refused(answer.error);
   return answer;
@@ -152,11 +165,26 @@ async function openBoard(folder) {
   print({ grilling: basename(folder), url });
 }
 
+function refuseSplit() {
+  throw new Refused('"split" has to be the one that show prints for the split-off question.');
+}
+
 // ── Commands ──
 const commands = {
   async start(file) {
-    const record = create(await readInput(file), { inRepo: git('rev-parse', '--show-toplevel') !== null, commit: git('rev-parse', '--verify', 'HEAD') }), folder = newFolder(record.title);
+    const input = await readInput(file), split = input?.split === undefined ? null : splitAt(String(input.split?.question)) ?? refuseSplit();
+    const stored = split && await ask(split.folder, 'agent/split', { number: split.number });
+    const origin = stored && { ...stored.from, question: stored.question.title, why: stored.why };
+    const record = create(input, { inRepo: git('rev-parse', '--show-toplevel') !== null, commit: head(), origin }), folder = newFolder(record.title);
     writeFileSync(recordOf(folder), JSON.stringify(record, null, 2));
+    if (split) {
+      try {
+        await ask(split.folder, 'agent/split', { number: split.number, start: { version: input.split.version, grilling: basename(folder) } });
+      } catch (error) {
+        rmSync(folder, { recursive: true });
+        throw error;
+      }
+    }
     await openBoard(folder);
   },
   async publish(grilling, file) {
@@ -178,17 +206,19 @@ const commands = {
     print(await ask(folder, 'agent/report', { text: await readText(file) }));
   },
   async show(grilling) {
-    print(await ask(folderOf(grilling), 'agent/record'));
+    const split = splitAt(grilling);
+    print(split ? await ask(split.folder, 'agent/split', { number: split.number }) : await ask(folderOf(grilling), 'agent/record'));
   },
   async list() {
     const all = repoFolder(), folders = existsSync(all) ? readdirSync(all).map(name => join(all, name)).filter(folder => existsSync(recordOf(folder))) : [];
     const grillings = await Promise.all(folders.map(async folder => {
-      const { unfinished, ...grilling } = listed(await peek(folder));
+      const { unfinished, splits, ...grilling } = listed(await peek(folder));
       // The user may only have prepared something since the record changed.
       const times = [recordOf(folder), join(folder, 'drafts.json')].map(file => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-      return unfinished && { grilling: basename(folder), lastUsed: new Date(Math.max(...times)).toISOString(), ...grilling };
+      const name = basename(folder), lastUsed = new Date(Math.max(...times)).toISOString();
+      return [...(unfinished ? [{ grilling: name, lastUsed, ...grilling }] : []), ...splits.map(({ number, title }) => ({ grilling: `${name}/q${number}`, lastUsed, title, splitFrom: name }))];
     }));
-    print(grillings.filter(Boolean).sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)));
+    print(grillings.flat().sort((a, b) => b.lastUsed.localeCompare(a.lastUsed)));
   },
   async open(grilling) {
     await openBoard(folderOf(grilling));
