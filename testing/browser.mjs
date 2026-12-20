@@ -17,7 +17,7 @@ export function findBrowser({ CHROME_PATH, PATH = '', ProgramFiles, 'ProgramFile
   return places.find(existsSync);
 }
 
-const KEYS = { Backspace: 8, Enter: 13, ArrowLeft: 37, Escape: 27 };
+const KEYS = { Backspace: 8, Tab: 9, Enter: 13, ArrowLeft: 37, Escape: 27 };
 
 // Opens an address, with a profile of its own in `profile`, and gives what a
 // user does on the page and what they see.
@@ -60,21 +60,22 @@ export async function browse(program, profile, address) {
     }
     throw new Error(`The page never came to: ${body} ${JSON.stringify(args)}`);
   }
-  // Takes the mouse to the middle of an element.
-  async function point(selector) {
+  // Takes the mouse to the middle of an element, or to another part of its width, from 0 to 1.
+  async function point(selector, across = 0.5) {
     await until(s => document.querySelector(s), selector);
-    const [x, y] = await read(s => {
+    const [x, y] = await read((s, part) => {
       const element = document.querySelector(s);
       element.scrollIntoView({ block: 'nearest' });
       const { left, top, width, height } = element.getBoundingClientRect();
-      return [left + width / 2, top + height / 2];
-    }, selector);
+      return [left + width * part, top + height / 2];
+    }, selector, across);
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     return [x, y];
   }
-  async function click(selector) {
-    const [x, y] = await point(selector);
-    for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  // Twice is a double click: the second one lands on the same spot, whatever is there by then.
+  async function click(selector, { times = 1, across } = {}) {
+    const [x, y] = await point(selector, across);
+    for (let clickCount = 1; clickCount <= times; clickCount++) for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
   }
   async function press(key, times = 1, { ctrl = false, meta = false } = {}) {
     const modifiers = (ctrl ? 2 : 0) + (meta ? 4 : 0);

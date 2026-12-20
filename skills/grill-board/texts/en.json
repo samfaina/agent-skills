@@ -160,6 +160,8 @@
   "pauseOrFinish": "Pause or finish",
   "finish": "Finish",
   "finishDeferring": "Finish and defer: {n}",
+  "reviewAndFinish": "Review and finish",
+  "leaveReview": "Back",
   "pause": "Pause",
   "proposesFinish": "The agent proposes finishing, and only you can do it",
   "nothingOpen": "Nothing is open. Before you finish, check that this is what you agreed on.",
@@ -185,5 +187,6 @@
   "goOnHint": "If you go on with it, only the questions that finishing deferred open again.",
   "goingOn": "Opening the grilling again",
   "sendAll": "Send all",
+  "nothingToSend": "Nothing is prepared to send yet",
   "sendFailed": "It couldn't be sent. Everything is still here: try again"
 }

@@ -150,11 +150,17 @@ function repliesIn(questions) {
   return n > 0 && h('span', { class: 'replies', title: label }, icon('replied', label), h('span', { 'aria-hidden': 'true' }, n));
 }
 
-// Fills a part of the page again without losing the focus inside it.
+// Fills a part of the page again without losing the focus inside it. If what had
+// it is gone, it goes in the footer to the first button at its end and, in what
+// there is to review, to another about the same thing, such as the one that undoes it.
+const firstEnd = () => $('footer').querySelector('.ends button');
 function fill(id, ...children) {
   const focused = $(id).contains(document.activeElement) && document.activeElement.dataset.key;
   $(id).replaceChildren(...children.flat().filter(Boolean));
-  if (focused) [...$(id).querySelectorAll('[data-key]')].find(e => e.dataset.key === focused)?.focus({ preventScroll: true });
+  if (!focused) return;
+  const keyed = [...$(id).querySelectorAll('[data-key]')], about = key => key.slice(key.indexOf('-'));
+  const next = keyed.find(e => e.dataset.key === focused) ?? (id === 'footer' ? firstEnd() : id === 'decisions' ? keyed.find(e => about(e.dataset.key) === about(focused)) : null);
+  next?.focus({ preventScroll: true });
 }
 
 // ── The list ── Rounds in order and, apart, what can't be asked yet and what was
@@ -514,11 +520,14 @@ const asCorrected = id => ({ ...term(id), ...(term(id).sent ?? corrections[id]) 
 const verdictIn = verdict => verdict.approve ? 'willApprove' : 'willDiscard';
 
 function see(what) {
-  const focused = ['decisions', 'graph'].some(id => $(id).contains(document.activeElement)), from = over;
+  const focused = ['decisions', 'graph'].some(id => $(id).contains(document.activeElement)), inFooter = $('footer').contains(document.activeElement), from = over;
   if (over === what) return;
   over = what;
   showSend();
-  if (focused) document.querySelector(from === 'end' ? '[data-key=to-end]' : `#to-${from}`)?.focus();
+  // What there is to review takes the focus from the button that opens it, to be read and
+  // scrolled, and so that pressing the same key again doesn't use what comes in its place.
+  if (inFooter && what === 'end') $('decisions').focus();
+  else if (focused) document.querySelector(from === 'end' ? '[data-key=to-end]' : `#to-${from}`)?.focus();
   markRead();
 }
 const toggle = what => see(over === what ? null : what);
@@ -536,7 +545,7 @@ function showDecisions() {
   $('to-brief').hidden = !board.brief;
   $('to-brief').textContent = t('brief');
   $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('waits', t('adrWaits'))] : []));
-  const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay(), Boolean(sending)]);
+  const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay()]);
   if ($('decisions').hidden || decided === shows) return;
   decided = shows;
   if (over === 'brief') return showBrief();
@@ -545,7 +554,7 @@ function showDecisions() {
   const adrs = [...board.adrs].sort((a, b) => (b.state === 'proposed') - (a.state === 'proposed')), name = over === 'end' ? endName() : t('decisions');
   $('decisions').setAttribute('aria-label', name);
   fill('decisions',
-    h('header', {}, h('h2', {}, name), over === 'decisions' && h('p', {}, t(board.writes ? 'written' : 'notWritten')), h('button', { class: 'link', 'data-key': 'back', onclick: () => see(null) }, t('back')), over === 'end' && ending()),
+    h('header', {}, h('h2', {}, name), over === 'decisions' && [h('p', {}, t(board.writes ? 'written' : 'notWritten')), h('button', { class: 'link', 'data-key': 'back', onclick: () => see(null) }, t('back'))], over === 'end' && ending()),
     h('div', { class: 'topics' }, !questions.length && h('p', {}, t('nothingDecided')),
       topics.map(topic => { const some = questions.filter(q => q.topic === topic); return card('topic', topic || t('otherTopics'), some.length, some.map(decision)); })),
     h('div', { class: 'papers' }, over === 'end' ? leftovers() : [
@@ -565,22 +574,21 @@ function showBrief() {
 }
 
 const inState = state => board.questions.filter(q => q.state === state);
-const endName = () => t(board.finished ? 'isFinished' : inState('open').length ? 'pauseOrFinish' : 'finish');
+// What there is to see before finishing, and the button that opens it. Paused, it can't be paused again.
+const endName = () => t(board.finished ? 'isFinished' : board.finishing ? 'finishing' : inState('open').length && !board.paused ? 'pauseOrFinish' : 'reviewAndFinish');
+// What has to come before finishing, or null.
+const beforeFinish = () => toSend() ? t('unsentFirst', { n: toSend() }) : onItsWay() ? t('handledFirst') : null;
 
-// What finishing does, what has to come before it, and the buttons. Once
-// finished, what comes next and the way to go on with the grilling.
+// What finishing does and what has to come before it. Once finished, what comes
+// next. What the user can do with the grilling is in the footer.
 function ending() {
-  const open = inState('open').length, key = inState('open').filter(q => q.importance === 'key').length, n = toSend();
+  const open = inState('open').length, key = inState('open').filter(q => q.importance === 'key').length, first = beforeFinish();
   if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t(inState('split').length ? 'finishedSplit' : 'finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
-  if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), `${t('finishing')}. `, t(board.finishing)));
-  const first = n ? t('unsentFirst', { n }) : onItsWay() ? t('handledFirst') : null, ready = canSend() && !first;
+  if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), t(board.finishing)));
   return h('div', { class: 'ending' },
     h('p', {}, open ? t('openNow', { n: open }) : t('nothingOpen')),
     key > 0 && h('p', { class: 'warning' }, t('keyOpen', { n: key })),
-    first && h('p', { class: 'warning' }, first),
-    h('div', { class: 'moves' },
-      !board.paused && h('button', { class: 'other', 'data-key': 'pause', onclick: pause }, t('pause')),
-      h('button', { class: 'send', 'data-key': 'finish', 'aria-disabled': String(!ready), onclick: () => { if (ready) end({ finish: true }); } }, board.connected ? open ? t('finishDeferring', { n: open }) : t('finish') : away())));
+    first && h('p', { class: 'warning' }, first));
 }
 
 function leftovers() {
@@ -781,23 +789,41 @@ function showLost() {
   fill('resume', resumeCommand());
 }
 
-// ── The footer and the review ── Before finishing, the user also sees what is
-// prepared, so all of it changes together.
+// ── The footer and what is about to be sent ── Before finishing, the user also
+// sees what is prepared, so all of it changes together.
+
+// A button at the end of the footer. One comes in the place of another, so the second
+// click of a double click does nothing. One that isn't ready says why, and isn't
+// disabled for the browser, which would take the focus off it.
+const endButton = (key, name, act, { main = false, ready = true, why = null } = {}) =>
+  h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), onclick: e => { if (ready && e.detail < 2) act(); } }, name);
+
+// What the user can do with the whole grilling now, with the main one last.
+function ends() {
+  const n = toSend(), open = inState('open').length, inReview = over === 'end';
+  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null)) : null;
+  const toEnd = main => endButton('to-end', endName(), () => see('end'), { main });
+  if (board.finished) return [first ?? toEnd(false), endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: board.connected && !sending && !board.reopening, why: board.connected ? t('goingOn') : away() })];
+  if (board.finishing) return [first ?? toEnd(false)];
+  const toPause = inReview && !board.paused && endButton('pause', t('pause'), pause);
+  if (n || (open && !inReview)) return [first ?? toEnd(false), toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { main: true, ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
+  if (!inReview) return [toEnd(true)];
+  return [first, toPause, endButton('finish', !board.connected ? away() : open ? t('finishDeferring', { n: open }) : t('finish'), () => end({ finish: true }), { main: true, ready: canSend() && !beforeFinish(), why: beforeFinish() })];
+}
+
 function showSend() {
   showDecisions();
   showGraph();
-  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, replied = withNewReply(board.questions), n = toSend(), ready = canSend() && n > 0;
+  const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, replied = withNewReply(board.questions), n = toSend();
   reviewing &&= n > 0;
   showLost();
-  const toEnd = h('button', { class: 'other', 'data-key': 'to-end', 'aria-expanded': String(over === 'end'), onclick: () => toggle('end') }, endName());
-  const goesOn = board.connected && !sending && !board.reopening;
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isClosed() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
     replied.length > 0 && h('button', { class: 'link replies', 'data-key': 'new-reply', onclick: () => select(replied[0].id) }, icon('replied'), t('newReplies', { n: replied.length })),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
-    // Not disabled for the browser, which would take the focus off it.
-    h('div', { class: 'ends' }, toEnd, board.finished ? h('button', { class: 'send', 'data-key': 'go-on', 'aria-disabled': String(!goesOn), onclick: () => { if (goesOn) end({ reopen: true }); } }, t('goOn'))
-      : h('button', { class: 'send', 'data-key': 'send', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(); } }, board.connected ? t('sendAll') : away())));
+    h('div', { class: 'ends' }, ends()));
+  // With nothing left in it, it goes, and leaves the focus on the footer.
+  if (!reviewing && $('review').contains(document.activeElement)) firstEnd().focus();
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },

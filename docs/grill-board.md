@@ -63,7 +63,7 @@ For each question you can:
 
 The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 
-Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open.
+Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared with **Send all**, at the end of the footer. What you leave out stays open. Once no question is open, **Send all** is there only while you have something prepared, such as a comment or a correction.
 
 While the agent works, a line moves under the header of the board, which says what it is doing and for how long. The questions you sent are locked: their options are greyed out with a padlock, except the one you picked, and an icon tells the one the agent is on from the ones in the queue. An answer in your own words is a card before the options, titled **Your answer**, and a nuance is inside the option it qualifies. They stay there once the question is decided. You can go on answering and sending the rest: the agent takes it next.
 
@@ -91,10 +91,13 @@ Some questions open a subject apart, or need someone else. Take one to a grillin
 
 ## Pausing and finishing
 
-Only you pause or finish, from **Pause or finish** on the board.
+Only you pause or finish. **Pause or finish** in the footer, called **Review and finish** once no question is open, opens a review of what you decided, what the agent took as given without asking, the ADRs you haven't approved and what is still open. You can turn anything the agent took as given into a question. From there, the footer has:
 
-- **Pause** to go on another day. Nothing changes, and `/grill-board <name>` resumes it.
-- **Finish** when you are done. Questions still open become deferred, and the board warns you if any of them is key. Before you finish, it shows what the agent took as given without asking, and you can turn any of it into a question. You can open a finished grilling again later.
+- **Back**, to return to the questions. Escape does the same.
+- **Pause**, to go on another day. Nothing changes, and `/grill-board <name>` resumes it.
+- **Finish**, when you are done. Questions still open become deferred: the button says how many, and the review warns you if any of them is key. You can open a finished grilling again later.
+
+While you have something prepared, **Send all** takes the place of **Finish**: send it or undo it first. Then the agent has to handle what you sent before you can finish, and the review says so.
 
 When you finish, the agent writes every decision with its reason in the terminal, and asks whether to keep the prototypes you accepted on a branch apart. Then it recommends what to run next in that same session: Matt's `/to-spec` and then `/to-tickets`, or `/implement` if the work is small. If you split any question off, it recommends only `/to-spec`, so that the other grilling finds these decisions.
 

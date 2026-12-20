@@ -160,6 +160,8 @@
   "pauseOrFinish": "Pausar o terminar",
   "finish": "Terminar",
   "finishDeferring": "Terminar y aplazar: {n}",
+  "reviewAndFinish": "Revisar y terminar",
+  "leaveReview": "Volver",
   "pause": "Pausar",
   "proposesFinish": "El agente propone terminar, y solo tú puedes hacerlo",
   "nothingOpen": "No queda nada abierto. Antes de terminar, comprueba que esto es lo que habéis acordado.",
@@ -185,5 +187,6 @@
   "goOnHint": "Si sigues con él, solo se vuelven a abrir las preguntas que se aplazaron al terminar.",
   "goingOn": "Abriendo otra vez el grilling",
   "sendAll": "Enviar todo",
+  "nothingToSend": "Todavía no hay nada preparado para enviar",
   "sendFailed": "No se ha podido enviar. Todo sigue aquí: vuelve a intentarlo"
 }
