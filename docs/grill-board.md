@@ -23,7 +23,7 @@ A grilling in the terminal is hard to follow once it grows. Questions, answers a
 | --- | --- |
 | A [harness](harnesses) | Runs the skill. Claude Code is tested and the rest are best effort: see [Waiting for a send](harnesses#waiting-for-a-send). |
 | [Node](https://nodejs.org/) 22 or later | Runs the board's server, which installs no packages. Without it, the skill says so and offers to run the grilling in the terminal. |
-| [mattpocock/skills](https://github.com/mattpocock/skills) | `grilling` says what to ask and when, and `prototype` builds the prototypes. The skill stops if either is missing, and tells you how to install them. |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | `grilling` says what to ask and when, and `prototype` how to build the prototypes. The skill stops if either is missing, and tells you how to install them. |
 | A desktop browser | Shows the board. The page isn't designed for small screens. |
 
 It needs neither Orca nor `gh`, and no setup in the repo. It also works outside a repo. [Install](harnesses#install) has the commands for these skills and for Matt's.
@@ -80,6 +80,8 @@ When seeing something would settle a question better than reading about it, you 
 When you ask for one, what you write in the box of the question is no longer your answer but your directions for the prototype: what you want to see in it. You can write them before or after asking, or leave them out. If you undo the request before sending it, the text is your answer again, with the option you had picked. Picking an option undoes it too, and the text is then a nuance to that option. Once sent, the directions are in the thread. The question stays open, and as soon as the agent has handled the request its box is back, empty, for your answer.
 
 By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.
+
+A subagent builds each prototype and each new version, and looks at it in a browser before you see it. Its code and its pictures never reach the session that runs the grilling, which needs the room for the rest of it and for `/to-spec`. That session gives the subagent what it needs to know and publishes the result. While it is being built, the board says so and you can go on answering, but the agent takes what you send only once the prototype is ready. In a harness without subagents, the agent of the grilling builds it itself.
 
 ## Decisions, terms and ADRs
 

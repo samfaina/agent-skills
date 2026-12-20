@@ -607,6 +607,82 @@ test('an agent that gives no sign of life counts as gone until its next command'
   await agent.ok(['publish', grilling], { send });
 });
 
+// Has the agent take the request for a prototype and leave it to a subagent, with
+// commands that count as gone after a second and a half of silence.
+async function beginBuilding(inSession = true) {
+  const agent = machine(), first = inSession && session(agent.env);
+  agent.env.GRILL_BOARD_SILENCE_SECONDS = '1.5';
+  const started = await agent.ok(['start'], withForm), page = await openPage(started.url), board = { ...agent, ...started, first, page };
+  await page.send([{ question: 'form', build: true }]);
+  const { send } = await agent.ok(['wait', started.grilling]);
+  await agent.ok(['building', started.grilling], 'Building both forms');
+  await page.until(b => b.working?.text === 'Building both forms');
+  return { ...board, send };
+}
+
+test('while a subagent builds a prototype the agent is at work, however long it says nothing, and what is sent waits', async () => {
+  const board = await beginBuilding(), { ok, refused, grilling, page, send } = board;
+  const atWork = () => [page.board.connected, page.board.working?.text, page.question('form').progress];
+  await sleep(3500);
+  assert.deepEqual(atWork(), [true, 'Building both forms', 'working']);
+  assert.equal((await page.send([{ question: 'when', option: 'B' }])).status, 200);
+  await page.until(() => page.question('when').progress === 'queued');
+
+  // What the board refuses goes back to the subagent, which takes its time too.
+  const built = { question: 'form', variants, note: 'Both, with one order.' };
+  assert.match(await refused(['publish', grilling], { send, prototypes: [{ ...built, file: join(board.root, 'none.html') }] }), /none\.html/);
+  await sleep(3500);
+  assert.deepEqual(atWork(), [true, 'Building both forms', 'working']);
+  // Either of them can say how it goes, which doesn't end it.
+  await ok(['report', grilling], 'Looking at how it fits');
+  await page.until(b => b.working?.text === 'Looking at how it fits');
+  await sleep(2500);
+  assert.deepEqual(atWork(), [true, 'Looking at how it fits', 'working']);
+  for (const text of ['', 'a'.repeat(81), 'Two\nlines']) assert.match(await refused(['building', grilling], text), /80/);
+
+  assert.equal((await ok(['publish', grilling], { send, prototypes: [{ ...built, file: draw(board, 'First') }] })).nextSend, 's2');
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+  // Once it is handled, its silence counts again.
+  assert.match(await refused(['building', grilling], 'Another'), /no send/i);
+  await page.until(b => !b.connected);
+});
+
+test('a subagent goes with the session that closes, and the next one is not taken for building until it says so', async () => {
+  const { env, ok, grilling, page, first, send } = await beginBuilding();
+  first.close();
+  await page.until(b => !b.connected && !b.working);
+  session(env);
+  assert.equal((await ok(['wait', grilling])).send, send);
+  await page.until(b => b.working);
+  await page.until(b => !b.connected && !b.working);
+  await ok(['building', grilling], 'Building it again');
+  await page.until(b => b.working?.text === 'Building it again');
+  await sleep(2500);
+  assert.equal(page.board.connected, true);
+});
+
+test('with no session to watch, a subagent keeps the agent at work by saying how it goes', async () => {
+  const { ok, grilling, page } = await beginBuilding(false);
+  for (const text of ['One', 'Two', 'Three']) {
+    await sleep(800);
+    await ok(['report', grilling], text);
+    await page.until(b => b.working?.text === text);
+  }
+  await page.until(b => !b.connected && !b.working);
+});
+
+test('the server stays up with the page closed while a subagent builds, and the agent is still at work when the page is back', async () => {
+  const { grilling, ok, page, first, url, send, ...board } = await beginBuilding();
+  page.close();
+  await sleep((IDLE_SECONDS + 2) * 1000);
+  assert.equal(await listening(url), true);
+  const back = await openPage(url);
+  assert.deepEqual([back.board.connected, back.board.working?.text], [true, 'Building both forms']);
+  await ok(['publish', grilling], { send, prototypes: [{ question: 'form', file: draw(board, 'First'), variants, note: 'Both.' }] });
+  await back.until(() => back.question('form').prototype?.state === 'shown');
+  first.close();
+});
+
 test("a send the agent hasn't read can't be handled, since more can still join it", async () => {
   const { ok, refused, grilling, page } = await begin();
   await page.send([{ question: 'when', option: 'B' }]);
@@ -2016,6 +2092,37 @@ test('the user leaves changes on one variant or on the whole prototype, and a ne
   await ok(['publish', grilling], { send: asked.send, replies: [{ question: 'form', text: 'Yes' }] });
 });
 
+test('what is sent about a prototype says where its last version is, for a subagent that saw nothing of it to change it', async () => {
+  const board = await beginPrototype(), { ok, grilling, page, shown } = board;
+  const change = (text, version) => ({ id: randomUUID(), question: 'form', text, on: { version, variant: 'B' } });
+  await page.send([], undefined, [change('Bigger total', 1)]);
+  const first = await ok(['wait', grilling]);
+  assert.deepEqual(first.lastVersions.map(v => [v.question, v.version]), [['form', 1]]);
+  // It works on a copy, and the board keeps the version it came from.
+  const copy = join(board.root, 'copy.html');
+  writeFileSync(copy, readFileSync(first.lastVersions[0].file, 'utf8').replace('First', 'First, bigger'));
+  await ok(['publish', grilling], { send: first.send, prototypes: [{ question: 'form', file: copy, note: 'The total is bigger.' }] });
+  await page.until(() => page.question('form').prototype.versions.length === 2);
+  assert.deepEqual([await (await shown(1)).text(), await (await shown(2)).text()], [pageOf('First'), pageOf('First, bigger')]);
+
+  // It is the last one, even if what they say is about an older one.
+  await page.send([], undefined, [change('And less yellow', 1)]);
+  const second = await ok(['wait', grilling]);
+  assert.equal(second.lastVersions[0].version, 2);
+  assert.equal(readFileSync(second.lastVersions[0].file, 'utf8'), pageOf('First, bigger'));
+  await ok(['publish', grilling], { send: second.send, replies: [{ question: 'form', text: 'Done later.' }] });
+
+  // Accepting it changes nothing in it, and reopening its question can.
+  await page.send([{ question: 'form', accept: 'B', version: 2 }]);
+  const accepted = await ok(['wait', grilling]);
+  assert.equal(accepted.lastVersions, undefined);
+  await ok(['publish', grilling], { send: accepted.send });
+  await page.send([{ question: 'form', reopen: true }, { question: 'when', option: 'B' }]);
+  const reopened = await ok(['wait', grilling]);
+  assert.deepEqual(reopened.lastVersions, second.lastVersions);
+  await ok(['publish', grilling], { send: reopened.send });
+});
+
 test('only the user accepts a variant, the one they saw, and that decides the question', async () => {
   const board = await beginPrototype({ variants: [...variants, { key: 'C', title: 'A chat' }] }), { ok, refused, grilling, page } = board;
   for (const field of ['accept', 'discard', 'state']) assert.match(await refused(['publish', grilling], { prototypes: [{ question: 'form', [field]: 'A' }] }), /Only what the user sends/);
@@ -2084,6 +2191,11 @@ test('a prototype is a page of its own, unless the user asks for it inside the r
   await page.until(() => page.question('form').prototype.versions.length === 2);
   assert.equal(page.question('form').prototype.versions[1].url, inApp.url);
   assert.equal((await shown(2)).status, 404);
+  // Its code is in the real page, so there is no file of it.
+  await page.comment('form', 'Bigger');
+  const { send: asked, lastVersions } = await ok(['wait', grilling]);
+  assert.deepEqual(lastVersions, [{ question: 'form', version: 2, url: inApp.url }]);
+  await ok(['publish', grilling], { send: asked, replies: [{ question: 'form', text: 'Right' }] });
 });
 
 test('the agent is told what is wrong with a prototype, and nothing is published', async () => {

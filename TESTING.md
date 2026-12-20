@@ -394,8 +394,8 @@ Start Claude Code in `<board-sandbox>`, with `agent-skills` at the version under
    ```
 
 2. In the thread of the question about where it is published, comment "go with the one you recommend", without picking an option, and send only that thread. If it is still a foreseen question, its thread takes comments too.
-3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, write in the box of the question one thing you want to see in it, such as an example with an empty result, and send it. If it is still a foreseen question, first answer what it waits for. While the agent builds it, comment on another question and send that too.
-4. Ask for one change on one variant, such as a larger title. In the next version, accept a variant.
+3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, write in the box of the question one thing you want to see in it, such as an example with an empty result, and send it. If it is still a foreseen question, first answer what it waits for. While a subagent builds it, comment on another question and send that too.
+4. Ask for one change on one variant, such as a larger title, and look at the terminal while it is made. In the next version, accept a variant.
 5. Take the question about where it is published to a grilling of its own. If the agent asks about questions that depend on it, answer that they stay.
 6. Answer some of what is left, or none. If the agent proposes an ADR, discard it. Then finish from the board, and answer **yes** when it asks whether to keep the prototype on a branch.
 7. Give the repo something to say about the split-off question:

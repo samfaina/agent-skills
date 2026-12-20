@@ -88,7 +88,7 @@ When a ticket can't be finished, the loop stops and leaves its worktree and PR a
 | `skills/ship-tickets/ship-tickets-loop.md` | The loop `ship-tickets` runs, with the specs sent to each worker. |
 | `skills/ship-tickets/skill-provenance.md` | The check that workers will load Matt Pocock's `tdd` and `code-review`. |
 | `skills/route-tickets/SKILL.md` | The steps `route-tickets` follows, and the rules that move a ticket. |
-| `skills/grill-board/` | The steps `grill-board` follows, in `SKILL.md`; the commands the agent uses, in `board.mjs`; the server that keeps a grilling and its rules, in `server.mjs` and `record.mjs`; the page, in `page/`, and its texts, in `texts/`. |
+| `skills/grill-board/` | The steps `grill-board` follows, in `SKILL.md`; what the subagent that builds a prototype follows, in `prototypes.md`; the commands the agent uses, in `board.mjs`; the server that keeps a grilling and its rules, in `server.mjs` and `record.mjs`; the page, in `page/`, and its texts, in `texts/`. |
 | `skills/setup-ship-tickets/shipping-template.md` | The format of `docs/agents/shipping.md`. |
 | `skills/setup-ship-tickets/merge-hook.sh` | The Claude Code hook setup adds to a repo with Merge approval `auto`: it approves the plain merge of the repo's own PRs, and asks about an External PR. |
 | `docs/` | The documentation site, published with GitHub Pages. |

@@ -107,11 +107,11 @@ Looking for who pays the carrier today
 EOF
 ```
 
-It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text.
+It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text. While a subagent builds a [prototype](#prototypes), `building` covers you instead.
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. `lastVersions` says where the last version of a prototype is, when the user commented on its question or reopened it. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -162,15 +162,21 @@ When seeing it would settle a question better than reading about it, propose a p
 "prototypes": [{ "question": "return-form", "propose": "Whether it fits on one screen only shows with a real order." }]
 ```
 
-Once they ask, `report` that you are building it, and load Matt's `prototype`, as `grilling` above. It says what to build for each kind of question. Where these rules and its own differ, follow these:
+**A subagent builds it, and each new version of it**, so that the code and the images stay out of your context, which the rest of the grilling needs. You decide what to ask it for, and publish what it gives back:
 
-- **It shows what the user asked to see.** `directions`, beside `build`, is that in their own words. Follow them, and the `comments` on that question in the same send, which still need their reply. Without directions, what it shows is up to you. They decide nothing, and in the thread they are a message with `directionsIn`, the id of the send, which asks for no reply.
-- **One HTML file that stands alone**, in a temporary folder and never in the repo. `prototype` prefers a variant inside the real page: do that only when the send has `inPage`.
-- **It looks like the app,** whatever the app is written in. Take its colours, typography, spacing and header from its code, and fill it with realistic data of this product.
-- **All its variants are in that file,** and `?variant=<key>` in its address says which one to show. The board has the buttons to switch, so leave out the floating bar of `prototype`.
-- **Nothing from outside.** The board shows it in a closed frame: no network, no other files, no storage, no dialogs, no forms sent and no links to other pages. Styles, scripts, images and fonts go inside the file, state stays in memory, and a link that is only there for looks has `href="#"`.
-- It is seen beside the thread, at 600 to 1,100 pixels wide.
-- Don't commit it or open a branch for it. The board keeps every version.
+1. Say that it is being built, with `building` in place of the first `report`. From then on you aren't taken for gone, however long it takes, until you handle the send:
+
+   ```bash
+   node <this skill's folder>/board.mjs building <grilling> <<'EOF'
+   Building the two return forms
+   EOF
+   ```
+
+2. Start one subagent for each prototype, with a [brief](#the-subagents-brief). Where it runs in the background, as in Claude Code, get the rest of the send ready and end your turn: it wakes you when it ends. Wait for it and not for the next send, which stays in the queue until this one is handled.
+3. It gives back the path of the file, its variants, the note for the user, and what it couldn't do and why. Publish that as it is, **without opening the file**. When it couldn't do something that the user asked for, see whether it needs a reply as well.
+4. What the board refuses about the file, its variants or its note goes back to the subagent to fix, or to a new one with the same brief, the file and the refusal.
+
+In a harness without subagents, build it yourself as `prototypes.md`, in this skill's folder, says, and `report` as you go.
 
 Publish it in the same step as the `send`:
 
@@ -181,15 +187,34 @@ Publish it in the same step as the `send`:
 ]
 ```
 
-- `variants` lists what the user switches between. The variant of an option has the key of that option. A new idea, or a mix of two, has a key of its own and a `title`.
-- `note` is what the user reads beside it: what it shows, and **what you left out** of their directions and comments and why. In a new version, **what changed**, and what you left as it was and why.
-- If something stops you from building it, reply to the question instead. You can publish it later without `send`, since the user has already asked. Until then its directions are in the record, in the `prototype` of the question.
+- `variants` lists what the user switches between. The variant of an option has the key of that option, and any other has a `title`.
+- `note` is what the user reads beside it: what it shows or what changed, and what was left out and why.
+- If something stops it from being built, reply to the question instead. You can publish it later without `send`, since the user has already asked. Until then its directions are in the record, in the `prototype` of the question.
 
-**Changes:** a comment with `on` is about that `version` of the prototype, and about one `variant` or, with `null`, about all of them. Go through every one, change the file and publish it again; without `variants`, they stay as they were. Reply as well when they ask something, or when a change isn't possible. Asking for changes accepts nothing, and neither does silence. If the question is no longer open, the prototype can't change: say in a reply that they can reopen it.
+**Changes:** a comment with `on` is about that `version` of the prototype, and about one `variant` or, with `null`, about all of them. Have every one made in a new version, and publish it; without `variants`, they stay as they were. Reply as well when they ask something, or when a change isn't possible. Asking for changes accepts nothing, and neither does silence. If the question is no longer open, the prototype can't change: say in a reply that they can reopen it.
 
-**Only the user ends it.** An answer with `accept` decides the question with that variant, as it was in that `version`. After a `discard` the question stays open: don't propose another prototype unless something new justifies it. When you rewrite the options of a reopened question, publish a version that fits them too, with its `variants`. If the user has sent an answer to the question while you were building, the board refuses the new version: say so in a reply, and read that send.
+**Only the user ends it.** An answer with `accept` decides the question with that variant, as it was in that `version`. After a `discard` the question stays open: don't propose another prototype unless something new justifies it. When you rewrite the options of a reopened question, have a version built that fits them too, and publish it with its `variants`. If the user has sent an answer to the question while it was being built, the board refuses the new version: say so in a reply, and read that send.
 
-**With `inPage`,** follow `prototype` for a variant inside the existing page, start the app, and publish `url`, its whole address without the variant, in place of `file`. The board adds `?variant=<key>` and opens it in a tab of its own. That code is in the user's working tree: tell them which files you touched, and take out what you added once they discard it. Once they accept a variant, leave it there, uncommitted: making it real is work for after the grilling. To have it in the real page, the user ticks a box as they ask for the prototype, so when there is already one, tell them to discard it and ask again with the box ticked.
+**To describe a variant later**, such as when you finish, go by the notes in its thread. If they don't say enough, have a subagent read the file and describe it in two or three sentences.
+
+#### The subagent's brief
+
+The subagent saw nothing of the grilling, whether it builds the first version or any other. Give it:
+
+- **What to follow:** the whole path of `prototypes.md`, in this skill's folder, to read in full before anything else.
+- The grilling's name, the language of the board and the folder the user is working in.
+- **The question with its options**, each with its key, and what seeing it has to settle.
+- **The decisions that affect it**, each with its answer.
+- **What the user wants to see**, in their own words: their `directions`, which come beside `build`, and their `comments` on that question. Directions decide nothing, and in the thread they are a message with `directionsIn`, the id of the send, which asks for no reply. Comments still need theirs, from you.
+- **Where to see what the app looks like:** the files with its styles and a page like this one, or the address where it runs.
+- **Whether it goes [inside the real page](#inside-the-real-page)**, which is only when the send has `inPage`.
+- **For a new version**, all of the above and also the file of the last one, which the send gives in `lastVersions`, its variants, and **every change asked for**, in the user's words and with the variant it is about.
+
+#### Inside the real page
+
+With `inPage`, start the app yourself and leave it running, since what a subagent starts may stop with it, and give its address in the brief. In place of the path, the subagent gives back the address of the page and the files it touched. Publish `url`, that whole address without the variant, in place of `file`. The board adds `?variant=<key>` and opens it in a tab of its own.
+
+That code is in the user's working tree: tell them which files were touched, and have a subagent take out what was added once they discard it. Once they accept a variant, leave it there, uncommitted: making it real is work for after the grilling. To have it in the real page, the user ticks a box as they ask for the prototype, so when there is already one, tell them to discard it and ask again with the box ticked.
 
 ### Deferred and reopened questions
 
@@ -283,7 +308,7 @@ Only the user finishes, from the board, where they see the decisions, your assum
 1. Publish `{ "send": "<its id>" }` alone. Those questions are then deferred, and the board is only read.
 2. Run `node <this skill's folder>/board.mjs show <grilling>` and read the whole record again: don't write from memory.
 3. Write in the terminal, where `/to-spec` takes it from:
-   - **Every decision with its reason**, by topic. One with `text` beside its `option` goes with both: the option, and how the user qualified it. For one decided on a prototype, describe the variant the user accepted and give its `file`, or its `url` and the files in the repo that hold its code. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Say which decisions no longer fit an answer that changed, if the user left any.
+   - **Every decision with its reason**, by topic. One with `text` beside its `option` goes with both: the option, and how the user qualified it. For one decided on a prototype, describe the variant the user accepted, from the notes in its thread, and give its `file`, or its `url` and the files in the repo that hold its code. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Say which decisions no longer fit an answer that changed, if the user left any.
    - **The deferred questions, as undecided**, with the foreseen ones that were never asked because they wait for one of them or for a split-off one. Say which are `key`.
    - **The split-off questions, as out of scope**: each one in `splitOff`, with the reason and, unless it went with another, the command that starts its grilling, `/grill-board <grilling>/q<number>`.
    - **The assumptions** that the user left standing, as such.
@@ -300,7 +325,7 @@ Don't wait for another send after that. The board gives the command to go on wit
 Ask whether to commit them to a branch apart, `prototype/<grilling>`, so that the work after this can refer to them. **Without a yes, commit nothing.** With it:
 
 - Work in a temporary worktree (`git worktree add -b prototype/<grilling> <temporary folder> HEAD`), so that the user's branch and their files stay as they are, and remove it when you finish. If the branch is there from an earlier finish, leave `-b` out and add to it.
-- Commit there only the accepted version of each prototype: its `file`, in a `prototypes` folder and named after its question, or the files in the repo that hold the code of one with a `url`. Say in the commit message which question each settled and with which variant.
+- Commit there only the accepted version of each prototype: its `file`, in a `prototypes` folder and named after its question, or the files in the repo that hold the code of one with a `url`. Copy the file without reading it. Say in the commit message which question each settled and with which variant.
 - Don't push it. Give the user the branch and the commit, for the spec to name.
 
 ## Start a split-off question
@@ -342,7 +367,7 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-A question whose `prototype` has the `state` `asked` waits for one that the other session didn't build: [build it](#prototypes) from its `directions`, if it has any, and the thread. To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record. One inside the real page has a `url` instead, and its code may be in another worktree.
+A question whose `prototype` has the `state` `asked` waits for one that the other session didn't build: [have it built](#prototypes) from its `directions`, if it has any, and the thread. One that another session built changes like any other, from the `file` of its last version. One inside the real page has a `url` instead, and its code may be in another worktree.
 
 Then [wait for a send](#4-wait-for-a-send) and go on from there. When nothing is open and nothing sent is left to handle, [propose finishing](#5-handle-the-send) too. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
 
