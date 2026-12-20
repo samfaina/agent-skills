@@ -164,6 +164,7 @@ When seeing it would settle a question better than reading about it, propose a p
 
 Once they ask, `report` that you are building it, and load Matt's `prototype`, as `grilling` above. It says what to build for each kind of question. Where these rules and its own differ, follow these:
 
+- **It shows what the user asked to see.** `directions`, beside `build`, is that in their own words. Follow them, and the `comments` on that question in the same send, which still need their reply. Without directions, what it shows is up to you. They decide nothing, and in the thread they are a message with `directionsIn`, the id of the send, which asks for no reply.
 - **One HTML file that stands alone**, in a temporary folder and never in the repo. `prototype` prefers a variant inside the real page: do that only when the send has `inPage`.
 - **It looks like the app,** whatever the app is written in. Take its colours, typography, spacing and header from its code, and fill it with realistic data of this product.
 - **All its variants are in that file,** and `?variant=<key>` in its address says which one to show. The board has the buttons to switch, so leave out the floating bar of `prototype`.
@@ -181,8 +182,8 @@ Publish it in the same step as the `send`:
 ```
 
 - `variants` lists what the user switches between. The variant of an option has the key of that option. A new idea, or a mix of two, has a key of its own and a `title`.
-- `note` is what the user reads beside it: what it shows or, in a new version, **what changed**, and what you left as it was and why.
-- If something stops you from building it, reply to the question instead. You can publish it later without `send`, since the user has already asked.
+- `note` is what the user reads beside it: what it shows, and **what you left out** of their directions and comments and why. In a new version, **what changed**, and what you left as it was and why.
+- If something stops you from building it, reply to the question instead. You can publish it later without `send`, since the user has already asked. Until then its directions are in the record, in the `prototype` of the question.
 
 **Changes:** a comment with `on` is about that `version` of the prototype, and about one `variant` or, with `null`, about all of them. Go through every one, change the file and publish it again; without `variants`, they stay as they were. Reply as well when they ask something, or when a change isn't possible. Asking for changes accepts nothing, and neither does silence. If the question is no longer open, the prototype can't change: say in a reply that they can reopen it.
 
@@ -341,7 +342,7 @@ The record has everything that was asked and answered, but the repo may have mov
    node <this skill's folder>/board.mjs open <grilling>
    ```
 
-To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record. One inside the real page has a `url` instead, and its code may be in another worktree.
+A question whose `prototype` has the `state` `asked` waits for one that the other session didn't build: [build it](#prototypes) from its `directions`, if it has any, and the thread. To change a prototype that another session built, start from a copy of the `file` of its last version, which is in the record. One inside the real page has a `url` instead, and its code may be in another worktree.
 
 Then [wait for a send](#4-wait-for-a-send) and go on from there. When nothing is open and nothing sent is left to handle, [propose finishing](#5-handle-the-send) too. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
 

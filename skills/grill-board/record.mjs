@@ -168,6 +168,8 @@ export function send(before, input) {
     if (!fits(given, { ...question, state: stateOf(question), joins: joins(record, question) })) refuse(`Question "${id}" ${given.split ? "can't be taken to that grilling" : given.reopen ? "is neither decided nor deferred, so it can't be reopened" : "isn't open, or its prototype isn't the one this answers"}.`);
     if (sentAnswer(record, id)) refuse(`Question "${id}" was already sent.`);
     sent.answers.push({ question: id, ...given });
+    // It says which send it was in, as an answer does, so it isn't a comment.
+    if (given.directions) question.thread.push({ id: randomUUID(), from: 'user', directionsIn: sent.id, text: given.directions });
   }
   for (const comment of comments) addComment(record, sent, comment);
   for (const correction of corrections) addCorrection(record, sent, correction);
@@ -209,13 +211,13 @@ function sendEnd(record, { finish, reopen, ...rest }) {
 // The questions that finishing the grilling, or opening it again, changes.
 const changedByEnd = (record, { finish, reopen }) => record.questions.filter(q => finish ? stateOf(q) === 'open' : reopen && q.deferred === 'finish');
 
-function readAnswer({ id, options }, { option, text, defer, reopen, split, with: joined, build, inPage, discard, accept, version }) {
+function readAnswer({ id, options }, { option, text, defer, reopen, split, with: joined, build, inPage, directions, discard, accept, version }) {
   // An option and a text go together: the text qualifies the option.
   if ([option ?? text, defer, reopen, split, build, discard, accept].filter(given => given !== undefined).length === 1) {
     if (defer === true) return { defer };
     if (reopen === true) return { reopen };
     if (split === true) return { split, ...(joined !== undefined && { with: joined }) };
-    if (build === true) return { build, ...(inPage === true && { inPage }) };
+    if (build === true && (directions === undefined || isText(directions))) return { build, ...(inPage === true && { inPage }), ...(directions && { directions: directions.trim() }) };
     if (discard === true) return { discard };
     if (isText(accept)) return { accept, version };
     const own = isText(text) && { text: text.trim() };
@@ -233,7 +235,7 @@ function apply(question, answer) {
   const { decision, previous } = question;
   if (answer.defer) question.deferred = 'user';
   else if (answer.split) Object.assign(question, { deferred: null, split: { with: answer.with ?? null, grilling: null } });
-  else if (answer.build) Object.assign(question, { proposal: null, prototype: { state: 'asked', inPage: Boolean(answer.inPage), versions: question.prototype?.versions ?? [] } });
+  else if (answer.build) Object.assign(question, { proposal: null, prototype: { state: 'asked', inPage: Boolean(answer.inPage), ...(answer.directions && { directions: answer.directions }), versions: question.prototype?.versions ?? [] } });
   else if (answer.discard) question.prototype.state = 'discarded';
   // In words, since the agent can write other options now.
   else if (answer.reopen) Object.assign(question, { decision: null, deferred: null, previous: decision ? inWords(question, decision) : previous });
@@ -382,7 +384,8 @@ function checkSplits(record, sent, waiting, { splits, replies }) {
 // its thread as soon as it is sent, and says in which send it goes. One on a
 // prototype says in `on` which version it is about, and which variant or, with
 // null, that it is about all of them. What the agent says is `unread` until the
-// user has its question on screen. An answer it replies to is there too.
+// user has its question on screen. An answer it replies to is there too, and so is
+// what the user wants to see in a prototype, from when they ask for it.
 function addComment(record, sent, comment) {
   const { question: id, id: commentId, text, on } = comment ?? {}, question = onBoard(record, id);
   if (!isText(commentId) || !isText(text)) refuse(`A comment on question "${id}" needs an id and a text.`);
@@ -583,10 +586,11 @@ function putAnswer(record, question, inHand) {
   addBefore(question, m => m.send === inHand.id || isUntaken(record, m), { from: 'user', answerIn: inHand.id, ...(option && { option }), ...(title && { title }), ...(text && { text }), ...(accept && { on: { version, variant: accept } }) });
 }
 
-// What the agent says goes before the comments it hasn't read yet.
+// What the agent says goes before what the user wrote there and it hasn't read yet.
 const say = (record, question, message) => addBefore(question, m => isUntaken(record, m), { from: 'agent', ...message, unread: true });
 
-const isUntaken = (record, { send }) => Boolean(send) && !record.sends.find(s => s.id === send).taken;
+const sentIn = ({ send, directionsIn }) => send ?? directionsIn;
+const isUntaken = (record, message) => Boolean(sentIn(message)) && !record.sends.find(s => s.id === sentIn(message)).taken;
 function addBefore({ thread }, isLater, message) {
   const at = thread.findIndex(isLater);
   thread.splice(at < 0 ? thread.length : at, 0, { id: randomUUID(), ...message });
@@ -623,6 +627,7 @@ function checkReview(record, { answers }, replies) {
 // `asked`, then `shown`, with a version each time the agent changes it, or
 // `discarded`. A version is a page the server keeps beside the record or, only if
 // the user asked for it, an address in the real one. It is said in the thread.
+// What the user wants to see in it are its `directions`, for whoever builds it.
 // Accepting a variant is an answer to the question.
 function putPrototype(record, input) {
   const { question: id, propose, html, url, note } = input ?? {}, what = `The prototype of question "${id}"`;

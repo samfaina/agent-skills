@@ -31,6 +31,8 @@
   "cancel": "Cancelar",
   "ownWords": "Otra respuesta, con tus palabras",
   "nuance": "Tu matiz a la opción {option}, con tus palabras",
+  "directions": "Lo que quieres ver en el prototipo (opcional)",
+  "yourDirections": "Tus indicaciones para el prototipo",
   "yourAnswer": "Tu respuesta",
   "yourNuance": "Tu matiz:",
   "done": "Listo",

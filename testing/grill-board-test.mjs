@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Twenty-two tests
+// requests over HTTP and the agent's commands, with a scripted agent. Twenty-three tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -1881,7 +1881,74 @@ test('the user asks for a prototype, and the agent builds it and shows it on the
   assert.equal(readFileSync(file, 'utf8'), pageOf('First'));
 });
 
-test('the agent proposes a prototype, and builds none before the user agrees', async () => {
+test('what the user wants to see in a prototype goes with the request, and is in the thread without being a comment', async () => {
+  const board = await begin(withForm), { ok, refused, grilling, page } = board, directions = 'With three products.\n\nAnd a total';
+  for (const bad of [' ', 3]) assert.equal((await page.send([{ question: 'form', build: true, directions: bad }])).status, 409);
+  await page.send([{ question: 'form', build: true, inPage: true, directions: ` ${directions} ` }]);
+  // It is there from when it is sent, and what the agent says before reading it goes before it.
+  await page.until(() => page.question('form').thread.length);
+  assert.deepEqual(said(page, 'form'), [{ from: 'user', directionsIn: 's1', text: directions }]);
+  await ok(['publish', grilling], { replies: [{ question: 'form', text: 'By the way' }] });
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual([send.answers, send.comments, send.prototypes], [[], [], [{ question: 'form', number: 1, title: form.title, build: true, inPage: true, directions }]]);
+  await ok(['publish', grilling], { send: send.send, prototypes: [{ question: 'form', file: draw(board, 'First'), variants, note: 'Three products. The total is left out.' }] });
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+  assert.equal(page.question('form').state, 'open');
+  assert.deepEqual(said(page, 'form').map(m => m.text), ['By the way', directions, 'Three products. The total is left out.']);
+});
+
+test('the comments sent with the directions of a prototype still get a reply', async () => {
+  const board = await begin(withForm), { ok, refused, grilling, page } = board;
+  await page.send([{ question: 'form', build: true, directions: 'With three products' }], undefined, [{ id: randomUUID(), question: 'form', text: 'Is the total with taxes?' }]);
+  const send = await ok(['wait', grilling]), prototypes = [{ question: 'form', file: draw(board, 'First'), variants, note: 'Three products.' }];
+  assert.deepEqual([send.prototypes.map(p => p.directions), send.comments.map(c => c.text)], [['With three products'], ['Is the total with taxes?']]);
+  assert.match(await refused(['publish', grilling], { send: send.send, prototypes }), /"form".*repl/);
+  await ok(['publish', grilling], { send: send.send, prototypes, replies: [{ question: 'form', text: 'With taxes.' }] });
+  await page.until(() => page.question('form').prototype?.state === 'shown');
+  assert.deepEqual(page.thread('form'), [['user', 'With three products'], ['user', 'Is the total with taxes?'], ['agent', 'With taxes.'], ['agent', 'Three products.']]);
+});
+
+test('an agent that takes up the grilling before the prototype is built gets its directions, and not those of an earlier one', async () => {
+  const board = await begin(withForm, { inSession: true }), { env, ok, grilling, page, first } = board;
+  await page.send([{ question: 'form', build: true, directions: 'With three products' }]);
+  await ok(['wait', grilling]);
+  // Its session goes with the send half done, and the next one reads it whole.
+  first.close();
+  const second = session(env);
+  await ok(['open', grilling]);
+  const again = await ok(['wait', grilling]);
+  assert.equal(again.prototypes[0].directions, 'With three products');
+  // Nor are they lost once the send is handled without building it.
+  await ok(['publish', grilling], { send: again.send, replies: [{ question: 'form', text: 'Which data?' }] });
+  second.close();
+  session(env);
+  const asked = async () => (await ok(['show', grilling])).questions[0].prototype;
+  assert.deepEqual(await asked(), { state: 'asked', inPage: false, directions: 'With three products', versions: [] });
+  await ok(['open', grilling]);
+  await settle(board, [{ question: 'form', discard: true }]);
+  await settle(board, [{ question: 'form', build: true }], { replies: [{ question: 'form', text: 'Which data now?' }] });
+  assert.deepEqual(await asked(), { state: 'asked', inPage: false, versions: [] });
+});
+
+test('a grilling saved before a prototype had directions goes on with the ones asked for', async () => {
+  const board = await begin(withForm), { home, ok, url, grilling, page } = board;
+  await page.send([{ question: 'form', build: true }]);
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const [repo] = readdirSync(join(home, '.grill-board')), file = join(home, '.grill-board', repo, grilling, 'record.json');
+  const { questions, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
+  // One is on its way, and the other was asked for and isn't built yet.
+  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(q => q.id === 'when' ? { ...q, prototype: { state: 'asked', inPage: false, versions: [] } } : q) }));
+  await ok(['open', grilling]);
+  const back = await openPage(url), send = await ok(['wait', grilling]);
+  assert.deepEqual(send.prototypes, [{ question: 'form', number: 1, title: form.title, build: true }]);
+  const built = question => ({ question, file: draw(board, question), variants, note: 'Both.' });
+  await ok(['publish', grilling], { send: send.send, prototypes: [built('form'), built('when')] });
+  await back.until(() => ['form', 'when'].every(id => back.question(id).prototype?.state === 'shown'));
+  assert.deepEqual(back.thread('form'), [['agent', 'Both.']]);
+});
+
+test('the agent proposes a prototype, and builds none before the user agrees',async () => {
   const board = await begin({ ...withForm, prototypes: [{ question: 'form', propose: 'You can only judge it by filling it in.' }] }), { ok, refused, grilling, page } = board;
   assert.deepEqual([page.question('form').proposal, page.question('form').prototype], ['You can only judge it by filling it in.', null]);
   const built = question => ({ question, file: draw(board, 'First'), variants, note: 'Both.' });
@@ -3334,7 +3401,93 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   assert.deepEqual([await label(), await own()], [mine, '']);
 });
 
-test('in a browser, the user sees what they answered as their answer, in the question and before the reply in its thread', { skip: noBrowser }, async t => {
+test('in a browser, what the user writes is for the prototype while they ask for one, and their answer again if they take it back', { skip: noBrowser }, async t => {
+  const board = await begin({ ...withForm, prototypes: [{ question: 'when', propose: 'To see both dates.' }] }), { root, ok, url, grilling } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows, sees } = eyes(user);
+  const own = (who = user) => who.read(() => document.querySelector('#own').value), label = (who = user) => who.read(() => document.querySelector('#own').labels[0].textContent);
+  const picked = () => user.read(() => [...document.querySelectorAll('.option[aria-pressed=true]')].map(o => o.dataset.option));
+  const kept = (id, answer) => until(async () => JSON.stringify((await draftsAt(url)).answers[id]) === JSON.stringify(answer), `the server to keep ${JSON.stringify(answer)}`);
+  const mine = 'Your own answer, in your words', nuance = 'Your nuance to option B, in your words', wanted = 'What you want to see in the prototype (optional)';
+
+  // Written before asking, it changes its role and nothing else. No option is picked then.
+  await user.click('[data-key=form]');
+  await user.click('[data-option=B]');
+  await user.click('#own');
+  await user.type('with three products');
+  await user.press('ArrowLeft', 4);
+  await user.read(() => { window.box = document.querySelector('#own'); });
+  await user.click('[data-key=build]');
+  assert.deepEqual([await own(), await label(), await picked(), await sees('[data-key=done]')], ['with three products', wanted, [], false]);
+  assert.deepEqual(await user.read(() => [window.box === document.querySelector('#own'), window.box.selectionStart]), [true, 15]);
+  // Nor does what they write or tick next, or an update of the board, lose any of it.
+  await user.click('[data-key=in-page]');
+  await user.read(() => { window.box.focus(); window.box.setSelectionRange(19, 19); });
+  await user.type(' and a total');
+  await ok(['publish', grilling], { replies: [{ question: 'form', text: 'By the way' }] });
+  await shows('#thread', 'By the way');
+  assert.deepEqual(await user.read(() => [document.activeElement === window.box, window.box.isConnected, window.box.selectionStart]), [true, true, 31]);
+  assert.equal(await user.read(() => document.querySelector('[data-key=in-page]').checked), true);
+  await until(async () => (await draftsAt(url)).answers.form?.text === 'with three products and a total', 'the server to keep the text');
+
+  // Taken back, it is the answer it was, with its option, even in another browser.
+  await user.click('[data-key=undo-prototype]');
+  await kept('form', { option: 'B', text: 'with three products and a total' });
+  assert.deepEqual([await own(), await label(), await picked()], ['with three products and a total', nuance, ['B']]);
+  await user.click('[data-key=build]');
+  await user.click('[data-key=review]');
+  await shows('#review', 'A prototype will be asked for: with three products and a total');
+  await user.click('#review [data-key=undo-q-form]');
+  await shows('#review', 'Step by step (with three products and a total)');
+  await user.click('[data-key=build]');
+  await until(async () => (await draftsAt(url)).answers.form?.build, 'the server to keep the request');
+  await user.close();
+  const back = await openBrowser(join(root, 'new'), url);
+  t.after(() => back.close());
+  await back.click('[data-key=form]');
+  assert.deepEqual([await own(back), await label(back)], ['with three products and a total', wanted]);
+  // Picking an option answers the question instead.
+  await back.click('[data-option=A]');
+  await kept('form', { option: 'A', text: 'with three products and a total' });
+  await back.click('[data-key=build]');
+
+  // The one that the agent proposed is the same, with what is written after asking, or with nothing.
+  await back.click('[data-key=when]');
+  await back.click('[data-key=build]');
+  await kept('when', { build: true });
+  assert.equal(await label(back), wanted);
+  await back.click('#own');
+  await back.type('Both dates');
+  await kept('when', { build: true, text: 'Both dates' });
+  await back.read(() => document.querySelector('#own').select());
+  await back.press('Backspace');
+  await kept('when', { build: true });
+  await back.click('[data-key=undo-prototype]');
+  await kept('when', undefined);
+  assert.equal(await label(back), mine);
+  await back.click('[data-key=build]');
+
+  await back.click('.send');
+  const { send, answers, prototypes } = await ok(['wait', grilling]);
+  assert.deepEqual([answers, prototypes.map(p => [p.question, p.directions])], [[], [['form', 'with three products and a total'], ['when', undefined]]]);
+  // In the thread it says what it is, and the box is empty once the question can be answered.
+  await back.click('[data-key=form]');
+  const seen = eyes(back);
+  await seen.shows('#thread .by-user', 'with three products and a total');
+  assert.equal(await seen.text('#thread .by-user b'), 'Your directions for the prototype');
+  await ok(['publish', grilling], { send, replies: ['form', 'when'].map(question => ({ question, text: 'Which data?' })) });
+  await seen.appears('#own');
+  assert.deepEqual([await own(back), await label(back)], ['', mine]);
+  assert.deepEqual((await draftsAt(url)).answers, {});
+});
+
+test('the page says what is for a prototype in Spanish too', async () => {
+  const { page } = await begin({ ...returns, language: 'es' });
+  assert.deepEqual([page.board.texts.directions, page.board.texts.yourDirections], ['Lo que quieres ver en el prototipo (opcional)', 'Tus indicaciones para el prototipo']);
+});
+
+test('in a browser, the user sees what they answered as their answer,in the question and before the reply in its thread', { skip: noBrowser }, async t => {
   const limit = { id: 'limit', title: 'Is there a limit?', ...choice('A', 'A month', 'None') }, board = await begin({ ...returns, questions: [when, who, limit, name] }), { root, ok, url, grilling, page } = board;
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());

@@ -105,12 +105,16 @@ What the user writes to qualify the option they pick in a question of a grilling
 _Avoid_: comment (which decides nothing), note, condition
 
 **Thread**:
-What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question. An answer the agent replies to is shown there before the reply, and isn't a comment. The changes the user wants in its prototype, and what each new version changed, are said there too.
+What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question. An answer the agent replies to is shown there before the reply, and isn't a comment. Nor are the directions for a prototype, which are there once sent. The changes the user wants in its prototype, and what each new version changed, are said there too.
 _Avoid_: chat, conversation, discussion
 
 **Prototype**:
 Throwaway work the user looks at to decide one question of a grilling, shown on the board and built with Matt Pocock's `prototype`. The agent can propose it, but builds it only once the user asks for it on the board. It changes in versions, until the user accepts one of its variants or discards it.
 _Avoid_: mockup, demo, preview
+
+**Directions**:
+What the user writes about what they want to see in a prototype, in the box of the question, when they ask for it. They are optional, go with the request and decide nothing. Changes to a prototype already on show are comments in the thread.
+_Avoid_: instructions, brief (which is what a split-off grilling starts from), comment, answer
 
 **Variant**:
 One of the forms a prototype shows, which the user switches between. It can be one of the question's options or a new one. Accepting a variant decides the question.

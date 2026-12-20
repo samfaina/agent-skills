@@ -20,7 +20,8 @@ const picked = Object.create(null);
 // answers they sent, which keeps it there.
 let panelOn = false, allSent = false, openedByUser = false;
 // What is prepared, by question: { option, text }, with one of the two or both, { defer }, { reopen }, { split, with },
-// and on its prototype { build, inPage }, { discard } or { accept, version }. The browser and the
+// and on its prototype { build, inPage }, { discard } or { accept, version }. Asking for one keeps
+// the option and the text, which is then what the user wants to see in it. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
 let prepared = Object.create(null);
@@ -220,7 +221,7 @@ const ratings = o => Object.keys(o.ratings).length > 0 && h('span', { class: 'ra
 
 // The option that an answer picks, if any. A variant accepted is one only if it
 // is still called the same, since the options can change.
-const optionIn = (q, given) => given?.option ?? (given?.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key);
+const optionIn = (q, given) => isAnswer(given) && (given.option ?? (given.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key));
 
 let filled = null;
 function showQuestion() {
@@ -231,7 +232,7 @@ function showQuestion() {
   // them. Either says whether it is decided or on its way, even as the question is being reopened.
   const given = q.decision ?? (isAnswer(q.sent) ? q.sent : null), picked = optionIn(q, given), state = q.decision ? 'decided' : q.progress;
   const yours = () => h('div', { class: 'yours' }, h('span', {}, h('strong', {}, t('yourAnswer')), h('span', { class: 'words' }, words(q, given))), icon(state, t(state)));
-  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepareAnswer(q.id, { option: prepared[q.id]?.option === o.key ? null : o.key }) },
+  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepareAnswer(q.id, { option: isAnswer(prepared[q.id]) && prepared[q.id].option === o.key ? null : o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && part('yourNuance', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
   fill('ask',
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
@@ -268,8 +269,8 @@ function showAnswer() {
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
   if ($('own')) {
-    const { option, text } = prepared[q.id] ?? {};
-    $('own-is').textContent = option ? t('nuance', { option }) : t('ownWords');
+    const { option, text, build } = prepared[q.id] ?? {};
+    $('own-is').textContent = build ? t('directions') : option ? t('nuance', { option }) : t('ownWords');
     $('own').classList.toggle('chosen', Boolean(text));
     $('own').readOnly = Boolean(sending?.answers.includes(q.id));
     fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'send-only', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: toNext }, t(nextToAnswer() ? 'doneNext' : 'done')));
@@ -346,14 +347,14 @@ function preparedOn(q) {
   const given = prepared[q.id];
   if (q.sent || !(isAboutPrototype(given) || given?.accept)) return null;
   return h('p', {}, icon(moveIn(given) ?? 'prepared'), given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given),
-    given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepare(q.id, { build: true, inPage: e.target.checked }) }), t('inPage')),
-    h('button', { class: 'link', 'data-key': 'undo-prototype', onclick: () => prepare(q.id, null) }, t('undo')));
+    given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepareRequest(q.id, { inPage: e.target.checked }) }), t('inPage')),
+    h('button', { class: 'link', 'data-key': 'undo-prototype', onclick: () => takeBack(q.id) }, t('undo')));
 }
 
 function prototypeLine(q) {
   const version = lastVersion(q.prototype), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
   const given = preparedOn(q);
-  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', onclick: () => prepare(q.id, { build: true }) }, t(q.proposal ? 'buildIt' : 'askBuild'));
+  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', onclick: () => prepareRequest(q.id) }, t(q.proposal ? 'buildIt' : 'askBuild'));
   return [buildingLine(q), see, given, !given && answerable(q) && (hasNone(q.prototype) ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
     : !version && h('p', {}, t('askedFor'), discardButton(q)))].filter(Boolean);
 }
@@ -419,7 +420,8 @@ const signature = () => JSON.stringify([selected, isClosed(), { ...question(sele
 // ── The thread ── What was said about the question, what the user adds before
 // sending it, and the box they write in, which stays the same one. With a
 // prototype, the user says whether each comment is about the question or about it.
-// An answer that the agent replied to is there too, as an answer.
+// An answer that the agent replied to is there too, as an answer, and so is what
+// they wanted to see in a prototype, as its directions.
 const onWhat = on => on ? `v${on.version} · ${on.variant ?? t('aboutAll')}` : null;
 function aimOf(q) {
   const box = inBox(q.id), last = lastVersion(q.prototype);
@@ -475,7 +477,7 @@ function showThread() {
 }
 
 const message = (m, q, isFresh) => h('div', { class: `message by-${m.from}${isFresh ? ' fresh' : ''}`, 'data-message': m.id },
-  h('b', {}, t(m.answerIn ? 'yourAnswer' : m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
+  h('b', {}, t(m.answerIn ? 'yourAnswer' : m.directionsIn ? 'yourDirections' : m.from), isFresh && h('span', { class: 'new' }, t('newMessage')), m.progress && icon(m.progress, t(m.progress))), m.on && h('small', {}, onWhat(m.on)),
   m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), m.title && h('strong', {}, [m.option, m.title].filter(Boolean).join(' · ')), m.text && h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
   !looking && m.version && m.version === lastVersion(q.prototype)?.version && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
@@ -801,8 +803,9 @@ function showSend() {
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
     h('button', { 'data-key': `row-${key}`, onclick: go }, h('small', {}, name), h('strong', { title: value }, value)),
     h('button', { class: 'undo', 'data-key': `undo-${key}`, onclick: undo }, icon('undo', t('undo'))));
+  const inReview = q => [words(q, prepared[q.id]), prepared[q.id].build && prepared[q.id].text?.trim()].filter(Boolean).join(': ');
   fill('review', h('h2', {}, t('review')),
-    rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
+    rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, inReview(q), () => select(q.id), () => takeBack(q.id))),
     commented().sort((a, b) => a.number - b.number).flatMap(q => written(q.id).map(c => row(`c-${c.id}`, [t('commentOn', { question: `Q${q.number} ${q.title}` }), onWhat(c.on)].filter(Boolean).join(' · '), c.text, () => select(q.id), () => removeComment(q.id, c)))),
     Object.keys(corrections).map(id => ({ id, ...asCorrected(id) })).map(({ id, name, definition }) => row(`t-${id}`, t('correctionOf', { term: term(id).name }), `${name}: ${definition}`, () => see('decisions'), () => prepareCorrection(id, null))),
     Object.entries(verdicts).map(([id, verdict]) => row(`a-${id}`, t('adrNamed', { title: adr(id).title }), t(verdictIn(verdict)), () => see('decisions'), () => prepareVerdict(id, null))),
@@ -878,11 +881,21 @@ function prepare(id, answer, typing = false) {
 }
 
 // The option picked and what the user writes are one answer, so changing either
-// leaves the other as it was. Anything else they had prepared goes.
+// leaves the other as it was. Anything else they had prepared goes, except a request
+// for a prototype as they write, since the text is then for it.
+const ownIn = ({ option, text }) => option || text ? { ...(option && { option }), ...(text && { text }) } : null;
 function prepareAnswer(id, change, typing) {
-  const { option, text } = { ...prepared[id], ...change };
-  prepare(id, option || text ? { ...(option && { option }), ...(text && { text }) } : null, typing);
+  if (prepared[id]?.build && !change.option) prepareRequest(id, change, typing);
+  else prepare(id, ownIn({ ...prepared[id], ...change }), typing);
 }
+
+// Asks for a prototype, with the answer that was there, so that it is one again
+// if the request is taken back. Taking back anything else leaves nothing.
+function prepareRequest(id, change, typing) {
+  const { inPage, ...given } = { ...prepared[id], ...change };
+  prepare(id, { build: true, ...(inPage && { inPage }), ...ownIn(given) }, typing);
+}
+const takeBack = id => prepare(id, prepared[id].build ? ownIn(prepared[id]) : null);
 
 // The user says that their answer is done. It was already kept, so this only goes on
 // to the next question, with its box ready, or stays if there is none.
@@ -957,9 +970,11 @@ const prepareCorrection = (id, changed) => prepareOn('corrections', corrections,
 const prepareVerdict = (id, verdict) => prepareOn('adrs', verdicts, id, verdict);
 const prepareAsk = (id, asked) => prepareOn('asks', asks, id, asked);
 
+// What was written as a prototype was asked for goes as its directions, and the option doesn't go.
+const asSent = answer => answer.build ? { build: true, inPage: answer.inPage, directions: answer.text } : answer;
 // Everything prepared, or only the thread of one question.
 async function send(only) {
-  const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...answer })), threads = only ? [only] : commented().map(q => q.id);
+  const answers = only ? [] : Object.entries(prepared).map(([id, answer]) => ({ question: id, ...asSent(answer) })), threads = only ? [only] : commented().map(q => q.id);
   const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text, on: c.on })));
   const corrected = only ? [] : Object.entries(corrections).map(([id, changed]) => ({ term: id, ...changed })), judged = only ? [] : Object.entries(verdicts).map(([id, verdict]) => ({ adr: id, ...verdict }));
   const wanted = only ? [] : Object.keys(asks);
