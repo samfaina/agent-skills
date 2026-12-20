@@ -17,7 +17,7 @@ export function findBrowser({ CHROME_PATH, PATH = '', ProgramFiles, 'ProgramFile
   return places.find(existsSync);
 }
 
-const KEYS = { Backspace: 8, Tab: 9, Enter: 13, ArrowLeft: 37, Escape: 27 };
+const KEYS = { Backspace: 8, Tab: 9, Enter: 13, ArrowLeft: 37, Escape: 27, ' ': 32 };
 
 // Opens an address, with a profile of its own in `profile`, and gives what a
 // user does on the page and what they see.

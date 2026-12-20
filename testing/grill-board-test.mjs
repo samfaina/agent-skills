@@ -4155,7 +4155,7 @@ test('in a browser, picking an option goes to the next question without an answe
 });
 
 test('in a browser, the board goes on to the next question only for an option picked where there was no answer', { skip: noBrowser }, async t => {
-  const { user, turnOn, comesTo, stays, kept, picked } = await beginPicking(t);
+  const { user, turnOn, comesTo, stays, kept, picked, ok, grilling } = await beginPicking(t);
   await turnOn();
   await user.click('[data-option=A]');
   await comesTo(2);
@@ -4195,10 +4195,17 @@ test('in a browser, the board goes on to the next question only for an option pi
   await user.click('[data-option=A]');
   await user.read(() => { document.querySelector('[data-option=A]').click(); document.querySelector('[data-key=box]').click(); });
   await stays(4);
+  // Nor does reopening what was decided.
+  await user.click('.send');
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  await user.click('[data-key=when]');
+  await user.until(() => document.querySelector('#next [data-key=move]')?.textContent === 'Reopen');
+  await user.click('#next [data-key=move]');
+  await stays(1);
 });
 
 test('in a browser, neither a double click nor a repeated key answers the question that comes next', { skip: noBrowser }, async t => {
-  const { user, turnOn, comesTo, stays, kept, picked, focused } = await beginPicking(t);
+  const { user, turnOn, comesTo, stays, kept, picked, focused, ok, grilling } = await beginPicking(t);
   await turnOn();
   // The second click comes while the option is seen as chosen, or once the next question is there.
   await user.click('[data-option=A]', { times: 2 });
@@ -4210,13 +4217,28 @@ test('in a browser, neither a double click nor a repeated key answers the questi
   await stays(3);
   await kept({ when: 'A', who: 'A' });
   assert.deepEqual(await picked(), []);
+  // By then something else can be on that spot. A click of its own works.
+  const clickSwitch = detail => user.read(detail => {
+    const toSwitch = document.querySelector('#next-on-pick');
+    toSwitch.dispatchEvent(new MouseEvent('click', { detail, bubbles: true, cancelable: true }));
+    return toSwitch.checked;
+  }, detail);
+  await user.click('[data-key=who]');
+  await user.click('[data-option=A]');
+  await kept({ when: 'A' });
+  await user.click('[data-option=A]');
+  await comesTo(3);
+  assert.equal(await clickSwitch(2), true);
+  assert.deepEqual([await clickSwitch(1), await clickSwitch(1)], [false, true]);
 
   // The same with the key pressed again, and with the key held down.
   const focus = key => user.read(k => document.querySelector(`[data-option=${k}]`).focus(), key);
+  // What comes from the agent meanwhile changes nothing of it.
   await focus('B');
-  await user.press('Enter', 2);
+  await Promise.all([user.press('Enter', 2), ok(['publish', grilling], { replies: [{ question: 'photo', text: 'One is enough' }] })]);
   await comesTo(4);
   await user.press('Enter', 2);
+  await user.press(' ', 2);
   await stays(4);
   await kept({ when: 'A', who: 'A', photo: 'B' });
   await user.click('[data-key=photo]');
@@ -4230,9 +4252,18 @@ test('in a browser, neither a double click nor a repeated key answers the questi
   // From there, the keyboard goes on into the question.
   await user.press('Tab');
   assert.equal(await user.read(() => document.querySelector('main').contains(document.activeElement)), true);
+  // Held, a key that picks nothing does what it always does.
+  await focus('A');
+  await user.press('Tab', 2, { held: true });
+  assert.equal(await focused(), 'own');
 
   // In the last one, neither takes back what was just picked.
   await focus('B');
+  await user.press(' ', 2);
+  await stays(4);
+  await kept({ when: 'A', who: 'A', photo: 'B', box: 'B' });
+  await user.press(' ');
+  await kept({ when: 'A', who: 'A', photo: 'B' });
   await user.press('Enter', 12, { held: true, gap: 80 });
   await stays(4);
   await kept({ when: 'A', who: 'A', photo: 'B', box: 'B' });

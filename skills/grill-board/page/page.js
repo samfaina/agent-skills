@@ -244,7 +244,7 @@ function showQuestion() {
   // them. Either says whether it is decided or on its way, even as the question is being reopened.
   const given = q.decision ?? (isAnswer(q.sent) ? q.sent : null), picked = optionIn(q, given), state = q.decision ? 'decided' : q.progress;
   const yours = () => h('div', { class: 'yours' }, h('span', {}, h('strong', {}, t('yourAnswer')), h('span', { class: 'words' }, words(q, given))), icon(state, t(state)));
-  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: e => pick(q.id, o.key, e.detail > 1), onkeydown: e => { if (e.repeat && board.settings.nextOnPick) e.preventDefault(); } },
+  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: e => pickOption(q.id, o.key, e.detail > 1), onkeydown: notHeld },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && part('yourNuance', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
   fill('ask',
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', { tabindex: -1, 'data-key': 'question' }, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
@@ -850,7 +850,7 @@ function showSend() {
 
 // ── What the user does ──
 function goTo(id) {
-  stayHere();
+  cancelMove();
   selected = id;
   looking = false;
   aim = undefined;
@@ -925,23 +925,28 @@ function prepareAnswer(id, change, typing) {
   else prepare(id, ownIn({ ...prepared[id], ...change }), typing);
 }
 
-// With the setting on, an option picked in a question without an answer is seen as
-// chosen for a moment, and then the board goes on to the next one. The timer of that moment, or null.
+// With the setting on, an option picked in a question with nothing prepared is seen as
+// chosen for a moment, and then the board goes on to the next one without an answer. The
+// timer of that moment, or null, and whether the last click was the one that led to the move.
 const MOMENT = 500;
-let leaving = null;
-function stayHere() {
+let leaving = null, movedOn = false;
+function cancelMove() {
   clearTimeout(leaving);
   leaving = null;
 }
 // The user picks an option, or takes it back if it is the one they had. With the setting
-// on, the second click of a double click does nothing, even if it lands on the next question,
-// and neither does anything done again to the option that was just picked.
-function pick(id, option, again) {
+// on, the second click of a double click does nothing, and neither does anything done
+// again to the option that was just picked.
+function pickOption(id, option, again) {
   const { nextOnPick } = board.settings, isPicked = isAnswer(prepared[id]) && prepared[id].option === option, isNew = !prepared[id];
   if (nextOnPick && (again || (leaving && isPicked))) return;
-  stayHere();
+  cancelMove();
   prepareAnswer(id, { option: isPicked ? null : option });
   if (nextOnPick && isNew) leaving = setTimeout(goOn, MOMENT, id, option);
+}
+// Held down, Enter would go on clicking the option.
+function notHeld(e) {
+  if (e.key === 'Enter' && e.repeat && board.settings.nextOnPick) e.preventDefault();
 }
 // Not if the user went to do something else meanwhile, which takes the focus off the
 // option. Some browsers don't give it to a button that is clicked. The focus goes to the
@@ -951,8 +956,15 @@ function goOn(id, option) {
   const next = nextToAnswer(), { activeElement } = document;
   if (!next || over || looking || prepared[id]?.option !== option || (activeElement !== document.body && activeElement?.dataset.key !== `option-${option}`)) return;
   select(next.id);
+  movedOn = true;
   document.querySelector('#ask h2').focus();
 }
+// The second click of a slow double click comes once the next question is there, on
+// whatever is in that spot.
+document.addEventListener('click', e => {
+  if (movedOn && e.detail > 1) e.preventDefault(), e.stopPropagation();
+  else movedOn = false;
+}, true);
 
 // The server keeps it for every grilling. If it can't, the switch goes back.
 async function chooseNextOnPick({ target }) {
