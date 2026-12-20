@@ -12,7 +12,7 @@
         "repo": "samfaina/agent-skills",
         "ref": "v0.14.0"
       },
-      "description": "Ship GitHub tickets one by one with supervised Orca workers (implement, PR, CI, merge), and route a project's open tickets in the order it needs them.",
+      "description": "Decide what to build in a grilling on a local page, route a project's open tickets in the order it needs them, and ship them one by one with supervised Orca workers (implement, PR, CI, merge).",
       "category": "engineering"
     }
   ]

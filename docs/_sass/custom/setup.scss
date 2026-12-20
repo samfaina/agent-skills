@@ -25,6 +25,9 @@ $as-header-height: 60px;
 // Below this width the header folds its links and search into the menu button,
 // and the landing page stacks its grids.
 $as-narrow: 959.98px;
+// The landing page's header also links every doc page, so it folds sooner. A new
+// link there needs a wider one.
+$as-landing-header: 1219.98px;
 
 // The frame around every content block: 1px strong border, 2px accent top.
 @mixin as-frame {

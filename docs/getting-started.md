@@ -11,6 +11,16 @@ nav_order: 2
 
 ## Requirements
 
+What you need depends on the skill:
+
+| Skill | What it needs besides a [harness](harnesses) |
+| --- | --- |
+| [`/grill-board`](grill-board) | [Node](https://nodejs.org/) 22 or later, and [mattpocock/skills](https://github.com/mattpocock/skills) for its `grilling` and `prototype`. Neither Orca nor `gh`. |
+| [`/route-tickets`](route-tickets) | Read access to your tracker, which is `gh` for GitHub issues. |
+| `/setup-ship-tickets` and `/ship-tickets` | Everything in the next table. |
+
+To ship tickets:
+
 | What | Why |
 | --- | --- |
 | A [harness](harnesses) | Runs the skills, such as Claude Code or OpenCode. Your session is the coordinator. |
@@ -38,7 +48,9 @@ In any other harness, install with [skills.sh](https://skills.sh/):
 npx skills add samfaina/agent-skills#v0.14.0
 ```
 
-Use one or the other in a given harness, not both, or every skill shows up twice. Install Matt Pocock's skills the same way in each harness your workers run in. [Harnesses](harnesses#install) has the commands for each harness.
+Use one or the other in a given harness, not both, or every skill shows up twice. Install Matt Pocock's skills the same way in each harness your workers run in, and in each one you run `/grill-board` in. [Harnesses](harnesses#install) has the commands for each harness.
+
+`/grill-board` and `/route-tickets` need nothing else: [grill-board](grill-board#running-it) and [route-tickets](route-tickets#running-it) say how to run them. The rest of this page is about shipping tickets.
 
 ## Set up a repo
 

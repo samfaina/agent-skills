@@ -1,5 +1,5 @@
 title: agent-skills
-description: Ship GitHub tickets one at a time with Orca workers, from Claude Code, OpenCode or another harness.
+description: Decide what to build on a local page and ship GitHub tickets one at a time, from Claude Code, OpenCode or another harness.
 url: https://samfaina.github.io
 baseurl: /agent-skills
 

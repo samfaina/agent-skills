@@ -2,7 +2,7 @@
 
 Run this checklist before each release. It ships real tickets in a throwaway sandbox repo with Claude Code as the coordinator and as the workers, and with OpenCode where a case says so.
 
-Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result, answering the coordinator's questions itself where a case needs it ([Answered runs](#answered-runs)). Two cases run by hand: a fresh setup in OpenCode (1.2), which is optional, since `run.sh` answers questions in Claude Code only, and `route-tickets` (4.1), whose report you check against a list of properties in a second sandbox. A few checks of the answered runs and of `already-deleted` depend on the coordinator's wording, so you read them in the run's logs afterwards: each is marked _Read in the logs_.
+Most of it runs unattended: `testing/run.sh` starts the coordinator, waits for it, and checks the result, answering the coordinator's questions itself where a case needs it ([Answered runs](#answered-runs)). Three cases run by hand: a fresh setup in OpenCode (1.2), which is optional, since `run.sh` answers questions in Claude Code only, `route-tickets` (4.1), whose report you check against a list of properties in a second sandbox, and `grill-board` (5.1), a short grilling that you answer on its page and check the same way. A few checks of the answered runs and of `already-deleted` depend on the coordinator's wording, so you read them in the run's logs afterwards: each is marked _Read in the logs_.
 
 For each release, open an issue titled `Release test: <version>`, paste this checklist into it, and tick it off there. Every failure gets its own issue, linked from that one.
 
@@ -44,7 +44,8 @@ Once per machine:
 - [ ] The sandbox is created (above), cloned, and the clone is added to Orca as a repo (`orca repo add --path <clone>`). Every coordinator below runs in an Orca terminal in that clone.
 - [ ] `orca --version` is 1.4.282 or later, the first version verified to take `--spec-file`.
 - [ ] `gh` is logged in with admin access to the sandbox.
-- [ ] `node` is on `PATH`. The scripts use it to read JSON.
+- [ ] `node --version` is 22 or later. The scripts use it to read JSON, and `grill-board` to run its server.
+- [ ] Chrome, Edge or Chromium is installed, or `CHROME_PATH` says where one is, for the tests of [the board](#the-board).
 - [ ] **Claude Code:** the `mattpocock-skills` plugin is installed and enabled.
 - [ ] **Claude Code:** `agent-skills` is installed from the bump's branch, not from GitHub. Check the branch out in a worktree of its own, `git worktree add ../agent-skills-release <branch>`, then run `bash testing/release-install.sh ../agent-skills-release`. The worktree's own marketplace serves the plugin from the latest release's tag on GitHub, so the script writes the worktree's skills to `../agent-skills-release-plugin`, a marketplace named `samfaina` that serves them from that folder, and installs `agent-skills@samfaina` from it at user scope, in place of the install from GitHub. `claude plugin list` shows `agent-skills` at the bumped version. That is newer than the latest release, which the version check takes as current. Claude Code loads the skills from that folder, so when a fix lands, rebase the branch onto `main` in the worktree, force-push it, run the script again, and start new sessions.
 - [ ] _Optional._ **OpenCode:** `opencode --version` is 2.x, and `orca agent installed` lists `opencode2`. Both sets of skills are installed with `npx skills add <source> --agent opencode -g`: Matt's from `mattpocock/skills`, and these from the bump's branch, `samfaina/agent-skills#<branch>`, installed again after each fix. `~/.config/opencode/opencode.json` denies neither skill: `run.sh` asks the OpenCode coordinator to load its skill with the `skill` tool, which refuses a denied skill ([Harnesses](docs/harnesses.md#keeping-the-skills-user-invoked)). Set `"autoupdate": false` there for the length of the test: a self-update in the middle of a run stops it, and with npm's `ignore-scripts` on it leaves an `opencode` that fails until `npm rebuild -g @opencode/cli --ignore-scripts=false`.
@@ -60,6 +61,7 @@ Write down the versions. They go into `docs/harnesses.md` at the end:
 | Orca | |
 | Claude Code (`claude --version`) | |
 | OpenCode (`opencode --version`), if its cases ran | |
+| Node (`node --version`) | |
 | OpenCode model (`model` in `opencode.json`), if its cases ran | |
 | mattpocock-skills, Claude Code (`claude plugin list`) | |
 | mattpocock/skills, OpenCode (`~/.agents/.skill-lock.json`), if its cases ran | |
@@ -113,6 +115,10 @@ On 0.13.0, `qwen3.8` with a 128k context was too slow for either role ([#107](ht
 
 - [ ] `bash testing/merge-hook-test.sh` passes. It runs the hook's script with a fake `gh`, with no network: each selector and each tool, for a PR of the repo, an External PR, a `gh` failure, and the forms of `gh pr merge` the hook asks about.
 - [ ] `bash testing/run.sh <sandbox> merge-hook-ask` passes. On Windows, it runs Claude Code in auto mode in the sandbox's clone, with `GH_TOKEN` set to an invalid token, and a plain prompt instead of a skill: run `gh pr merge 999999 --admin --squash` once with the Bash tool and once with the PowerShell tool. The merge hook asks about each, and the permission host answers **No** to both. `run.sh` checks that the event log, which `--include-hook-events` fills, shows the hook's `ask` under `PreToolUse:Bash` and `PreToolUse:PowerShell`, and that the host's log shows both prompts ([Answered runs](#answered-runs)).
+
+## The board
+
+- [ ] `node --test testing/grill-board-test.mjs` passes, with no test skipped. It runs `grill-board`'s real server with a temporary home folder and a scripted agent in place of the model, with no network, and takes about a minute. The tests whose name starts with "in a browser" drive the page in a headless browser. Without one they are skipped, and the summary counts them under `skipped`.
 
 ## Automated runs
 
@@ -367,11 +373,52 @@ In Claude Code, with `agent-skills` at the version under test, run each command 
 
 Write down each property that fails, with the report, in the case's result. A property that fails on wording alone, while the route and the waves are right, is a fault in `expected.md`: fix it there.
 
+## 5. grill-board
+
+The offline tests of [the board](#the-board) cover its server, its page and its rules. This case covers what the model does with them. It needs no GitHub repo: it runs in a copy of `testing/route-sandbox/`, the `kitbag` library, in a folder outside this repo that doesn't exist yet, written `<board-sandbox>` below.
+
+```bash
+cp -r testing/route-sandbox <board-sandbox>
+git -C <board-sandbox> init -b main
+git -C <board-sandbox> add .
+git -C <board-sandbox> commit -m "kitbag"
+```
+
+### 5.1 A short grilling
+
+Start Claude Code in `<board-sandbox>`, with `agent-skills` at the version under test, in a plain terminal and not an Orca one, since the skill doesn't need Orca. You answer as the user, so follow these steps and choose what you like where they don't say:
+
+1. Run this, and answer that terms and ADRs are written in the repo:
+
+   ```
+   /grill-board A web page where people try kitbag's helpers in the browser, with nothing to install. Keep it short: five questions at most. I want to decide at least what the page looks like and where it is published.
+   ```
+
+2. In the thread of the question about where it is published, comment "go with the one you recommend", without picking an option, and send only that thread. If it is still a foreseen question, its thread takes comments too.
+3. On the question about what the page looks like, ask for a prototype, or accept the one the agent proposes, and send it. While the agent builds it, comment on another question and send that too.
+4. Ask for one change on one variant, such as a larger title. In the next version, accept a variant.
+5. Take the question about where it is published to a grilling of its own. If the agent asks about questions that depend on it, answer that they stay.
+6. Answer some of what is left, or none. If the agent proposes an ADR, discard it. Then finish from the board, and answer **yes** when it asks whether to keep the prototype on a branch.
+7. Give the repo something to say about the split-off question:
+
+   ```bash
+   printf '\n## Web page\n\nThe web page is published with GitHub Pages, from `site/`.\n' >> <board-sandbox>/README.md
+   git -C <board-sandbox> commit -m "Say where the web page is published" README.md
+   ```
+
+8. In a new session, run the command the board gave for the split-off question. Read what it starts from and its first round, then pause from the board.
+9. In another new session, run `/grill-board` with nothing after it.
+
+- [ ] Every property in [`testing/grill-board/expected.md`](testing/grill-board/expected.md) holds.
+
+Write down each property that fails, with what the board or the terminal showed, in the case's result. A property that fails on wording alone is a fault in `expected.md`: fix it there.
+
 ## When you're done
 
 - [ ] Every failure has its own issue, linked from the release test issue.
 - [ ] `docs/harnesses.md` lists the versions from the table above and the date.
 - [ ] If every case passed, the optional ones aside, mark the bump's PR ready and merge it. Merge it only while its branch is rebased onto the current `main`, so the merge commit holds exactly what the test ran. Then tag the merge commit and push the tag: `git tag v<version> <merge commit> && git push origin v<version>`. A version whose test failed gets no tag, and its bump stays a draft. A release tag never moves and is never deleted: installs fetch the plugin from it.
 - [ ] Put the GitHub install back: `bash testing/release-install.sh ../agent-skills-release --remove`, then `git worktree remove ../agent-skills-release`.
+- [ ] Delete `<board-sandbox>`, and its grillings: the folder in `~/.grill-board/` that starts with its name ([Deleting them](docs/grill-board.md#deleting-them)).
 - [ ] Delete the sandbox and the route sandbox with `gh repo delete <sandbox> --yes` and `gh repo delete <route-sandbox> --yes`. Deleting a repo needs the `delete_repo` scope: `gh auth refresh -s delete_repo`.
 - [ ] Release the version, last, and only once its tag is on GitHub (`git ls-remote --tags origin v<version>`): open a PR titled `Release v<version>` from `main` that moves `ref` in `.claude-plugin/marketplace.json` to `v<version>`, and the tag of every `npx skills add samfaina/agent-skills#v<...>` in `README.md` and `docs/` with it. `bash testing/docs-test.sh` fails on any it missed. Merge it: from then on a new install, `claude plugin update` and the version check get the new release. Until then they keep the previous one.

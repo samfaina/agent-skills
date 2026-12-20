@@ -1,12 +1,12 @@
 ---
 title: Harnesses
-nav_order: 6
+nav_order: 7
 ---
 
 # Harnesses
 {: .no_toc }
 
-A **harness** is the agent program that loads the skills and runs a session, such as Claude Code or OpenCode. The skills are plain `SKILL.md` folders and Orca starts the workers, so the loop is the same in every harness. What changes is how you install the skills, how the coordinator asks you a question and waits on CI, and which shell it runs commands in.
+A **harness** is the agent program that loads the skills and runs a session, such as Claude Code or OpenCode. The skills are plain `SKILL.md` folders and Orca starts the workers, so the loop is the same in every harness. What changes is how you install the skills, how the coordinator asks you a question and waits on CI, which shell it runs commands in, and how `grill-board` waits for your answers.
 
 The coordinator and the workers don't have to share a harness. Your session can run in OpenCode while the workers run in Claude Code, or the other way round.
 
@@ -25,7 +25,9 @@ The skills were tested on Windows 11: in Claude Code with Orca 1.4.301 on 9 Dece
 
 The skills are developed and used in Claude Code. OpenCode 2 is best effort: the skills keep its install, its skill syntax and its provenance check, and the release test runs its cases when an OpenCode model that can do the work is at hand, but a release doesn't wait for them to pass. A bug the skills have in OpenCode still gets fixed when someone reports it.
 
-Any other harness should work if it loads `SKILL.md` skills and Orca supports it as an agent. `orca orchestration worker-start --help` lists the agent ids Orca knows.
+`grill-board` is tested in Claude Code only: each release runs a short grilling there by hand. In every other harness, OpenCode included, it is best effort, with no case in the release test. It doesn't use Orca, so any harness that loads `SKILL.md` skills and can run Node should do. [Waiting for a send](#waiting-for-a-send) says what changes.
+
+For the loop, any other harness should work if it loads `SKILL.md` skills and Orca supports it as an agent. `orca orchestration worker-start --help` lists the agent ids Orca knows.
 
 OpenCode 2 is the one Orca calls `opencode2`. Orca's `opencode` is OpenCode 1, which these skills no longer check: its provenance check falls back to the one for other harnesses.
 
@@ -33,7 +35,7 @@ These docs write the skills as `/ship-tickets` and `/setup-ship-tickets`, as Cla
 
 ## Install
 
-Install the skills in each harness you run a coordinator in, and Matt Pocock's skills in each harness you run workers in. Within one harness, use one installer or the other: installing both gives every skill twice.
+Install the skills in each harness you run a coordinator in, and Matt Pocock's skills in each harness you run workers or `/grill-board` in. Within one harness, use one installer or the other: installing both gives every skill twice.
 
 | Harness | These skills | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | --- | --- | --- |
@@ -102,6 +104,19 @@ For Gemini CLI, set this in `~/.gemini/settings.json`, or in `.gemini/settings.j
 }
 ```
 
+## Waiting for a send
+
+On the [board](grill-board), you answer on a page and then **send**, and the agent has to notice. It waits with a command that ends when there is a send:
+
+| Harness | How the agent waits for a send | Status |
+| --- | --- | --- |
+| Claude Code | Runs the command in the background and ends its turn. Your send wakes the session, with nothing typed in the terminal. Meanwhile you can use the session for something else. | Tested |
+| OpenCode, Codex CLI, Gemini CLI and others | Runs the command in the foreground, for as long as the harness lets a command run, and again each time it ends without a send. The session stays busy meanwhile. | Best effort |
+
+A harness in the second row can end its turn instead of running the command again. Two minutes after its last command, the board says that no agent is connected and stops you from sending. What you prepared stays there: to go on, type the command the board gives you.
+
+In Claude Code the board also notices at once when you close the session. In the others it takes those two minutes, or ten if the agent was working on a send.
+
 ## Shell
 
 The loop runs in bash and in PowerShell 7 (`pwsh`), and passes a worker its spec the same way in both. The coordinator writes each worker's spec to a file with its file-editing tool and passes it with `--spec-file`, so no shell quotes the spec's text.
@@ -111,7 +126,7 @@ The loop runs in bash and in PowerShell 7 (`pwsh`), and passes a worker its spec
 
 ## Keeping the skills user-invoked
 
-Both skills are meant to run only when you ask for them by name, because `/ship-tickets` merges PRs. Each harness has its own way to say so, and each skill also opens with a line telling the model to stop if you didn't invoke it.
+Every skill here is meant to run only when you ask for it by name: `/ship-tickets` merges PRs, and `/grill-board` opens a page on your computer. Each harness has its own way to say so, and each skill also opens with a line telling the model to stop if you didn't invoke it.
 
 - **Claude Code** and **OpenCode 2** read `disable-model-invocation: true` in `SKILL.md`. OpenCode leaves the skill out of the list it shows the model, and still loads it when you mention it.
 - **Codex CLI** reads `allow_implicit_invocation: false` in the skill's `agents/openai.yaml`.
