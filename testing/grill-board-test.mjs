@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Eighteen tests
+// requests over HTTP and the agent's commands, with a scripted agent. Twenty tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -1098,6 +1098,29 @@ async function splitLost(board, published = {}) {
   return settle(board, [{ question: 'lost', split: true }], { splits: [apart], replies: [askMails], ...published });
 }
 const withLost = { ...returns, questions: [when, who, lost, claim, notice] };
+
+test('the user qualifies the option they pick, and both are one answer wherever it is given', async () => {
+  const board = await begin({ ...withLost, writes: undefined }), { ok, grilling, page } = board;
+  const nuance = 'but by hand above 500 €', answer = `On the carrier scan (${nuance})`, about = { question: 'when', number: 1, title: when.title };
+  await page.prepare({ answers: { when: { option: 'B', text: nuance } } });
+  assert.deepEqual((await page.prepared()).answers, { when: { option: 'B', text: nuance } });
+  for (const bad of [{ option: 'B', text: ' ' }, { option: 'B', text: 3 }, { option: 'Z', text: nuance }, { defer: true, text: nuance }, { option: 'B', text: nuance, reopen: true }]) {
+    assert.equal((await page.send([{ question: 'when', ...bad }])).status, 409, JSON.stringify(bad));
+  }
+  const first = await settle(board, [{ question: 'when', option: 'B', text: ` ${nuance}\n` }]);
+  assert.deepEqual(first.send.answers, [{ ...about, option: 'B', text: nuance, answer }]);
+  await page.until(() => page.question('when').state === 'decided');
+  assert.deepEqual([page.question('when').decision, await page.prepared()], [{ option: 'B', text: nuance }, nothing]);
+
+  // What a question split off takes with it, and what was decided before reopening it.
+  const { send } = await settle(board, [{ question: 'lost', split: true }], { splits: [apart], replies: [askMails] });
+  assert.deepEqual(send.splits[0].decisions, [{ ...about, answer }]);
+  const [stored] = (await ok(['show', `${grilling}/q3`])).decisions;
+  assert.deepEqual([stored.answer, stored.discarded.map(d => d.title), stored.now], [answer, ['On inspection'], undefined]);
+  assert.deepEqual((await settle(board, [{ question: 'when', reopen: true }])).send.reopens, [{ ...about, previous: answer }]);
+  await page.until(() => page.question('when').state === 'open');
+  assert.equal(page.question('when').previous, answer);
+});
 
 test('the user takes a question to a grilling of its own, with the ones that depend only on it, and the agent asks about the rest', async () => {
   const board = await begin(withLost), { ok, refused, grilling, page } = board;
@@ -2297,8 +2320,9 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   await inTab('[data-key=who]');
   await inTab('[data-option=A]');
   await user.until(() => document.querySelector('[data-option=A]').getAttribute('aria-pressed') === 'true');
-  assert.equal(await own(user), '');
+  assert.equal(await own(user), 'Anyone with the email');
   await until(async () => (await draftsAt(url)).answers.who.option === 'A', 'the server to keep the option');
+  assert.deepEqual((await draftsAt(url)).answers.who, { option: 'A', text: 'Anyone with the email' });
   await user.close();
 
   // Resumed in a browser that never saw the board.
@@ -2308,7 +2332,7 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   assert.deepEqual(await back.read(() => [document.querySelector('.pending p').textContent, document.querySelector('#comment').value]), ['From the other', 'From this one']);
   await back.click('.send');
   const send = await ok(['wait', grilling]);
-  assert.deepEqual(send.answers.map(a => [a.question, a.option]), [['when', 'A'], ['who', 'A']]);
+  assert.deepEqual(send.answers.map(a => [a.question, a.option, a.text]), [['when', 'A', undefined], ['who', 'A', 'Anyone with the email']]);
   assert.deepEqual(send.comments.map(c => [c.question, c.text]), [['when', 'From the other'], ['when', 'From this one'], ['who', 'And guests?'], ['who', 'And if th']]);
   // What was sent is no longer prepared.
   await until(async () => { const { answers, comments } = await draftsAt(url); return !Object.keys({ ...answers, ...comments }).length; }, 'the server to forget what was sent');
@@ -2349,7 +2373,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   // Only that thread goes, not even with the answer to the same question.
   await user.click('[data-key=when]');
   assert.equal(await user.read(() => document.querySelector('#comment').value), 'Who pays?');
-  await user.click('.send-only');
+  await user.click('[data-key=send-only]');
   await shows('#footer', 'Ready to send: 2');
   const first = await ok(['wait', grilling]);
   assert.deepEqual([first.answers, first.comments.map(c => c.text)], [[], ['Why B?', '<b>And</b> if it breaks?', 'Who pays?']]);
@@ -2374,7 +2398,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   // A drawing is only an image: nothing in it acts on the board.
   await user.click('[data-key=draw]');
   assert.deepEqual(await pending(), ['Explain it to me with a drawing']);
-  await user.click('.send-only');
+  await user.click('[data-key=send-only]');
   const second = await ok(['wait', grilling]);
   assert.deepEqual(second.comments.map(c => c.text), ['Explain it to me with a drawing']);
   const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" onload="top.acted = true"><script>top.acted = true</script><rect width="200" height="100"/></svg>';
@@ -3113,6 +3137,165 @@ const eyes = user => ({
   moving: () => user.read(() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).map(a => a.effect.target.id || a.effect.target.getAttribute('class') || a.effect.target.tagName)),
 });
 const stopServer = async url => process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
+
+test('in a browser, the user qualifies an option in their own words, and sees what the text is', { skip: noBrowser }, async t => {
+  const board = await beginPrototype({ variants }), { root, ok, url, grilling } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows } = eyes(user);
+  const own = () => user.read(() => document.querySelector('#own').value), label = () => user.read(() => document.querySelector('#own').labels[0].textContent);
+  const picked = () => user.read(() => [...document.querySelectorAll('.option[aria-pressed=true]')].map(o => o.dataset.option));
+  const kept = (id, answer) => until(async () => JSON.stringify((await draftsAt(url)).answers[id]) === JSON.stringify(answer), `the server to keep ${JSON.stringify(answer)}`);
+  const look = selector => user.read(s => { const { backgroundColor, borderTopColor } = getComputedStyle(document.querySelector(s)); return [backgroundColor, borderTopColor]; }, selector);
+  const mine = 'Your own answer, in your words', nuance = 'Your nuance to option B, in your words';
+
+  // Writing keeps the option, and picking keeps the text, in the same box and with the cursor where it was.
+  await user.click('[data-key=when]');
+  assert.equal(await label(), mine);
+  const empty = await look('#own');
+  await user.click('#own');
+  await user.type('but by hand');
+  await kept('when', { text: 'but by hand' });
+  assert.deepEqual([await label(), await picked()], [mine, []]);
+  const chosen = await look('#own');
+  assert.notDeepEqual(chosen, empty);
+  await user.press('ArrowLeft', 4);
+  await user.read(() => { window.box = document.querySelector('#own'); });
+  await user.click('[data-option=B]');
+  await kept('when', { option: 'B', text: 'but by hand' });
+  assert.deepEqual([await own(), await label(), await picked()], ['but by hand', nuance, ['B']]);
+  await user.point('h1');
+  assert.deepEqual(await look('[data-option=B]'), chosen);
+  assert.deepEqual(await user.read(() => [window.box === document.querySelector('#own'), window.box.selectionStart]), [true, 7]);
+  await user.read(() => { window.box.focus(); window.box.setSelectionRange(11, 11); });
+  await user.type(' above 500');
+  await kept('when', { option: 'B', text: 'but by hand above 500' });
+
+  // Without one of the two, the other is the answer, and without both there is none.
+  await user.click('[data-option=B]');
+  await kept('when', { text: 'but by hand above 500' });
+  assert.deepEqual([await own(), await label(), await picked()], ['but by hand above 500', mine, []]);
+  await user.click('[data-option=B]');
+  await user.read(() => { window.box.focus(); window.box.select(); });
+  await user.press('Backspace');
+  await kept('when', { option: 'B' });
+  assert.deepEqual([await label(), await picked(), await look('#own')], [nuance, ['B'], empty]);
+  await user.click('[data-option=B]');
+  await kept('when', undefined);
+  await shows('#footer', 'Unanswered: 2');
+
+  // Deferring it, splitting it off or accepting a variant takes the place of both.
+  const qualify = async id => {
+    await user.click('[data-option=B]');
+    await user.click('#own');
+    await user.type('for now');
+    await kept(id, { option: 'B', text: 'for now' });
+  };
+  for (const [key, answer] of [['move', { defer: true }], ['split', { split: true }]]) {
+    await qualify('when');
+    await user.click(`#next [data-key=${key}]`);
+    await kept('when', answer);
+    assert.deepEqual([await own(), await label(), await picked()], ['', mine, []]);
+  }
+  await user.click('[data-key=form]');
+  await qualify('form');
+  await user.click('[data-key=see-prototype]');
+  await user.click('[data-key=accept]');
+  await kept('form', { accept: 'A', version: 1 });
+  await user.click('[data-key=close-prototype]');
+  assert.deepEqual([await own(), await label()], ['', mine]);
+  await user.click('#own');
+  await user.type('Neither');
+  await kept('form', { text: 'Neither' });
+
+  // Both are in the review, in the question once sent, and wherever it is given later.
+  await user.click('[data-key=when]');
+  await qualify('when');
+  const answer = 'On the carrier scan (for now)';
+  await user.click('[data-key=review]');
+  await shows('#review', answer);
+  await user.click('.send');
+  const { send, answers } = await ok(['wait', grilling]);
+  assert.deepEqual(answers.map(a => [a.question, a.option, a.text, a.answer]).sort(), [['form', undefined, undefined, 'Neither'], ['when', 'B', 'for now', answer]]);
+  await user.click('[data-key=when]');
+  await shows('#answers .given', answer);
+  assert.deepEqual(await picked(), ['B']);
+  await ok(['publish', grilling], { send, questions: [{ ...lost, dependsOn: ['when'] }] });
+  await user.click('[data-key=lost]');
+  await shows('.origin', `When is the money returned?: ${answer}`);
+  await user.click('#to-decisions');
+  await shows('[data-key=decision-when]', answer);
+  await user.click('#to-graph');
+  await shows('[data-key=node-when]', answer);
+  await user.click('[data-key=node-when]');
+  await user.click('[data-key=move]');
+  await user.click('.send');
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  await shows('.previous', `Before, you decided: ${answer}`);
+  assert.deepEqual([await label(), await own()], [mine, '']);
+});
+
+test('in a browser, the user says that an answer is done and goes to the next question without one', { skip: noBrowser }, async t => {
+  const ask = (id, title) => ({ id, title, ...choice('A', 'Yes', 'No') });
+  const { root, url, page } = await begin({ ...returns, questions: [when, who, ask('photo', 'Is a photo enough?'), ask('box', 'Is the box needed?')] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, text, shows } = eyes(user);
+  const done = () => text('[data-key=done]'), at = async n => assert.match(await text('.number'), new RegExp(`^Q${n}`));
+  const focused = () => user.read(() => document.activeElement.dataset.key);
+
+  // Only an answer is done, and the box goes on taking lines.
+  await user.click('[data-key=who]');
+  assert.equal(await sees('[data-key=done]'), false);
+  await user.click('[data-key=move]');
+  assert.equal(await sees('[data-key=done]'), false);
+  await user.click('#own');
+  await user.press('Enter', 1, { ctrl: true });
+  await at(2);
+  await user.type('Anyone');
+  assert.equal(await done(), 'Done, next');
+  await user.press('Enter');
+  await user.type('with an order');
+  await at(2);
+
+  // Forward first, past the one that was skipped, with the next box ready to write in.
+  await shows('[data-key=next]', 'Is a photo enough?');
+  await user.press('Enter', 1, { ctrl: true });
+  await at(3);
+  assert.equal(await focused(), 'own');
+  await until(async () => (await page.prepared()).answers.who?.text === 'Anyone\nwith an order', 'the server to keep both lines');
+  // With nothing in it there is nothing to close.
+  await user.press('Enter', 1, { ctrl: true });
+  await at(3);
+  await user.click('[data-option=A]');
+  await user.click('[data-key=done]');
+  await at(4);
+  assert.equal(await focused(), 'own');
+  await user.type('Only its label');
+  await shows('[data-key=next]', 'When is the money returned?');
+  await user.press('Enter', 1, { meta: true });
+  await at(1);
+
+  // With none left it stays, and says so.
+  await user.click('[data-option=B]');
+  assert.deepEqual([await done(), await sees('[data-key=next]')], ['Done', false]);
+  await user.click('#own');
+  await user.type('for now');
+  await user.press('Enter', 1, { ctrl: true });
+  await at(1);
+  assert.equal(await focused(), 'done');
+  await user.click('[data-key=done]');
+  await at(1);
+  assert.deepEqual((await page.prepared()).answers, { who: { text: 'Anyone\nwith an order' }, photo: { option: 'A' }, box: { text: 'Only its label' }, when: { option: 'B', text: 'for now' } });
+  // However much they write and however low the window is, what is under the box stays on screen.
+  await user.resize(1000, 600);
+  await user.click('#own');
+  await user.type(' and a lot more'.repeat(40));
+  const { under, footer } = await user.read(() => ({ under: document.querySelector('#next').getBoundingClientRect().bottom, footer: document.querySelector('#footer').getBoundingClientRect().top }));
+  assert.ok(under <= footer, `it ends at ${under}, and the footer starts at ${footer}`);
+  // Nothing was sent by it.
+  assert.deepEqual(page.board.questions.map(q => q.sent), [null, null, null, null]);
+});
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
   const board = await begin(), { root, ok, url, grilling, page } = board;

@@ -1,6 +1,6 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { accepted, canAsk, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, isLeft, lastVersion, merge } from './drafts.mjs';
+import { canAsk, canCorrect, canGive, canJudge, hasNone, inWords, isAboutPrototype, isLeft, lastVersion, merge } from './drafts.mjs';
 import { chain, layout } from './graph.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
@@ -19,8 +19,8 @@ const picked = Object.create(null);
 // isn't done yet; and whether they opened the question on screen after the last
 // answers they sent, which keeps it there.
 let panelOn = false, allSent = false, openedByUser = false;
-// What is prepared, by question: { option }, { text }, { defer }, { reopen }, { split, with }, and on its prototype
-// { build, inPage }, { discard } or { accept, version }. The browser and the
+// What is prepared, by question: { option, text }, with one of the two or both, { defer }, { reopen }, { split, with },
+// and on its prototype { build, inPage }, { discard } or { accept, version }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
 let prepared = Object.create(null);
@@ -56,6 +56,13 @@ const answerable = q => q.state === 'open' && !q.sent && !isClosed();
 // As in the list, with the ones that were never asked at the end.
 const inOrder = questions => questions.toSorted((a, b) => (a.round ?? Infinity) - (b.round ?? Infinity) || a.number - b.number);
 const toAnswer = () => inOrder(board.questions.filter(q => answerable(q) && !prepared[q.id]));
+// The next one without an answer: forward from the one on screen and, with none there, the first that was skipped.
+function nextToAnswer() {
+  const order = inOrder(board.questions).map(q => q.id), left = toAnswer().filter(q => q.id !== selected);
+  return left.find(q => order.indexOf(q.id) > order.indexOf(selected)) ?? left[0];
+}
+// Whether what was prepared or sent decides its question.
+const isAnswer = given => Boolean(given?.option ?? given?.text ?? given?.accept);
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
 // Another browser can have left one in its box, which isn't in this one.
@@ -76,13 +83,13 @@ const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...bo
 // What the user asks of a prototype answers nothing. Once it starts, it lasts while something they sent is on its way.
 const isAllSent = () => !isClosed() && !board.questions.some(answerable) && (board.questions.some(q => q.state === 'open' && q.sent && !isAboutPrototype(q.sent)) || (allSent && onItsWay() > 0));
 // Whether a question is decided, or can come to be with what was sent: not if it, or one it depends on, is put off or split off.
-const canBeDecided = q => q.sent ? Boolean(q.sent.option ?? q.sent.text ?? q.sent.accept) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(canBeDecided));
+const canBeDecided = q => q.sent ? isAnswer(q.sent) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(canBeDecided));
 const isWriting = () => Boolean(inBox(selected).text) || document.activeElement === $('comment');
 const withNewReply = questions => inOrder(questions.filter(q => q.newReply));
 const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.split ? 'willSplit' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
-const words = (q, answer) => answer.with ? t('willJoin', { question: `Q${question(answer.with).number}` }) : moveIn(answer) ? t(moveIn(answer)) : answer.accept ? accepted(q.prototype, answer).title : answer.option ? q.options.find(o => o.key === answer.option).title : answer.text;
+const words = (q, answer) => answer.with ? t('willJoin', { question: `Q${question(answer.with).number}` }) : moveIn(answer) ? t(moveIn(answer)) : inWords(q, answer);
 
 // Everything the agent or the user writes goes in as text, never as HTML.
 function h(tag, props = {}, ...children) {
@@ -218,7 +225,7 @@ function showQuestion() {
   const another = filled !== selected;
   filled = selected;
   const q = question(selected), given = q.decision ?? (q.state === 'open' && !isAboutPrototype(q.sent) ? q.sent : null), locked = !answerable(q);
-  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
+  const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepareAnswer(q.id, { option: prepared[q.id]?.option === o.key ? null : o.key }) },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), locked && icon('locked'));
   fill('ask',
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
@@ -234,13 +241,15 @@ function showQuestion() {
   // one would lose the cursor, what can be undone and a letter half composed.
   if (another || locked || !$('own')) {
     fill('actions',
-      !locked && h('textarea', { id: 'own', 'data-key': 'own', rows: 1, placeholder: t('ownWords'), 'aria-label': t('ownWords'), oninput: e => prepare(q.id, e.target.value.trim() ? { text: e.target.value } : null, true) }),
+      !locked && h('div', { class: 'own' }, h('label', { id: 'own-is', for: 'own' }),
+        h('textarea', { id: 'own', 'data-key': 'own', rows: 1, oninput: e => prepareAnswer(q.id, { text: e.target.value.trim() && e.target.value }, true), onkeydown: closeWithKeys }),
+        h('div', { id: 'done' })),
       q.progress && !(q.sent?.build && q.progress === 'working') && h('p', {}, moveIn(q.sent) && `${words(q, q.sent)}. `, t(q.progress)),
       h('div', { id: 'proto' }, prototypeLine(q)),
       h('p', { id: 'takes' }, taken(q)),
       h('p', { id: 'affects' }, affected(q)),
       h('p', { id: 'next' }, moves(q)));
-    if ($('own')) $('own').value = prepared[q.id]?.text ?? '';
+    fillOwn();
   }
   if (another) for (const area of ['.ask', '.scroll']) document.querySelector(area).scrollTop = 0;
   shown = signature();
@@ -252,7 +261,13 @@ function showAnswer() {
   const q = question(selected), given = q.decision ?? q.sent ?? prepared[q.id], chosen = given?.option ?? (given?.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('rated-on')) fill('rated-on', ...ratedOn());
-  if ($('own')) $('own').readOnly = Boolean(sending?.answers.includes(q.id));
+  if ($('own')) {
+    const { option, text } = prepared[q.id] ?? {};
+    $('own-is').textContent = option ? t('nuance', { option }) : t('ownWords');
+    $('own').classList.toggle('chosen', Boolean(text));
+    $('own').readOnly = Boolean(sending?.answers.includes(q.id));
+    fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'send-only', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: goOn }, t(nextToAnswer() ? 'doneNext' : 'done')));
+  }
   fill('proto', prototypeLine(q));
   fill('takes', taken(q));
   fill('affects', affected(q));
@@ -304,7 +319,7 @@ function affected(q) {
 }
 
 function nextLink() {
-  const next = toAnswer().find(other => other.id !== selected);
+  const next = nextToAnswer();
   return next ? h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })) : null;
 }
 
@@ -849,10 +864,37 @@ function prepare(id, answer, typing = false) {
   if (answer) prepared[id] = answer; else delete prepared[id];
   failed = false;
   keep({ answers: { [id]: answer } });
-  if (id === selected && !typing && $('own')) $('own').value = '';
+  if (id === selected && !typing) fillOwn();
   showAnswer();
   showList();
   showSend();
+}
+
+// The option picked and what the user writes are one answer, so changing either
+// leaves the other as it was. Anything else they had prepared goes.
+function prepareAnswer(id, change, typing) {
+  const { option, text } = { ...prepared[id], ...change };
+  prepare(id, option || text ? { ...(option && { option }), ...(text && { text }) } : null, typing);
+}
+
+// The user says that their answer is done. It was already kept, so this only goes on
+// to the next question, with its box ready, or stays if there is none.
+const DONE_KEYS = /Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl+Enter';
+function goOn() {
+  const next = nextToAnswer();
+  if (next) select(next.id);
+  (next ? $('own') : document.querySelector('[data-key=done]')).focus();
+}
+function closeWithKeys(e) {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
+  e.preventDefault();
+  if (isAnswer(prepared[selected])) goOn();
+}
+
+// Filling the box moves the cursor, even with the same text.
+function fillOwn() {
+  const text = prepared[selected]?.text ?? '';
+  if ($('own') && $('own').value !== text) $('own').value = text;
 }
 
 // Leaves only some of the comments on a question.
@@ -994,9 +1036,7 @@ addEventListener('storage', e => {
   const here = keptHere();
   untold = here.untold;
   usePrepared(here);
-  const text = prepared[selected]?.text ?? '';
-  // Filling the box moves the cursor, even with the same text.
-  if ($('own') && $('own').value !== text) $('own').value = text;
+  fillOwn();
   showAnswer();
   showThread();
   showList();
