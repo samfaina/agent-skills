@@ -3082,9 +3082,21 @@ test('in a browser, the user tells a new reply apart from the state of its quest
   assert.deepEqual(await fresh(), []);
 
   // One not asked yet can have one too, and a finished board still shows them.
-  await ok(['publish', grilling], { questions: [{ id: 'claim', title: 'Until when can it be claimed?', dependsOn: ['lost'] }], replies: [{ question: 'claim', text: 'A month?' }] });
+  await ok(['publish', grilling], { questions: [{ id: 'claim', title: 'Until when can it be claimed?', ...choice('A', 'A week', 'A month'), dependsOn: ['lost'] }], replies: [{ question: 'claim', text: 'A month?' }] });
   await marked('claim', 'The agent has replied');
   await marked('fold-foreseen', 'Questions with a new reply: 1');
+
+  // A question with something new stays on screen as it is decided, even if that was read before.
+  await user.click('[data-key=lost]');
+  await user.click('[data-option=A]');
+  await user.click('[data-key=send]');
+  const { send } = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { replies: [{ question: 'lost', text: 'Then it is sent.' }] });
+  await until(async () => (await fresh()).length === 1 && (await marks('lost')).length === 1, 'the reply to be read');
+  await ok(['publish', grilling], { send });
+  await marked('lost', 'Decided');
+  assert.match(await user.read(() => document.querySelector('.number').textContent), /^Q3/);
+  assert.deepEqual(await fresh(), [['New', 'Then it is sent.']]);
   await finish(board);
   await user.until(() => document.querySelector('[data-key=go-on]'));
   assert.equal(await link(), 'Questions with a new reply: 1');

@@ -114,7 +114,7 @@ aside{display:flex;flex-direction:column;gap:12px;min-height:0;padding:18px 0;ba
 aside>*{padding-inline:22px}aside h2{font-size:15px;font-weight:600}
 #thread{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;display:grid;align-content:start;gap:14px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}#thread>p{color:var(--muted)}
 .message{padding-inline-start:12px;border-inline-start:2px solid var(--line-strong)}.message p{white-space:pre-line}.message b{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--muted)}
-/* What the user hadn't read when they came, until they go to another question */
+/* What was unread when the user came or has come since, until they go to another question */
 .fresh{margin-inline-end:-10px;padding:6px 10px 8px 12px;border-color:var(--accent);border-start-end-radius:6px;border-end-end-radius:6px;background:var(--accent-soft)}.new{padding:0 8px;border-radius:99px;background:var(--accent);color:var(--bg);font-size:12.5px;line-height:19px}
 .message small{font-size:13px;color:var(--muted)}.message>strong{display:block}.pending small{display:block}.by-user{border-color:var(--accent)}.pending{display:flex;gap:10px;align-items:start;padding:6px 8px 6px 12px;border:1px dashed var(--line-strong);border-radius:6px;background:var(--bg)}.pending p{flex:1;min-width:0}
 .drawing{display:block;width:100%;margin-top:8px;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:zoom-in}.drawing:hover{border-color:var(--line-strong)}

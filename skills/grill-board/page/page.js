@@ -48,7 +48,9 @@ const question = id => board.questions.find(q => q.id === id);
 // Once the user finishes, the board is only read.
 const isClosed = () => board.finished || Boolean(board.finishing);
 const answerable = q => q.state === 'open' && !q.sent && !isClosed();
-const toAnswer = () => board.questions.filter(q => answerable(q) && !prepared[q.id]).sort((a, b) => a.round - b.round || a.number - b.number);
+// As in the list, with the ones that were never asked at the end.
+const inOrder = questions => questions.toSorted((a, b) => (a.round ?? Infinity) - (b.round ?? Infinity) || a.number - b.number);
+const toAnswer = () => inOrder(board.questions.filter(q => answerable(q) && !prepared[q.id]));
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
 // Another browser can have left one in its box, which isn't in this one.
@@ -64,7 +66,7 @@ const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
-const withNewReply = questions => questions.filter(q => q.newReply).sort((a, b) => (a.round ?? Infinity) - (b.round ?? Infinity) || a.number - b.number);
+const withNewReply = questions => inOrder(questions.filter(q => q.newReply));
 const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.split ? 'willSplit' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
@@ -919,8 +921,8 @@ function update(next) {
   for (const id of Object.keys(asks)) if (!canAsk(assumption(id))) delete asks[id];
   tellServer();
   // Once the question on screen is decided, the next one to answer takes its
-  // place, unless the user is in its thread. One that was split off stays, with its command.
-  const talking = () => question(selected).newReply || inBox(selected).text || document.activeElement === $('comment');
+  // place, unless the user is in its thread or something there is still seen as new. One that was split off stays, with its command.
+  const talking = () => question(selected).newReply || talk.fresh.length || inBox(selected).text || document.activeElement === $('comment');
   if (!question(selected) || (was === 'open' && !['open', 'split'].includes(question(selected).state) && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
   if (signature() === shown) showAnswer(); else showQuestion();
   showThread();
