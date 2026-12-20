@@ -61,7 +61,11 @@ For each question you can:
 - **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
 - ask for a [prototype](#prototypes), or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling).
 
-Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open. While the agent works, the board shows what it is doing, and you can go on answering and sending: the agent takes it next.
+Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open.
+
+While the agent works, a line moves under the header of the board, which says what it is doing and for how long. The questions you sent are locked: their options are greyed out with a padlock, except the one you picked, and an icon tells the one the agent is on from the ones in the queue. You can go on answering and sending the rest: the agent takes it next.
+
+Once you have sent an answer to everything that was open, a panel takes the place of the question. It says what the agent is preparing, with the foreseen questions your answers can open. You can still read, comment and open any question from the list, the thread, the decisions or the dependencies. When the next round arrives, its first question takes the panel's place, unless you opened another one or are writing in the thread.
 
 When the agent writes in a thread, its question gets a message icon beside its state, and its round says how many have one. The footer also says it in every view, and takes you to the first one. Once you open the question the icon goes, and the new messages stay marked until you go to another question.
 
