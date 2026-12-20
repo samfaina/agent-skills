@@ -1882,7 +1882,7 @@ test('the user asks for a prototype, and the agent builds it and shows it on the
 });
 
 test('what the user wants to see in a prototype goes with the request, and is in the thread without being a comment', async () => {
-  const board = await begin(withForm), { ok, refused, grilling, page } = board, directions = 'With three products.\n\nAnd a total';
+  const board = await begin(withForm), { ok, grilling, page } = board, directions = 'With three products.\n\nAnd a total';
   for (const bad of [' ', 3]) assert.equal((await page.send([{ question: 'form', build: true, directions: bad }])).status, 409);
   await page.send([{ question: 'form', build: true, inPage: true, directions: ` ${directions} ` }]);
   // It is there from when it is sent, and what the agent says before reading it goes before it.
@@ -1948,7 +1948,7 @@ test('a grilling saved before a prototype had directions goes on with the ones a
   assert.deepEqual(back.thread('form'), [['agent', 'Both.']]);
 });
 
-test('the agent proposes a prototype, and builds none before the user agrees',async () => {
+test('the agent proposes a prototype, and builds none before the user agrees', async () => {
   const board = await begin({ ...withForm, prototypes: [{ question: 'form', propose: 'You can only judge it by filling it in.' }] }), { ok, refused, grilling, page } = board;
   assert.deepEqual([page.question('form').proposal, page.question('form').prototype], ['You can only judge it by filling it in.', null]);
   const built = question => ({ question, file: draw(board, 'First'), variants, note: 'Both.' });
@@ -3447,6 +3447,21 @@ test('in a browser, what the user writes is for the prototype while they ask for
   t.after(() => back.close());
   await back.click('[data-key=form]');
   assert.deepEqual([await own(back), await label(back)], ['with three products and a total', wanted]);
+  // Another tab takes the request back and asks again, and the box follows with the cursor where it was. A frame is as good as a tab.
+  await back.read(() => {
+    window.box = document.querySelector('#own');
+    window.box.focus();
+    window.box.setSelectionRange(5, 5);
+    document.body.append(Object.assign(document.createElement('iframe'), { src: '/' }));
+  });
+  const inTab = selector => back.until(s => { const found = document.querySelector('body > iframe').contentDocument?.querySelector(s); found?.click(); return Boolean(found); }, selector);
+  const isLabel = expected => back.until(expected => document.querySelector('#own').labels[0].textContent === expected, expected);
+  await inTab('[data-key=form]');
+  await inTab('[data-key=undo-prototype]');
+  await isLabel(nuance);
+  await inTab('[data-key=build]');
+  await isLabel(wanted);
+  assert.deepEqual(await back.read(() => [window.box === document.querySelector('#own'), window.box.value, window.box.selectionStart]), [true, 'with three products and a total', 5]);
   // Picking an option answers the question instead.
   await back.click('[data-option=A]');
   await kept('form', { option: 'A', text: 'with three products and a total' });
@@ -3487,7 +3502,7 @@ test('the page says what is for a prototype in Spanish too', async () => {
   assert.deepEqual([page.board.texts.directions, page.board.texts.yourDirections], ['Lo que quieres ver en el prototipo (opcional)', 'Tus indicaciones para el prototipo']);
 });
 
-test('in a browser, the user sees what they answered as their answer,in the question and before the reply in its thread', { skip: noBrowser }, async t => {
+test('in a browser, the user sees what they answered as their answer, in the question and before the reply in its thread', { skip: noBrowser }, async t => {
   const limit = { id: 'limit', title: 'Is there a limit?', ...choice('A', 'A month', 'None') }, board = await begin({ ...returns, questions: [when, who, limit, name] }), { root, ok, url, grilling, page } = board;
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());

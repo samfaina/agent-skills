@@ -589,7 +589,7 @@ function putAnswer(record, question, inHand) {
 // What the agent says goes before what the user wrote there and it hasn't read yet.
 const say = (record, question, message) => addBefore(question, m => isUntaken(record, m), { from: 'agent', ...message, unread: true });
 
-const sentIn = ({ send, directionsIn }) => send ?? directionsIn;
+const sentIn = ({ send, answerIn, directionsIn }) => send ?? answerIn ?? directionsIn;
 const isUntaken = (record, message) => Boolean(sentIn(message)) && !record.sends.find(s => s.id === sentIn(message)).taken;
 function addBefore({ thread }, isLater, message) {
   const at = thread.findIndex(isLater);

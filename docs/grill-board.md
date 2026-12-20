@@ -77,7 +77,7 @@ When the agent writes in a thread, its question gets a message icon beside its s
 
 When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board.
 
-When you ask for one, what you write in the box of the question is no longer your answer but your directions for the prototype: what you want to see in it. You can write them before or after asking, or leave them out. If you undo the request before sending it, the text is your answer again, with the option you had picked. Once sent, the directions are in the thread, the question stays open and the box is empty for your answer.
+When you ask for one, what you write in the box of the question is no longer your answer but your directions for the prototype: what you want to see in it. You can write them before or after asking, or leave them out. If you undo the request before sending it, the text is your answer again, with the option you had picked. Picking an option undoes it too, and the text is then a nuance to that option. Once sent, the directions are in the thread. The question stays open, and as soon as the agent has handled the request its box is back, empty, for your answer.
 
 By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.
 
