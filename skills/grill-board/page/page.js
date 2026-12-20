@@ -1,10 +1,12 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
 import { accepted, canAsk, canCorrect, canGive, canJudge, hasNone, isAboutPrototype, isLeft, lastVersion, merge } from './drafts.mjs';
+import { chain, layout } from './graph.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
 // What is on screen over the question and its thread: the 'decisions', what there
-// is to see before the 'end', the 'brief' the grilling started with, or null.
+// is to see before the 'end', the 'brief' the grilling started with, the 'graph' of
+// what depends on what, or null.
 let over = null;
 // Whether its prototype is on screen, over the question and beside its thread;
 // the variant the user switched to, by question; and what they say that their next
@@ -461,7 +463,7 @@ const asCorrected = id => ({ ...term(id), ...(term(id).sent ?? corrections[id]) 
 const verdictIn = verdict => verdict.approve ? 'willApprove' : 'willDiscard';
 
 function see(what) {
-  const focused = $('decisions').contains(document.activeElement), from = over;
+  const focused = ['decisions', 'graph'].some(id => $(id).contains(document.activeElement)), from = over;
   if (over === what) return;
   over = what;
   showSend();
@@ -469,7 +471,8 @@ function see(what) {
   markRead();
 }
 const toggle = what => see(over === what ? null : what);
-for (const what of ['brief', 'decisions']) $(`to-${what}`).addEventListener('click', () => { if (board) toggle(what); });
+const VIEWS = ['brief', 'decisions', 'graph'];
+for (const what of VIEWS) $(`to-${what}`).addEventListener('click', () => { if (board) toggle(what); });
 
 const card = (name, title, n, ...children) => h('section', { class: `card ${name}` }, h('h3', {}, title, h('small', {}, n)), ...children);
 // Filled again only when it changes, so that a text being selected stays so.
@@ -477,13 +480,13 @@ let decided = null;
 function showDecisions() {
   const questions = board.questions.filter(q => q.state === 'decided'), waits = adrsToAnswer().length > 0;
   document.body.classList.toggle('deciding', Boolean(over));
-  $('decisions').hidden = !over;
-  for (const what of ['brief', 'decisions']) $(`to-${what}`).setAttribute('aria-expanded', String(over === what));
+  $('decisions').hidden = !over || over === 'graph';
+  for (const what of VIEWS) $(`to-${what}`).setAttribute('aria-expanded', String(over === what));
   $('to-brief').hidden = !board.brief;
   $('to-brief').textContent = t('brief');
   $('to-decisions').replaceChildren(t('decisions'), h('small', {}, questions.length), ...(waits ? [icon('replied', t('adrWaits'))] : []));
   const shows = JSON.stringify([over, board.questions.map(q => [q.id, q.state, q.progress, q.title]), questions.map(q => q.decision), board.terms, board.adrs, corrections, verdicts, board.assumptions, asks, questions.map(q => prepared[q.id]), board.connected, board.finished, board.finishing, board.reopening, board.paused, toSend(), onItsWay(), Boolean(sending)]);
-  if (!over || decided === shows) return;
+  if ($('decisions').hidden || decided === shows) return;
   decided = shows;
   if (over === 'brief') return showBrief();
   const topics = [...new Set(questions.map(q => q.topic))].sort((a, b) => !a - !b);
@@ -594,6 +597,68 @@ function editTerm(id) {
   $('term').showModal();
 }
 
+// ── The graph ── Every question and what depends on what, in the place of the
+// question and its thread. Each node and each line stays the same one while it is
+// on the board, so that the style sheet animates what changes of it.
+const STATE_NAMES = { foreseen: 'isForeseen', open: 'isOpen', decided: 'decided', deferred: 'deferred', split: 'split' };
+const nodes = new Map(), edges = new Map();
+const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+lines.setAttribute('aria-hidden', 'true');
+lines.innerHTML = '<defs><marker id="tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 .5L8 4 0 7.5z" fill="context-stroke"/></marker></defs>';
+$('canvas').append(lines);
+// The question that the user points at, with the mouse or the keyboard.
+let pointed = null;
+
+function showGraph() {
+  const appears = $('graph').hidden;
+  $('to-graph').textContent = t('graph');
+  $('graph').hidden = over !== 'graph';
+  if (over !== 'graph') { pointed = null; return; }
+  $('graph').setAttribute('aria-label', t('graph'));
+  if (appears) fill('graph-head', h('h2', {}, t('graph')), h('p', {}, t('graphHint')), h('button', { class: 'link', 'data-key': 'leave-graph', onclick: () => see(null) }, t('back')));
+  const { width, height, nodes: places, edges: paths } = layout(board.questions, $('map').clientWidth);
+  Object.assign($('canvas').style, { width: `${width}px`, height: `${height}px` });
+  for (const [name, value] of Object.entries({ width, height })) lines.setAttribute(name, value);
+
+  keepOnly(nodes, places.map(({ id }) => id));
+  for (const { id, x, y, width, height } of places) {
+    const q = question(id), state = [t(STATE_NAMES[q.state]), q.decision && words(q, q.decision)].filter(Boolean).join(': ');
+    const node = nodes.get(id) ?? h('button', { 'data-key': `node-${id}`, onclick: () => select(id) });
+    node.className = `node ${q.state}`;
+    node.title = `${q.title}\n${state}`;
+    if (id === selected) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
+    Object.assign(node.style, { insetInlineStart: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+    node.replaceChildren(h('span', {}, h('b', {}, `Q${q.number}`), h('small', {}, state), stateIcon(q)), h('strong', {}, q.title));
+    if (!nodes.has(id)) nodes.set(id, node), $('canvas').append(node);
+  }
+
+  const key = ({ from, to }) => JSON.stringify([from, to]);
+  keepOnly(edges, paths.map(key));
+  for (const path of paths) {
+    const edge = edges.get(key(path)) ?? { ...path, line: document.createElementNS(lines.namespaceURI, 'path') };
+    for (const [name, value] of Object.entries({ d: path.d, pathLength: 1, 'marker-end': 'url(#tip)', class: `edge${question(path.from).state === 'decided' ? ' met' : ''}` })) edge.line.setAttribute(name, value);
+    if (!edges.has(key(path))) edges.set(key(path), edge), lines.append(edge.line);
+  }
+  follow();
+  if (appears) nodes.get(selected).scrollIntoView({ block: 'center', inline: 'center' });
+}
+
+function keepOnly(shown, keys) {
+  for (const [key, one] of shown) if (!keys.includes(key)) (one.line ?? one).remove(), shown.delete(key);
+}
+
+// Leaves lit the question the user points at, all that it comes from and all that it opens.
+function follow(id = pointed) {
+  pointed = nodes.has(id) ? id : null;
+  $('canvas').classList.toggle('following', Boolean(pointed));
+  const { before, after } = pointed ? chain(board.questions, pointed) : { before: new Set(), after: new Set() };
+  for (const [one, node] of nodes) node.classList.toggle('lit', before.has(one) || after.has(one));
+  for (const { from, to, line } of edges.values()) line.classList.toggle('lit', [before, after].some(side => side.has(from) && side.has(to)));
+}
+const nodeAt = target => [...nodes].find(([, node]) => node === target?.closest?.('.node'))?.[0] ?? null;
+for (const [event, isOn] of [['pointerover', true], ['pointerleave', false], ['focusin', true], ['focusout', false]]) $('canvas').addEventListener(event, e => follow(isOn ? nodeAt(e.target) : null));
+new ResizeObserver(() => { if (over === 'graph') showGraph(); }).observe($('map'));
+
 // ── What the agent is doing ──
 function showAgent() {
   const { working } = board, waits = onItsWay() > 0, ends = board.finishing ? 'finishing' : board.reopening ? 'goingOn' : board.finished ? 'isFinished' : null;
@@ -643,6 +708,7 @@ function showLost() {
 // prepared, so all of it changes together.
 function showSend() {
   showDecisions();
+  showGraph();
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, n = toSend(), ready = canSend() && n > 0;
   reviewing &&= n > 0;
   showLost();
