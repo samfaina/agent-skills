@@ -338,7 +338,7 @@
 
 // ── Narrow screens: links and search move into a menu ───────
 
-@media (max-width: $as-narrow) {
+@mixin folded-header {
   .site-top-bar {
     gap: 16px;
   }
@@ -362,7 +362,7 @@
     border-bottom: 1px solid $as-border;
   }
 
-  .site-top.nav-open .site-top-menu {
+  &.nav-open .site-top-menu {
     display: flex;
   }
 
@@ -394,12 +394,24 @@
   }
 }
 
+@media (max-width: $as-narrow) {
+  .site-top {
+    @include folded-header;
+  }
+}
+
+@media (max-width: $as-landing-header) {
+  .site-top--landing {
+    @include folded-header;
+  }
+}
+
 @media (max-width: 560px) {
   .site-top-bar {
     padding: 0 16px;
   }
 
-  .site-top-menu {
+  .site-top .site-top-menu {
     padding: 8px 16px 16px;
   }
 

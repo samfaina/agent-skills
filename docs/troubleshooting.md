@@ -1,12 +1,12 @@
 ---
 title: Troubleshooting
-nav_order: 7
+nav_order: 8
 ---
 
 # Troubleshooting
 {: .no_toc }
 
-When the loop can't finish a ticket, it stops and leaves that ticket's worktree and PR exactly as they are, so you can see what happened. The final report says which step stopped and why.
+When the loop can't finish a ticket, it stops and leaves that ticket's worktree and PR exactly as they are, so you can see what happened. The final report says which step stopped and why. For a board that says no agent is connected, see [grill-board](grill-board#when-no-agent-is-connected).
 
 1. TOC
 {:toc}

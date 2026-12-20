@@ -315,6 +315,13 @@ svg.d-none,
   grid-template-columns: 1fr 1fr;
 }
 
+// What the grid under it is for, when a section has two.
+.grid-note {
+  margin: 28px 0 14px;
+  font-size: 14px;
+  color: $as-fg-muted;
+}
+
 .cell {
   display: flex;
   flex-direction: column;
@@ -593,7 +600,7 @@ table.skills {
 
 .next {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 16px;
   margin-top: 22px;
 

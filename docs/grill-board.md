@@ -1,0 +1,117 @@
+---
+title: grill-board
+nav_order: 6
+---
+
+# grill-board
+{: .no_toc }
+
+`/grill-board` questions you about an idea until it is decided, on a local page instead of in the terminal. The page is the **board**. The agent asks in rounds, as Matt Pocock's `grilling` skill says, and you answer, discuss and put questions off on the board, with everything that is decided and everything still open in sight. It comes before there are any tickets, and stands on its own: it doesn't need Orca, `gh`, `shipping.md` or the shipping loop.
+
+The agent follows [`skills/grill-board/SKILL.md`](https://github.com/samfaina/agent-skills/blob/main/skills/grill-board/SKILL.md). This page explains it for people. When the two disagree, the skill file is what runs.
+
+1. TOC
+{:toc}
+
+## Why
+
+A grilling in the terminal is hard to follow once it grows. Questions, answers and side discussions end up scattered through one long conversation, and you can't see what is decided, what is still open, or what depends on what. The board keeps each question in its place, with its state, its thread and the reasons behind what the agent recommends.
+
+## What it needs
+
+| What | Why |
+| --- | --- |
+| A [harness](harnesses) | Runs the skill. Claude Code is tested and the rest are best effort: see [Waiting for a send](harnesses#waiting-for-a-send). |
+| [Node](https://nodejs.org/) 22 or later | Runs the board's server, which installs no packages. Without it, the skill says so and offers to run the grilling in the terminal. |
+| [mattpocock/skills](https://github.com/mattpocock/skills) | `grilling` says what to ask and when, and `prototype` builds the prototypes. The skill stops if either is missing, and tells you how to install them. |
+| A desktop browser | Shows the board. The page isn't designed for small screens. |
+
+It needs neither Orca nor `gh`, and no setup in the repo. It also works outside a repo. [Install](harnesses#install) has the commands for these skills and for Matt's.
+
+## Running it
+
+Give it your idea, in your own words:
+
+```
+/grill-board let customers return an order from the shop's website
+```
+
+Inside a repo, it first asks in the terminal whether to write the glossary terms you agree on and the ADRs you approve in the repo, or keep them only with the grilling. Then the board opens in your browser with the first round, in the language you wrote in.
+
+| What you type | What it does |
+| --- | --- |
+| `/grill-board <idea>` | Starts a grilling about it. |
+| `/grill-board` | Lists this repo's unfinished grillings, and the questions you split off whose grilling hasn't started, to pick one. |
+| `/grill-board <name>` | Resumes that grilling, in this session or a new one. |
+| `/grill-board <name>/q<number>` | Starts the grilling of a [question you split off](#taking-a-question-to-its-own-grilling). |
+
+When you resume a grilling, the agent first compares what was decided with the repo as it is now. Where they disagree the repo wins, and it tells you what changed.
+
+## Answering
+
+Questions are listed by round. Behind them are the **foreseen** ones, which wait for another answer. Your answers can also open questions nobody foresaw. The dependencies view draws all of them, with an arrow from each question to the ones it helps open.
+
+Each question comes with options, the one the agent recommends, its main reason and its weak point, and why it didn't pick each of the others. A pill marks the questions that are **key**, a matter of **taste** or **minor**. Except in questions of taste, the options are rated on a few axes, such as cost or risk, which you can change.
+
+For each question you can:
+
+- **pick an option**, or answer in your own words;
+- **comment** in its thread: ask for an explanation or a drawing. A comment never decides a question;
+- **defer** it, to go on without deciding it;
+- **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
+- ask for a [prototype](#prototypes), or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling).
+
+Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open. While the agent works, the board shows what it is doing, and you can go on answering and sending: the agent takes it next.
+
+## Prototypes
+
+When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board. By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.
+
+## Decisions, terms and ADRs
+
+The decisions view groups what you decided by topic, with the glossary and the ADRs beside it. If you chose to have them in the repo, the agent writes each term as you agree on it, and you can correct it from the board. It writes an ADR only once you approve its text. It commits neither: that is up to you. Outside a repo it writes nothing.
+
+## Taking a question to its own grilling
+
+Some questions open a subject apart, or need someone else. Take one to a grilling of its own, and the questions that depend only on it go along. The board then gives you the command that starts it, which you run in **another session**, whenever you want. That grilling starts from what was stored about the question, compared with the repo as it is then: what is still true, what changed, and what the repo doesn't say.
+
+## Pausing and finishing
+
+Only you pause or finish, from **Pause or finish** on the board.
+
+- **Pause** to go on another day. Nothing changes, and `/grill-board <name>` resumes it.
+- **Finish** when you are done. Questions still open become deferred, and the board warns you if any of them is key. Before you finish, it shows what the agent took as given without asking, and you can turn any of it into a question. You can open a finished grilling again later.
+
+When you finish, the agent writes every decision with its reason in the terminal, and asks whether to keep the prototypes you accepted on a branch apart. Then it recommends what to run next in that same session: Matt's `/to-spec` and then `/to-tickets`, or `/implement` if the work is small. If you split any question off, it recommends only `/to-spec`, so that the other grilling finds these decisions.
+
+## When no agent is connected
+
+The board says **No agent is connected** when the session closed or stopped listening. You can go on reading and preparing answers, but not send them. The warning has the command that resumes the grilling: type it in a session of your harness, in the repo or folder where the grilling started. What you had already sent is saved, and the agent reads it first. What you had only prepared waits for you to send it.
+
+The board's server runs on your machine and only answers to it. It outlives the session, and stops by itself after half an hour with neither a page open nor an agent waiting. Resuming the grilling starts it again.
+
+## Where grillings are saved
+
+Each grilling is saved as you go, in a folder in your home, never in the repo:
+
+```
+~/.grill-board/<repo>-<id>/<name>/
+```
+
+- `~` is your user folder, such as `C:\Users\<you>` on Windows.
+- `<repo>-<id>` is the repo's folder name and eight characters that tell it from another with the same name. All the worktrees of a repo share it. Outside a repo, it is the folder you ran the skill in.
+- `<name>` is the grilling's name, the one `/grill-board <name>` takes.
+
+The folder holds the questions, your answers, the threads, every version of the prototypes and what you have prepared and not sent.
+
+**Grillings don't move between computers.** Nothing syncs them, and they don't travel with the repo, so you can only resume one on the computer where you started it. What reaches the rest of the team is what the repo gets, the terms and ADRs, and the spec you write at the end. The `<id>` comes from the repo's path, so `/grill-board` stops listing a repo's grillings if you move or rename its folder.
+
+### Deleting them
+
+There is no command for it: close the board's page and delete the folder. Nothing in the repo changes, and it can't be undone.
+
+- **One grilling:** delete its `<name>` folder.
+- **All of a repo's:** delete its `<repo>-<id>` folder.
+- **All of them:** delete `~/.grill-board`.
+
+Before you delete a grilling with a question you split off, start that question's grilling, or what was stored for it goes too. Your browser also keeps a copy of what you prepared on the page. To remove it, clear the browser's data for `127.0.0.1`.

@@ -7,9 +7,9 @@ nav_order: 1
 <section class="hero">
 <div class="wrap">
   <div>
-    <h1>Ship GitHub tickets, one at a time.<em>Each one built on the last.</em></h1>
-    <p class="lede">Agent skills that ship GitHub tickets for you, one at a time, from Claude Code, OpenCode or another harness. For each ticket they open an Orca worktree, have one worker build it test-first and another open the PR, wait for CI, and merge. The next ticket starts from the branch the last one merged into, so it builds on the code before it.</p>
-    <p class="facts"><span>test-first workers</span><span>one worktree per ticket</span></p>
+    <h1>Decide what to build.<em>Then ship it, one ticket at a time.</em></h1>
+    <p class="lede">Agent skills for Claude Code, OpenCode or another harness. <code>/grill-board</code> questions you about an idea on a local page until it is decided. <code>/route-tickets</code> puts your open tickets in order. <code>/ship-tickets</code> ships them: for each one, a worker builds it test-first in an Orca worktree, another opens the PR, and it merges once CI is green. Each works without the others.</p>
+    <p class="facts"><span>decisions on a local page</span><span>test-first workers</span><span>one worktree per ticket</span></p>
   </div>
   <div class="term" aria-label="Example run of /ship-tickets 41 42" role="img">
     <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~/your-repo — claude</span></div>
@@ -31,8 +31,13 @@ nav_order: 1
 <div class="wrap">
   <div class="head-row">
     <div><p class="eyebrow">Before you install</p><h2 id="requirements">Requirements</h2></div>
-    <p class="head-note"><code>/setup-ship-tickets</code> checks each of these for you and tells you how to fix what's missing.</p>
+    <p class="head-note">What you need depends on the skill. All of them run in a <a href="{{ '/harnesses' | relative_url }}">harness</a>, such as Claude Code or OpenCode.</p>
   </div>
+  <div class="grid grid--2">
+    <a class="cell cell--link" href="{{ '/grill-board' | relative_url }}"><span class="k">to decide</span><h3>/grill-board <i aria-hidden="true">→</i></h3><p>Node 22 or later, which runs the page, and the <code>grilling</code> and <code>prototype</code> skills from mattpocock/skills. Neither Orca nor <code>gh</code>.</p></a>
+    <a class="cell cell--link" href="{{ '/route-tickets' | relative_url }}"><span class="k">to order</span><h3>/route-tickets <i aria-hidden="true">→</i></h3><p>Read access to your tracker, which is <code>gh</code> for GitHub issues. No Orca either.</p></a>
+  </div>
+  <p class="grid-note">To ship, <code>/ship-tickets</code> needs all four of these. <code>/setup-ship-tickets</code> checks them for you and tells you how to fix what's missing.</p>
   <div class="grid grid--4">
     <a class="cell cell--link" href="{{ '/harnesses' | relative_url }}"><span class="k">harness</span><h3>Claude Code, OpenCode… <i aria-hidden="true">→</i></h3><p>Runs the skills. Your session is the coordinator, and each worker can run in its own harness.</p></a>
     <a class="cell cell--link" href="https://github.com/stablyai/orca" target="_blank" rel="noopener"><span class="k">worktrees</span><h3>Orca <i aria-hidden="true">↗</i></h3><p>Gives each ticket its own worktree and runs the workers. Use 1.4.282 or later, and start the coordinator session from an Orca terminal.</p></a>
@@ -46,7 +51,7 @@ nav_order: 1
 <div class="wrap">
   <div class="head-row">
     <div><p class="eyebrow">Then</p><h2 id="installation">Installation</h2></div>
-    <p class="head-note">Install the skills once in your harness, then set up each repo you want the loop to ship.</p>
+    <p class="head-note">Install the skills once in your harness. Only shipping needs a setup, once per repo.</p>
   </div>
   <div class="grid grid--2">
     <div class="cell">
@@ -60,8 +65,8 @@ nav_order: 1
       <p>One or the other per harness, not both. <a href="{{ '/harnesses#install' | relative_url }}">Install per harness →</a></p>
     </div>
     <div class="cell">
-      <span class="k">per repo · from an Orca terminal</span>
-      <h3>Set up a repo</h3>
+      <span class="k">to ship · per repo · from an Orca terminal</span>
+      <h3>Set up a repo to ship from</h3>
       <div class="install"><code>/setup-ship-tickets</code><button class="copy-button" type="button" aria-label="Copy the setup command">copy</button></div>
       <p>Checks the repo is ready and opens a PR with <code>docs/agents/shipping.md</code>. Merge it before the first run. <a href="{{ '/getting-started#set-up-a-repo' | relative_url }}">How setup works →</a></p>
     </div>
@@ -72,7 +77,7 @@ nav_order: 1
 <section class="block">
 <div class="wrap">
   <div class="head-row">
-    <div><p class="eyebrow">How it works</p><h2 id="the-loop">The loop, one ticket at a time</h2></div>
+    <div><p class="eyebrow">How shipping works</p><h2 id="the-loop">The loop, one ticket at a time</h2></div>
     <a class="more" href="{{ '/how-it-works' | relative_url }}">Every step in detail →</a>
   </div>
   <ol class="grid grid--4 steps">
@@ -98,6 +103,7 @@ nav_order: 1
         <tr><td class="cmd">/ship-tickets ask <span>[#n…]</span></td><td>To ship tickets and approve each merge yourself, or ask for changes first.</td><td><span class="mode mode--human">you approve</span></td></tr>
         <tr><td class="cmd">/ship-tickets auto <span>[#n…]</span></td><td>To ship tickets and merge each PR as soon as its checks are green.</td><td><span class="mode mode--auto">on green checks</span></td></tr>
         <tr><td class="cmd">/route-tickets <span>[--full] [direction]</span></td><td>To see the order to take the open tickets in, triaged or not, from the project's state right now, in waves you can launch in parallel. By default, only what to do next; <code>--full</code> for the whole route. Reads only; needs neither Orca nor <code>shipping.md</code>. <a href="{{ '/route-tickets' | relative_url }}">More</a></td><td><span class="mode mode--setup">never</span></td></tr>
+        <tr><td class="cmd">/grill-board <span>[idea|name]</span></td><td>To be questioned about an idea until it is decided, on a local page where you answer, discuss and ask for prototypes. Saves each grilling on your computer, so you can pause it and resume it. Needs neither Orca nor <code>gh</code>. <a href="{{ '/grill-board' | relative_url }}">More</a></td><td><span class="mode mode--setup">never</span></td></tr>
       </tbody>
     </table>
   </div>
@@ -106,7 +112,7 @@ nav_order: 1
 
 <section class="block">
 <div class="wrap">
-  <p class="eyebrow">Who does what</p>
+  <p class="eyebrow">Who does what when shipping</p>
   <h2 id="coordinator-and-workers">Coordinator and workers</h2>
   <p class="lead">Your session is the <b>coordinator</b>. It picks the order, waits for CI and merges. The coding happens in <b>workers</b>: fresh Orca agents, each started for one job in the ticket's worktree, with a written spec of what to do and how the coordinator will check it. <code>shipping.md</code> says which harness each worker runs in.</p>
   <div class="coord">
@@ -130,8 +136,9 @@ nav_order: 1
     <a href="{{ '/getting-started' | relative_url }}"><span class="k">01<i aria-hidden="true">→</i></span><h3>Getting started</h3><p>Requirements, install, and setting up a repo.</p></a>
     <a href="{{ '/how-it-works' | relative_url }}"><span class="k">02<i aria-hidden="true">→</i></span><h3>How the loop works</h3><p>Every step, from picking a ticket to cleaning up.</p></a>
     <a href="{{ '/shipping-md' | relative_url }}"><span class="k">03<i aria-hidden="true">→</i></span><h3>shipping.md reference</h3><p>The per-repo settings file.</p></a>
-    <a href="{{ '/harnesses' | relative_url }}"><span class="k">04<i aria-hidden="true">→</i></span><h3>Harnesses</h3><p>Claude Code, OpenCode and the rest.</p></a>
-    <a href="{{ '/troubleshooting' | relative_url }}"><span class="k">05<i aria-hidden="true">→</i></span><h3>Troubleshooting</h3><p>Why the loop stops and what to do.</p></a>
+    <a href="{{ '/grill-board' | relative_url }}"><span class="k">04<i aria-hidden="true">→</i></span><h3>grill-board</h3><p>Deciding an idea on the board, and where grillings are saved.</p></a>
+    <a href="{{ '/harnesses' | relative_url }}"><span class="k">05<i aria-hidden="true">→</i></span><h3>Harnesses</h3><p>Claude Code, OpenCode and the rest.</p></a>
+    <a href="{{ '/troubleshooting' | relative_url }}"><span class="k">06<i aria-hidden="true">→</i></span><h3>Troubleshooting</h3><p>Why the loop stops and what to do.</p></a>
   </div>
 </div>
 </section>
