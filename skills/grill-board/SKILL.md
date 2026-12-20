@@ -27,7 +27,7 @@ Once step 1 passes, what the user wrote after the skill name says where to go:
 
 Inside a repo, ask the user in the terminal before anything else, unless they have already said: should the glossary terms you agree on, and the ADRs they approve, be written in the repo, or stay only in the grilling's record? Recommend writing them. Outside a repo nothing is written, so don't ask.
 
-Load `grilling` and follow it, with the board in place of its format for a round. Have the [facts](#facts) the first round needs looked up, and map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for. Start the board with the questions that need no fact still missing. Only if they all need one, wait for the first to arrive.
+Load `grilling` and follow it, with the board in place of its format for a round. Have the [facts](#facts) the first round needs looked up, and map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for. Start the board without the questions that still wait for a fact, unless they all do.
 
 Write everything on the board in the language of the user's prompt, or in the one they ask for.
 
@@ -126,7 +126,7 @@ EOF
 - `splits` stores what the grilling of a [split-off question](#split-off-questions) needs.
 - `assumptions` and `dropAssumptions` keep what you [took as given](#assumptions).
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
-- `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
+- `drop` lists the ids of foreseen questions the answers made pointless, or that have to wait for a [fact](#facts). One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes or reopens a question, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
 - **An answer with `option` and `text`** is an option the user picked and qualified in their own words, and `answer` gives both, with the text between brackets. The option is decided. The text is its **nuance**: take it into account in what you ask and rewrite next, as much as the option. When it asks you something, or contradicts the option, say so in a reply in its thread.
 - An answer in the user's own words may leave something unsettled, or ask you something. Reply in its thread, and ask what is missing in a new question that depends on it.
@@ -139,18 +139,19 @@ Then wait for the next send, as in step 4. Repeat until the user [finishes](#6-f
 
 ### Facts
 
-**A subagent looks up every fact**, in the repo and on the web, searches included, for any round and for what the user asks in a thread. What it reads then stays out of your context, which the rest of the grilling needs. The one thing to look at yourself is a single place you already know, such as one file. In a harness without subagents, look everything up yourself.
+**A subagent looks up every fact**, in the repo and on the web, searches included, for any round and for what the user asks in a thread. What it reads then stays out of your context. The one thing to look at yourself is a single place you already know, such as one file. In a harness without subagents, look everything up yourself.
 
 Tell it the fact to find, **what is to be decided with it**, and what you know of where it may be. Have it give back only the conclusion, its source (the file or the address) and what it couldn't confirm. Where you use something it couldn't confirm, say that it isn't confirmed.
 
-**Only what depends on the fact waits for it.** Publish the rest with the `send`, [wait for the next one](#4-wait-for-a-send), and publish what was missing when the fact arrives, without `send` and with the `wait` still running:
+Handle the send without the fact, [wait for the next one](#4-wait-for-a-send), and publish what was missing when the fact arrives, without `send` and with the `wait` still running:
 
 - **A comment** gets a reply now, which says what is being looked up, and another with the answer.
-- **A question that isn't on the board** goes on it when the fact arrives.
-- **A foreseen question in `opens`** can't stay there without its options. Put it in `drop`, with the foreseen ones that depend on it, and say in a reply to a question it came from what will be asked and which fact it waits for. Publish them all again, with the same ids, when the fact arrives.
-- **Keep the send in hand** only when the board refuses to drop that question, such as when the user commented on it, or when nothing would be left for the user to answer. Publish the replies now, without `send`, say with `building` what is being looked up, as for a [prototype](#prototypes), and handle the send when the fact arrives.
+- **A question** goes on the board when its fact arrives. Say now, in a reply to the question closest to it, what will be asked and which fact it waits for: the user then expects it, and another session can take it up.
+- **A foreseen question in `opens`** would open now, without its options. Put it in `drop`, with the foreseen ones that depend on it, and publish them again with the same ids when the fact arrives.
+- **One you can't leave out**, because the user commented on it or it is in `asks`, stays foreseen if its `dependsOn` has, besides its own, a question that is still open. Take that one out of `dependsOn` as you publish its options.
+- **When a question waits and no other would be open,** keep the send in hand instead, so that the user isn't left with nothing to answer. Publish the replies now, without `send`, say with `building` what is being looked up, as for a [prototype](#prototypes), and handle the send when the fact arrives.
 
-What was found stays in the grilling. When the user asks to keep the findings, load Matt's `research`, as `grilling` above: it leaves them in a file of the repo. Take from it the same as from any other subagent, and the path of the file.
+What was found stays in the grilling. When the user asks to keep the findings, load Matt's `research`, as `grilling` above, which leaves them in a file of the repo. Without it, have the subagent write the file. Take from it the same as from any other, and the path of the file.
 
 ### Threads
 
@@ -163,7 +164,7 @@ Every question has a thread, where the user asks and comments without deciding a
 ]
 ```
 
-- Give each question in `comments` one reply, which covers everything said there, in plain text. A new version of its [prototype](#prototypes) is enough for the changes asked for on it. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
+- Give each question in `comments` one reply, which covers everything said there, in plain text. One that waits for a [fact](#facts) gets another later. A new version of its [prototype](#prototypes) is enough for the changes asked for on it. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
 - **A reply to an answer goes with its `send`, or before it.** The board then puts the answer in the thread, before your reply, so that the user sees what you reply to. In the record it is a message with `answerIn`, the id of that send. It isn't a comment, and asks for no reply. In one you write later, say what it is about.
 - **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
 - When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and ask in the reply to defer the old one.

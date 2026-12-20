@@ -237,6 +237,26 @@ test('what needs a fact goes on the board when it arrives, and the rest of the r
   assert.deepEqual((await waiting).answers.map(a => a.question), ['lost']);
 });
 
+test('a question the agent can not leave out stays foreseen while it waits for a fact, and the others open', async () => {
+  const cents = { id: 'cents', title: 'Who keeps the odd cent?', ...choice('A', 'The customer'), dependsOn: ['when'] };
+  const { ok, grilling, page } = await begin({ ...returns, questions: [...returns.questions, cents] });
+  await ok(['publish', grilling], { assumptions: [{ id: 'abroad', text: 'Only inside Spain', why: 'Every email was from there.' }] });
+  await page.give({ answers: [{ question: 'when', option: 'B' }], comments: [{ id: randomUUID(), question: 'lost', text: 'What does the contract say?' }], asks: ['abroad'] });
+  const { send, opens } = await ok(['wait', grilling]);
+  assert.deepEqual(opens, ['lost', 'cents']);
+  const published = await ok(['publish', grilling], {
+    send, replies: [{ question: 'lost', text: 'Looking it up' }],
+    questions: [{ id: 'lost', dependsOn: ['when', 'who'] }, { id: 'abroad', title: 'Where can it be returned from?', dependsOn: ['who'] }],
+  });
+  assert.deepEqual([published.opened, published.foreseen], [['cents'], ['lost', 'abroad']]);
+
+  const added = await ok(['publish', grilling], {
+    questions: [{ ...lost, dependsOn: ['when'] }, { id: 'abroad', ...choice('A', 'Spain', 'Anywhere'), dependsOn: [] }],
+    replies: [{ question: 'lost', text: 'That the carrier pays' }],
+  });
+  assert.deepEqual([added.opened, added.foreseen], [['lost', 'abroad'], []]);
+});
+
 test('rewriting a foreseen question keeps what it leaves out', async () => {
   const { ok, refused, grilling, page } = await begin({ ...returns, questions: [...returns.questions, { id: 'mails', title: 'Which emails?', body: 'Today, none.', dependsOn: ['lost'] }] });
   await page.send([{ question: 'when', option: 'B' }]);

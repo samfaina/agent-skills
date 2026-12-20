@@ -77,7 +77,7 @@ When the agent writes in a thread, its question gets a message icon beside its s
 
 The agent doesn't ask you for anything it can look up, in the repo or on the web. Subagents do it, and give back only the conclusion, its source and what they couldn't confirm, so what they read never fills the session that runs the grilling. In a harness without subagents, the agent of the grilling looks it up itself.
 
-Only what depends on the fact waits for it. You get the rest of the round meanwhile, and the question appears when the fact arrives. If you asked in a thread, a reply says that it is being looked up, and another gives you the answer. A question the agent had foreseen can leave the list until then: a reply in the thread of one it came from says so.
+Only what depends on the fact waits for it. You get the rest of the round meanwhile, and the question appears when the fact arrives. A reply in the thread of a related one tells you that it is coming, since even a foreseen question can leave the list until then. If you asked something in a thread, a reply says that it is being looked up, and another gives you the answer.
 
 Nothing is left in your repo. If you want to keep what was found, ask for it, and Matt's `research` writes it in a file there.
 
