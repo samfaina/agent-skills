@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { accepted, fits, hasNone, inWords, isAbout, isAboutPrototype, isLeft, lastVersion } from './page/drafts.mjs';
+import { accepted, fits, hasNone, inWords, isAbout, isAboutPrototype, isAnswer, isLeft, lastVersion } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -222,7 +222,7 @@ function readAnswer({ id, options }, { option, text, defer, reopen, split, with:
     if (options.some(o => o.key === option) && (own || text === undefined)) return { option, ...own };
     if (option === undefined && own) return own;
   }
-  refuse(`Question "${id}" needs one of its options, a variant of its prototype, a text, or to be deferred, reopened or split off.`);
+  refuse(`Question "${id}" needs one of its options, with or without a text, a variant of its prototype, a text alone, or to be deferred, reopened or split off.`);
 }
 
 // Whether a send takes up a question again, by itself or with the whole grilling.
@@ -447,7 +447,7 @@ export function takenSend(before, answering) {
     return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }), ...(terms.length && { terms }), ...(adrs.length && { adrs }) };
   };
   const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
-  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen && !answer.split && !isAboutPrototype(answer))
+  const answers = given.filter(({ answer }) => isAnswer(answer))
     .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option, ...(answer.text && { text: answer.text }) }), ...(answer.accept && { accept: answer.accept, version: answer.version }), answer: inWords(question, answer), ...history(answer) }));
   const prototypes = given.filter(({ answer }) => isAboutPrototype(answer)).map(({ answer, question }) => ({ ...about(question), ...answerOf(answer) }));
   const ends = changedByEnd(before, next).map(({ id }) => ({ answer: { question: id, [next.finish ? 'defer' : 'reopen']: true }, question: find(record, id) }));

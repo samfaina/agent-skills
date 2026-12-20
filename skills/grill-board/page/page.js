@@ -1,6 +1,6 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { canAsk, canCorrect, canGive, canJudge, hasNone, inWords, isAboutPrototype, isLeft, lastVersion, merge } from './drafts.mjs';
+import { canAsk, canCorrect, canGive, canJudge, hasNone, inWords, isAboutPrototype, isAnswer, isLeft, lastVersion, merge } from './drafts.mjs';
 import { chain, layout } from './graph.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
@@ -61,8 +61,6 @@ function nextToAnswer() {
   const order = inOrder(board.questions).map(q => q.id), left = toAnswer().filter(q => q.id !== selected);
   return left.find(q => order.indexOf(q.id) > order.indexOf(selected)) ?? left[0];
 }
-// Whether what was prepared or sent decides its question.
-const isAnswer = given => Boolean(given?.option ?? given?.text ?? given?.accept);
 const unsent = id => Object.entries(comments[id] ?? {}).map(([commentId, comment]) => ({ id: commentId, ...comment }));
 const inBox = id => unsent(id).findLast(c => !c.added) ?? { id: crypto.randomUUID(), text: '' };
 // Another browser can have left one in its box, which isn't in this one.
@@ -242,7 +240,7 @@ function showQuestion() {
   if (another || locked || !$('own')) {
     fill('actions',
       !locked && h('div', { class: 'own' }, h('label', { id: 'own-is', for: 'own' }),
-        h('textarea', { id: 'own', 'data-key': 'own', rows: 1, oninput: e => prepareAnswer(q.id, { text: e.target.value.trim() && e.target.value }, true), onkeydown: closeWithKeys }),
+        h('textarea', { id: 'own', 'data-key': 'own', rows: 1, oninput: e => prepareAnswer(q.id, { text: e.target.value.trim() && e.target.value }, true), onkeydown: doneWithKeys }),
         h('div', { id: 'done' })),
       q.progress && !(q.sent?.build && q.progress === 'working') && h('p', {}, moveIn(q.sent) && `${words(q, q.sent)}. `, t(q.progress)),
       h('div', { id: 'proto' }, prototypeLine(q)),
@@ -266,7 +264,7 @@ function showAnswer() {
     $('own-is').textContent = option ? t('nuance', { option }) : t('ownWords');
     $('own').classList.toggle('chosen', Boolean(text));
     $('own').readOnly = Boolean(sending?.answers.includes(q.id));
-    fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'send-only', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: goOn }, t(nextToAnswer() ? 'doneNext' : 'done')));
+    fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'send-only', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: toNext }, t(nextToAnswer() ? 'doneNext' : 'done')));
   }
   fill('proto', prototypeLine(q));
   fill('takes', taken(q));
@@ -792,7 +790,7 @@ function showSend() {
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
-    h('button', { 'data-key': `row-${key}`, onclick: go }, h('small', {}, name), h('strong', {}, value)),
+    h('button', { 'data-key': `row-${key}`, onclick: go }, h('small', {}, name), h('strong', { title: value }, value)),
     h('button', { class: 'undo', 'data-key': `undo-${key}`, onclick: undo }, icon('undo', t('undo'))));
   fill('review', h('h2', {}, t('review')),
     rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, words(q, prepared[q.id]), () => select(q.id), () => prepare(q.id, null))),
@@ -880,15 +878,15 @@ function prepareAnswer(id, change, typing) {
 // The user says that their answer is done. It was already kept, so this only goes on
 // to the next question, with its box ready, or stays if there is none.
 const DONE_KEYS = /Mac/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl+Enter';
-function goOn() {
+function toNext() {
   const next = nextToAnswer();
   if (next) select(next.id);
   (next ? $('own') : document.querySelector('[data-key=done]')).focus();
 }
-function closeWithKeys(e) {
+function doneWithKeys(e) {
   if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey) || e.isComposing) return;
   e.preventDefault();
-  if (isAnswer(prepared[selected])) goOn();
+  if (isAnswer(prepared[selected])) toNext();
 }
 
 // Filling the box moves the cursor, even with the same text.

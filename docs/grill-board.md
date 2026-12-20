@@ -61,7 +61,7 @@ For each question you can:
 - **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
 - ask for a [prototype](#prototypes), or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling).
 
-The box you write in says whether the text is an answer of your own or a nuance to the option you picked. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer.
+The box you write in says whether the text is an answer of your own or a nuance to the option you picked. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 
 Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open.
 

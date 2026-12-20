@@ -3211,6 +3211,7 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   // Both are in the review, in the question once sent, and wherever it is given later.
   await user.click('[data-key=when]');
   await qualify('when');
+  await user.type(' ');
   const answer = 'On the carrier scan (for now)';
   await user.click('[data-key=review]');
   await shows('#review', answer);
