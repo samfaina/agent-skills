@@ -382,7 +382,7 @@ function checkSplits(record, sent, waiting, { splits, replies }) {
 // its thread as soon as it is sent, and says in which send it goes. One on a
 // prototype says in `on` which version it is about, and which variant or, with
 // null, that it is about all of them. What the agent says is `unread` until the
-// user has its question on screen.
+// user has its question on screen. An answer it replies to is there too.
 function addComment(record, sent, comment) {
   const { question: id, id: commentId, text, on } = comment ?? {}, question = onBoard(record, id);
   if (!isText(commentId) || !isText(text)) refuse(`A comment on question "${id}" needs an id and a text.`);
@@ -562,18 +562,34 @@ function rate(before, record, ratings, send) {
 const isDrawing = value => isText(value) && /^<svg\s[^>]*>.*<\/svg>$/s.test(value.trim())
   && [/\sxmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/, /\sviewBox=["']\s*(-?[\d.]+[\s,]+){3}[\d.]+\s*["']/].every(needed => needed.test(value.match(/<svg[^>]*>/)[0]));
 
-function reply(record, input) {
+// `inHand` is the send the agent is on, if any.
+function reply(record, input, inHand) {
   onlyFields('A reply', input, ['question', 'text', 'drawing'], ONLY_THE_USER);
   const { question: id, text, drawing } = input, question = onBoard(record, id);
   if (!isText(text)) refuse(`Your reply in question "${id}" needs a text.`);
   if (drawing !== undefined && !isDrawing(drawing)) refuse(`Your reply in question "${id}": its drawing must be a whole <svg>, with xmlns="http://www.w3.org/2000/svg" and a viewBox.`);
+  putAnswer(record, question, inHand);
   say(record, question, { text: text.trim(), ...(drawing && { drawing: drawing.trim() }) });
 }
 
+// What the user answered goes in the thread once the agent replies to it, before
+// the comments it came with, so that the reply comes after all it can be about. It
+// keeps the words it had, since the options can change later. It says in `answer`
+// which send it was in, and not in `send`, which is what makes a comment.
+function putAnswer(record, question, inHand) {
+  const given = inHand?.answers.find(a => a.question === question.id);
+  if (!isAnswer(given) || question.thread.some(m => m.answer === inHand.id)) return;
+  const { option, text, accept, version } = given, title = accept ? accepted(question.prototype, given).title : question.options.find(o => o.key === option)?.title;
+  addBefore(question, m => m.send === inHand.id || isUntaken(record, m), { from: 'user', answer: inHand.id, ...(option && { option }), ...(title && { title }), ...(text && { text }), ...(accept && { on: { version, variant: accept } }) });
+}
+
 // What the agent says goes before the comments it hasn't read yet.
-function say(record, question, message) {
-  const untaken = question.thread.findIndex(m => m.send && !record.sends.find(s => s.id === m.send).taken);
-  question.thread.splice(untaken < 0 ? question.thread.length : untaken, 0, { id: randomUUID(), from: 'agent', ...message, unread: true });
+const say = (record, question, message) => addBefore(question, m => isUntaken(record, m), { from: 'agent', ...message, unread: true });
+
+const isUntaken = (record, { send }) => Boolean(send) && !record.sends.find(s => s.id === send).taken;
+function addBefore({ thread }, isLater, message) {
+  const at = thread.findIndex(isLater);
+  thread.splice(at < 0 ? thread.length : at, 0, { id: randomUUID(), ...message });
 }
 
 // The user has seen what was new in the thread.
@@ -828,7 +844,8 @@ export function publish(before, input, answering = []) {
   for (const given of assumptions) putAssumption(record, given);
   const unasked = next?.asks.find(id => !find(record, id));
   if (unasked !== undefined) refuse(`The user wants to decide assumption "${unasked}", so give a question with that id in "questions".`);
-  for (const given of replies) reply(record, given);
+  const inHand = next ?? record.sends.find(s => s.taken && !s.handled);
+  for (const given of replies) reply(record, given, inHand);
   for (const given of prototypes) putPrototype(record, given);
   const twice = prototypes.find((given, i) => prototypes.findIndex(p => p.question === given.question) < i);
   if (twice) refuse(`Question "${twice.question}" can only have one prototype at a time in "prototypes".`);

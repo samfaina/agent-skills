@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Twenty tests
+// requests over HTTP and the agent's commands, with a scripted agent. Twenty-two tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -1120,6 +1120,104 @@ test('the user qualifies the option they pick, and both are one answer wherever 
   assert.deepEqual((await settle(board, [{ question: 'when', reopen: true }])).send.reopens, [{ ...about, previous: answer }]);
   await page.until(() => page.question('when').state === 'open');
   assert.equal(page.question('when').previous, answer);
+});
+
+// The thread of a question without what only tells one message from another.
+const said = (page, id) => page.question(id).thread.map(({ id, progress, unread, ...message }) => message);
+
+test('an answer the agent replies to is in the thread before the reply, whatever it was', async () => {
+  const board = await begin({ ...returns, questions: [when, who, { id: 'limit', title: 'Is there a limit?', ...choice('A', 'A month', 'None') }, lost] }), { ok, grilling, page } = board;
+  const own = 'Anyone.\n\nWith the email, or the order number', replies = ['when', 'who', 'limit'].map(question => ({ question, text: `On ${question}` }));
+  await page.send([{ question: 'when', option: 'A' }, { question: 'who', text: own }, { question: 'limit', option: 'B', text: 'for now' }]);
+  await page.until(() => page.question('limit').sent);
+  // Until there is a reply, it is only in its question.
+  assert.deepEqual(['when', 'who', 'limit'].map(id => page.question(id).thread), [[], [], []]);
+  const { send } = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send, replies });
+  await page.until(() => page.question('limit').thread.length);
+  const reply = question => ({ from: 'agent', text: `On ${question}` });
+  assert.deepEqual(said(page, 'when'), [{ from: 'user', answer: 's1', option: 'A', title: 'On inspection' }, reply('when')]);
+  assert.deepEqual(said(page, 'who'), [{ from: 'user', answer: 's1', text: own }, reply('who')]);
+  assert.deepEqual(said(page, 'limit'), [{ from: 'user', answer: 's1', option: 'B', title: 'None', text: 'for now' }, reply('limit')]);
+  // Only what the agent says is new, and the agent reads the same in the record.
+  assert.deepEqual(page.question('when').thread.map(m => Boolean(m.unread)), [false, true]);
+  assert.deepEqual((await ok(['show', grilling])).questions[1].thread.map(m => m.text), [own, 'On who']);
+});
+
+test('a variant accepted is in the thread too, with the version it was in', async () => {
+  const board = await beginPrototype(), { page } = board;
+  await settle(board, [{ question: 'form', accept: 'B', version: 1 }], { replies: [{ question: 'form', text: 'Then it has four steps.' }] });
+  await page.until(() => page.question('form').state === 'decided');
+  assert.deepEqual(said(page, 'form').slice(1), [{ from: 'user', answer: 's2', title: 'Step by step', on: { version: 1, variant: 'B' } }, { from: 'agent', text: 'Then it has four steps.' }]);
+});
+
+test('an answer with no reply adds nothing to the thread, and the ones that had one stay as the user answers again', async () => {
+  const board = await begin({ ...returns, questions: [when, who] }), { ok, grilling, page } = board;
+  const reply = text => ({ replies: [{ question: 'when', text }] }), reopen = [{ question: 'when', reopen: true }], texts = () => said(page, 'when').map(m => m.title ?? m.text);
+  await settle(board, [{ question: 'when', option: 'A' }]);
+  await page.until(() => page.question('when').state === 'decided');
+  assert.deepEqual(page.question('when').thread, []);
+  // A reply to a later comment, or as the question is reopened, isn't to that answer.
+  await settle(board, [], reply('Yes'), [{ id: randomUUID(), question: 'when', text: 'Was it right?' }]);
+  await settle(board, reopen, reply('Then say which.'));
+  await settle(board, [{ question: 'when', option: 'B' }], reply('It costs more.'));
+  await settle(board, reopen);
+  await settle(board, [{ question: 'when', text: 'Whenever' }]);
+  await settle(board, reopen);
+  await settle(board, [{ question: 'when', option: 'B', text: 'by hand' }], reply('Who does it?'));
+  await page.until(() => texts().includes('Who does it?'));
+  assert.deepEqual(texts(), ['Was it right?', 'Yes', 'Then say which.', 'On the carrier scan', 'It costs more.', 'On the carrier scan', 'Who does it?']);
+  assert.deepEqual(said(page, 'when').filter(m => m.answer).map(m => [m.answer, m.text]), [['s4', undefined], ['s8', 'by hand']]);
+  // What the agent says later, with no send in hand, is to no answer.
+  await settle(board, [{ question: 'who', option: 'A' }]);
+  await ok(['publish', grilling], { replies: [{ question: 'who', text: 'By the way' }] });
+  await page.until(() => page.question('who').thread.length);
+  assert.deepEqual(said(page, 'who'), [{ from: 'agent', text: 'By the way' }]);
+});
+
+test('an answer in the thread is no comment, and goes with the comments of its send before the reply to both', async () => {
+  const { ok, refused, grilling, page } = await begin();
+  const comment = (question, text) => ({ id: randomUUID(), question, text }), thread = id => page.question(id).thread.map(m => [m.title ?? m.text, m.progress]);
+  await page.send([{ question: 'when', option: 'B' }, { question: 'who', option: 'A' }], undefined, [comment('when', 'And at night?')]);
+  const first = await ok(['wait', grilling]);
+  assert.deepEqual(first.comments.map(c => c.text), ['And at night?']);
+  await page.send([], undefined, [comment('when', 'And on Sundays?')]);
+  // The reply can come before the rest of the work, and the answer is there once, however many there are.
+  await ok(['publish', grilling], { replies: [{ question: 'when', text: 'The same.' }] });
+  await page.until(() => thread('when').length === 4);
+  assert.deepEqual(thread('when'), [['On the carrier scan', null], ['And at night?', 'working'], ['The same.', null], ['And on Sundays?', 'queued']]);
+  await ok(['publish', grilling], { send: first.send, replies: [{ question: 'when', text: 'Every day.' }] });
+
+  // What was sent after the agent read that send isn't what it replies to.
+  await page.until(() => page.question('lost').state === 'open');
+  const second = await ok(['wait', grilling]);
+  assert.deepEqual([second.answers, second.comments.map(c => c.text)], [[], ['And on Sundays?']]);
+  assert.match(await refused(['publish', grilling], { send: second.send }), /"when".*repl/);
+  await page.send([{ question: 'lost', option: 'A' }]);
+  await ok(['publish', grilling], { send: second.send, replies: [{ question: 'when', text: 'Also then.' }, { question: 'lost', text: 'The team knows how.' }] });
+  await page.until(() => thread('lost').length);
+  assert.deepEqual(thread('when').map(([text]) => text), ['On the carrier scan', 'And at night?', 'The same.', 'Every day.', 'And on Sundays?', 'Also then.']);
+  assert.deepEqual([thread('lost').length, thread('who')], [1, []]);
+  // An answer asks for no reply.
+  const third = await ok(['wait', grilling]);
+  assert.deepEqual(third.comments, []);
+  await ok(['publish', grilling], { send: third.send });
+});
+
+test('the replies of a grilling saved before the thread had answers stay as they are', async () => {
+  const board = await begin(), { home, ok, url, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }], { replies: [{ question: 'when', text: 'It costs more.' }] });
+  page.close();
+  await until(async () => !(await listening(url)), 'the server to stop');
+  const [repo] = readdirSync(join(home, '.grill-board')), file = join(home, '.grill-board', repo, grilling, 'record.json');
+  const { questions, ...rest } = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...rest, questions: questions.map(q => ({ ...q, thread: q.thread.filter(m => !m.answer) })) }));
+  await ok(['open', grilling]);
+  const back = await openPage(url);
+  await settle({ ...board, page: back }, [{ question: 'who', option: 'A' }], { replies: [{ question: 'when', text: 'It still does.' }, { question: 'who', text: 'Fine.' }] });
+  await back.until(() => back.question('who').thread.length);
+  assert.deepEqual(said(back, 'when').map(m => [m.from, m.text]), [['agent', 'It costs more.'], ['agent', 'It still does.']]);
+  assert.deepEqual(said(back, 'who').map(m => m.title ?? m.text), ['Anyone with an order', 'Fine.']);
 });
 
 test('the user takes a question to a grilling of its own, with the ones that depend only on it, and the agent asks about the rest', async () => {
@@ -2421,7 +2519,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   await user.click('#comment');
   await user.type('One more');
   await ok(['publish', grilling], { send: third.send, replies: [{ question: 'who', text: 'No' }] });
-  await user.until(() => document.querySelector('.given.decided'));
+  await user.until(() => document.querySelector('.option[aria-pressed=true] .i-decided'));
   assert.deepEqual(await box(), ['comment', 'One more', 8]);
   assert.match(await text('.number'), /^Q1/);
 });
@@ -3092,7 +3190,7 @@ test('in a browser, the user tells a new reply apart from the state of its quest
   const both = [['New', 'It costs more.'], ['New', 'Shall I draw it?']];
   assert.deepEqual(await fresh(), both);
   await ok(['publish', grilling], { replies: [{ question: 'when', text: 'Or not.' }], questions: [{ id: 'mails', title: 'What mails go out?', ...choice('A', 'One', 'Two') }] });
-  await user.until(() => document.querySelector('[data-key=mails]') && document.querySelectorAll('#thread .message').length === 3);
+  await user.until(() => document.querySelector('[data-key=mails]') && document.querySelectorAll('#thread .message').length === 4);
   await marked('when', 'Decided');
   await user.click('#to-graph');
   await user.press('Escape');
@@ -3219,7 +3317,7 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   const { send, answers } = await ok(['wait', grilling]);
   assert.deepEqual(answers.map(a => [a.question, a.option, a.text, a.answer]).sort(), [['form', undefined, undefined, 'Neither'], ['when', 'B', 'for now', answer]]);
   await user.click('[data-key=when]');
-  await shows('#answers .given', answer);
+  await shows('.option .nuance', 'for now');
   assert.deepEqual(await picked(), ['B']);
   await ok(['publish', grilling], { send, questions: [{ ...lost, dependsOn: ['when'] }] });
   await user.click('[data-key=lost]');
@@ -3234,6 +3332,84 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   await shows('.previous', `Before, you decided: ${answer}`);
   assert.deepEqual([await label(), await own()], [mine, '']);
+});
+
+test('in a browser, the user sees what they answered as their answer, in the question and before the reply in its thread', { skip: noBrowser }, async t => {
+  const limit = { id: 'limit', title: 'Is there a limit?', ...choice('A', 'A month', 'None') }, board = await begin({ ...returns, questions: [when, who, limit, name] }), { root, ok, url, grilling, page } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows, appears, sees, text } = eyes(user);
+  // Each card in order: whose it is, whether it is the chosen one, and its state as a screen reader says it.
+  const cards = () => user.read(() => [...document.querySelector('.options').children].map(card => [card.dataset.option ?? card.querySelector('strong').textContent, card.matches('.yours, [aria-pressed=true]'), card.querySelector('[role=img]:not(.rating *)')?.ariaLabel ?? null]));
+  const look = selector => user.read(s => { const { backgroundColor, borderTopColor } = getComputedStyle(document.querySelector(s)); return [backgroundColor, borderTopColor]; }, selector);
+  // All of a text, without scrolling inside it, and on how many lines.
+  const whole = selector => user.read(s => { const e = document.querySelector(s), { lineHeight } = getComputedStyle(e); return [e.scrollHeight <= e.offsetHeight + 1, e.innerText.split('\n').length, e.offsetHeight > 9 * parseFloat(lineHeight)]; }, selector);
+  const thread = () => user.read(() => [...document.querySelectorAll('#thread .message')].map(m => [m.querySelector('b').firstChild.textContent, ...[...m.querySelectorAll(':scope > :is(small, strong, p)')].map(e => e.textContent)]));
+  const queued = 'Queued. The agent takes it as soon as it is free', onIt = 'The agent is on it';
+  const own = `Anyone, <b>but</b> only with:\n\n${Array.from({ length: 12 }, (_, i) => `- paper ${i + 1}`).join('\n')}`;
+
+  // Sent and not handled yet: the state is the one of the send, and the line over the options is gone.
+  await page.send([{ question: 'when', option: 'A', text: 'by hand\nat first' }, { question: 'who', text: own }, { question: 'limit', option: 'B' }]);
+  await user.click('[data-key=who]');
+  await appears('.yours');
+  assert.deepEqual(await cards(), [['Your answer', true, queued], ['A', false, null], ['B', false, null]]);
+  assert.equal(await text('.yours .words'), own);
+  assert.deepEqual(await whole('.yours .words'), [true, 14, true]);
+  assert.equal(await sees('.given'), false);
+  const mine = await look('.yours');
+  await user.click('[data-key=when]');
+  assert.deepEqual(await cards(), [['A', true, queued], ['B', false, null]]);
+  assert.deepEqual([await text('.option .nuance'), await sees('.yours'), await look('[data-option=A]')], ['Your nuance: by hand\nat first', false, mine]);
+  await user.click('[data-key=limit]');
+  assert.deepEqual([await cards(), await sees('.nuance')], [[['A', false, null], ['B', true, queued]], false]);
+
+  const { send } = await ok(['wait', grilling]);
+  await user.until(label => document.querySelector('.option[aria-pressed=true] [role=img]:not(.rating *)').ariaLabel === label, onIt);
+  await ok(['publish', grilling], { send, replies: [{ question: 'when', text: 'Who does it?' }, { question: 'who', text: 'Yes, it could be.' }] });
+
+  // Decided, it looks the same with its own state, and the thread says what each reply is to.
+  await user.until(() => document.querySelector('.option[aria-pressed=true] .i-decided'));
+  assert.deepEqual([await cards(), await thread()], [[['A', false, null], ['B', true, 'Decided']], []]);
+  await user.click('[data-key=when]');
+  assert.deepEqual(await cards(), [['A', true, 'Decided'], ['B', false, null]]);
+  assert.equal(await text('.option .nuance'), 'Your nuance: by hand\nat first');
+  assert.deepEqual(await thread(), [['Your answer', 'A · On inspection', 'by hand\nat first'], ['Agent', 'Who does it?']]);
+  // Read, it loses its mark, which can move the rest of the list.
+  await user.until(() => !document.querySelector('[data-key=when] .i-replied'));
+  await user.click('[data-key=who]');
+  assert.deepEqual(await cards(), [['Your answer', true, 'Decided'], ['A', false, null], ['B', false, null]]);
+  assert.deepEqual([await text('.yours .words'), await whole('.yours .words')], [own, [true, 14, true]]);
+  assert.deepEqual(await thread(), [['Your answer', own], ['Agent', 'Yes, it could be.']]);
+  // It is no comment to be sent or waited for.
+  assert.deepEqual([await sees('[data-key=review]'), await text('#status')], [false, 'Waiting for your answers']);
+
+  // While it is being reopened it is still what was decided, and once open it is only in the thread.
+  await user.click('[data-key=move]');
+  await user.click('[data-key=send]');
+  await shows('#actions', 'To be reopened');
+  assert.deepEqual((await cards())[0], ['Your answer', true, 'Decided']);
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  await appears('#own');
+  assert.deepEqual([await cards(), (await thread()).length], [[['A', false, null], ['B', false, null]], 2]);
+});
+
+test('in a browser, a variant accepted that is none of the options is shown as an answer of the user', { skip: noBrowser }, async t => {
+  const board = await beginPrototype({ variants: [{ key: 'A' }, { key: 'C', title: 'A chat' }] }), { root, url } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { appears, shows, text, sees } = eyes(user);
+  await settle(board, [{ question: 'form', accept: 'C', version: 1 }], { replies: [{ question: 'form', text: 'Then it needs a bot.' }] });
+  await user.click('[data-key=form]');
+  await appears('.yours .i-decided');
+  assert.deepEqual([await text('.yours strong'), await text('.yours .words'), await sees('[aria-pressed=true].option')], ['Your answer', 'A chat', false]);
+  await shows('#thread .by-user', 'Your answer');
+  assert.equal(await text('#thread .by-user small'), 'v1 · C');
+  assert.equal(await text('#thread .by-user > strong'), 'A chat');
+});
+
+test('the page says whose an answer is in Spanish too', async () => {
+  const { page } = await begin({ ...returns, language: 'es' });
+  assert.deepEqual([page.board.texts.yourAnswer, page.board.texts.yourNuance], ['Tu respuesta', 'Tu matiz:']);
 });
 
 test('in a browser, the user says that an answer is done and goes to the next question without one', { skip: noBrowser }, async t => {

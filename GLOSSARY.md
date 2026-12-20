@@ -105,7 +105,7 @@ What the user writes to qualify the option they pick in a question of a grilling
 _Avoid_: comment (which decides nothing), note, condition
 
 **Thread**:
-What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question. The changes the user wants in its prototype, and what each new version changed, are said there too.
+What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question. An answer the agent replies to is shown there before the reply, and isn't a comment. The changes the user wants in its prototype, and what each new version changed, are said there too.
 _Avoid_: chat, conversation, discussion
 
 **Prototype**:

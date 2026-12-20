@@ -31,6 +31,8 @@
   "cancel": "Cancel",
   "ownWords": "Your own answer, in your words",
   "nuance": "Your nuance to option {option}, in your words",
+  "yourAnswer": "Your answer",
+  "yourNuance": "Your nuance:",
   "done": "Done",
   "doneNext": "Done, next",
   "thread": "Thread",

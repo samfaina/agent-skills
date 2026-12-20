@@ -65,9 +65,11 @@ The box you write in says whether the text is an answer of your own or a nuance 
 
 Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open.
 
-While the agent works, a line moves under the header of the board, which says what it is doing and for how long. The questions you sent are locked: their options are greyed out with a padlock, except the one you picked, and an icon tells the one the agent is on from the ones in the queue. You can go on answering and sending the rest: the agent takes it next.
+While the agent works, a line moves under the header of the board, which says what it is doing and for how long. The questions you sent are locked: their options are greyed out with a padlock, except the one you picked, and an icon tells the one the agent is on from the ones in the queue. An answer in your own words is a card before the options, titled **Your answer**, and a nuance is inside the option it qualifies. They stay there once the question is decided. You can go on answering and sending the rest: the agent takes it next.
 
 Once you have sent an answer to everything that was open, a panel takes the place of the question. It says what the agent is preparing, with the foreseen questions your answers can open. You can still read, comment and open any question from the list, the thread, the decisions or the dependencies. When the next round arrives, its first question takes the panel's place, unless you opened another one or are writing in the thread.
+
+When the agent replies to an answer, the thread shows the answer too, before the reply, so you can see what the reply is about. If you reopen the question and answer again, the earlier ones that had a reply stay there.
 
 When the agent writes in a thread, its question gets a message icon beside its state, and its round says how many have one. The footer also says it in every view, and takes you to the first one. Once you open the question the icon goes, and the new messages stay marked until you go to another question.
 
