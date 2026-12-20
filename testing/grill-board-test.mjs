@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Seventeen tests
+// requests over HTTP and the agent's commands, with a scripted agent. Eighteen tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -2794,7 +2794,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   await user.click('[data-option=A]');
 
   // Now the server itself goes, halfway through a send.
-  process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
+  await stopServer(url);
   await gone();
   await shows('#lost', 'Already sent and saved: 2');
   await shows('#lost', 'Prepared and not sent: 1');
@@ -3115,7 +3115,7 @@ const eyes = user => ({
 const stopServer = async url => process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
-  const board = await begin(), { root, env, ok, url, grilling, page } = board;
+  const board = await begin(), { root, ok, url, grilling, page } = board;
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const { sees, appears, goes, text, shows, moving } = eyes(user);
@@ -3296,7 +3296,7 @@ test('in a browser, a panel says what comes next once nothing is left to answer,
 });
 
 test('in a browser, the panel is not there while the user writes in the thread, nor with no agent, paused or finishing', { skip: noBrowser }, async t => {
-  const board = await begin({ ...returns, questions: [form, name] }), { root, env, ok, url, grilling, page } = board;
+  const board = await begin({ ...returns, questions: [form, name] }), { root, ok, url, grilling, page } = board;
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const { sees, appears, goes, text, shows } = eyes(user);
@@ -3350,6 +3350,65 @@ test('in a browser, the panel is not there while the user writes in the thread, 
   await user.press('Escape');
   await appears('main');
   assert.equal(await sees('#preparing'), false);
+});
+
+test('in a browser, the panel waits for all that was sent, and nobody is taken off a question they opened', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [when] }), { root, ok, url, grilling, page } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, appears, goes, text, shows } = eyes(user);
+  const ask = (id, title) => ({ id, title, ...choice('A', 'Yes', 'No') });
+  const take = () => ok(['wait', grilling]), decided = id => user.until(key => document.querySelector(`[data-key=${key}] .i-decided`), id);
+
+  // A comment sent from the panel is still to be handled after the answers, and can bring the next question.
+  await user.click('[data-option=B]');
+  await user.click('.send');
+  await appears('#preparing');
+  const first = await take();
+  await user.click('#comment');
+  await user.type('And at weekends?');
+  await user.click('[data-key=send-only]');
+  await user.until(() => document.querySelector('#thread .i-queued'));
+  await ok(['publish', grilling], { send: first.send });
+  await shows('#status', "hasn't read");
+  assert.equal(await sees('#preparing'), true);
+  await ok(['publish', grilling], { send: (await take()).send, replies: [{ question: 'when', text: 'I ask you apart.' }], questions: [ask('weekend', 'Are there refunds at weekends?')] });
+  await goes('#preparing');
+  assert.match(await text('.number'), /^Q2/);
+
+  // With nothing on its way the question is back, and a later one takes its place if the user opened none.
+  const answer = async () => {
+    await user.click('[data-option=A]:enabled');
+    await user.click('[data-key=send]');
+    await appears('#preparing');
+    return take();
+  };
+  await ok(['publish', grilling], { send: (await answer()).send });
+  await goes('#preparing');
+  assert.match(await text('.number'), /^Q2/);
+  await ok(['publish', grilling], { questions: [ask('photo', 'Is a photo enough?'), ask('box', 'Is the box needed?')] });
+  await shows('.number', 'Q3');
+
+  // A question opened from the panel stays as the round arrives, and as its own send is handled later.
+  await user.click('[data-option=A]');
+  await user.click('[data-key=send]');
+  const third = await take();
+  await user.click('[data-key=box]');
+  await user.click('[data-option=A]:enabled');
+  await user.click('[data-key=send]');
+  await appears('#preparing');
+  await user.click('[data-key=box]');
+  await ok(['publish', grilling], { send: third.send, questions: [ask('label', 'Who prints the label?')] });
+  await shows('#footer', 'Unanswered: 1');
+  await ok(['publish', grilling], { send: (await take()).send });
+  await decided('box');
+  assert.match(await text('.number'), /^Q4/);
+
+  // So does one opened to read it while the last answer goes from another tab.
+  await page.send([{ question: 'label', option: 'A' }]);
+  await user.until(() => document.querySelector('[data-key=label] .i-queued'));
+  assert.deepEqual([await sees('#preparing'), await sees('main')], [false, true]);
+  assert.match(await text('.number'), /^Q4/);
 });
 
 // The graph as the user sees it once it stops moving: what each node says and, by

@@ -15,9 +15,10 @@ let over = null;
 let looking = false, aim;
 const picked = Object.create(null);
 // Whether the panel that says what the agent is preparing takes the place of the
-// question; whether the user had sent the answer to every open one; and whether
-// they have opened a question since, which then stays where it is.
-let preparing = false, allSent = false, opened = false;
+// question; whether the user sent an answer to all that was open and the agent
+// isn't done yet; and whether they opened the question on screen after the last
+// answers they sent, which keeps it there.
+let panelOn = false, allSent = false, openedByUser = false;
 // What is prepared, by question: { option }, { text }, { defer }, { reopen }, { split, with }, and on its prototype
 // { build, inPage }, { discard } or { accept, version }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
@@ -72,10 +73,10 @@ const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
-// Whether nothing is left to answer because all of it was sent. What the user asks of a prototype answers nothing.
-const isAllSent = () => !isClosed() && !board.questions.some(answerable) && board.questions.some(q => q.state === 'open' && q.sent && !isAboutPrototype(q.sent));
-// Whether a question is decided, or can be without the user changing their mind on another.
-const comesTrue = q => q.sent ? Boolean(q.sent.option ?? q.sent.text ?? q.sent.accept) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(comesTrue));
+// What the user asks of a prototype answers nothing. Once it starts, it lasts while something they sent is on its way.
+const isAllSent = () => !isClosed() && !board.questions.some(answerable) && (board.questions.some(q => q.state === 'open' && q.sent && !isAboutPrototype(q.sent)) || (allSent && onItsWay() > 0));
+// Whether a question is decided, or can come to be with what was sent: not if it, or one it depends on, is put off or split off.
+const canBeDecided = q => q.sent ? Boolean(q.sent.option ?? q.sent.text ?? q.sent.accept) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(canBeDecided));
 const isWriting = () => Boolean(inBox(selected).text) || document.activeElement === $('comment');
 const withNewReply = questions => inOrder(questions.filter(q => q.newReply));
 const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
@@ -427,7 +428,7 @@ function showThread() {
   const locked = isClosed() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread.map(m => ({ ...m, unread: null })), fresh, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
   const ids = [...q.thread, ...added(q.id)].map(m => m.id);
   // Without its question on screen, the thread says which one it is of.
-  fill('thread-title', h('span', {}, t('thread')), preparing && link(q));
+  fill('thread-title', h('span', {}, t('thread')), panelOn && link(q));
   if (another) {
     $('comment').dataset.key = 'comment';
     for (const name of ['placeholder', 'aria-label']) $('comment').setAttribute(name, t('commentBox'));
@@ -473,7 +474,7 @@ function picture(svg) {
 
 // What is new in a thread is read once its question is on screen.
 function markRead() {
-  if (!over && !preparing && question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
+  if (!over && !panelOn && question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
 }
 document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 
@@ -708,10 +709,10 @@ setInterval(showClock, 1000);
 // With nothing left to answer, what comes next, in the place of the question. It
 // promises a round only if a foreseen question can open.
 function showPreparing() {
-  document.body.classList.toggle('preparing', preparing);
-  $('preparing').hidden = !preparing;
-  if (!preparing) return;
-  const working = work(), foreseen = inState('foreseen').filter(comesTrue), title = t(!working ? 'unread' : foreseen.length ? 'preparing' : 'goingOver');
+  document.body.classList.toggle('preparing', panelOn);
+  $('preparing').hidden = !panelOn;
+  if (!panelOn) return;
+  const working = work(), foreseen = inState('foreseen').filter(canBeDecided), title = t(!working ? 'unread' : foreseen.length ? 'preparing' : 'goingOver');
   $('preparing').setAttribute('aria-label', title);
   fill('preparing', h('div', { class: 'column' },
     h('h2', {}, title),
@@ -719,10 +720,10 @@ function showPreparing() {
     foreseen.length > 0 && h('div', { class: 'coming' }, h('h3', {}, t('foreseen')), h('p', {}, t('foreseenHint')), h('ul', {}, foreseen.map(q => h('li', {}, link(q))))),
     h('p', {}, t('meanwhile'))));
 }
-// The user opens something in its place.
+// The user opens a question or its prototype, in the place of the panel if it is there.
 function leavePanel() {
-  opened = allSent;
-  preparing = false;
+  openedByUser = true;
+  panelOn = false;
   showPreparing();
 }
 
@@ -913,6 +914,8 @@ async function send(only) {
   const toSay = threads.flatMap(id => written(id).map(c => ({ question: id, id: c.id, text: c.text, on: c.on })));
   const corrected = only ? [] : Object.entries(corrections).map(([id, changed]) => ({ term: id, ...changed })), judged = only ? [] : Object.entries(verdicts).map(([id, verdict]) => ({ adr: id, ...verdict }));
   const wanted = only ? [] : Object.keys(asks);
+  // With answers sent, what comes next is up to the board.
+  if (answers.length) openedByUser = false;
   await deliver('sends', { answers, comments: toSay, corrections: corrected, adrs: judged, asks: wanted, axes: (!only && preparedAxes) || undefined },
     { answers: answers.map(a => a.question), threads, corrections: corrected.map(c => c.term), adrs: judged.map(a => a.adr), asks: wanted });
 }
@@ -935,7 +938,7 @@ async function pause() {
 }
 
 function update(next) {
-  const first = !board, was = !first && question(selected)?.state;
+  const first = !board, was = !first && question(selected)?.state, hadToAnswer = !first && board.questions.some(answerable), hadPanel = panelOn;
   // Once it goes on, the question is back on screen.
   if (board?.finished && !next.finished && over === 'end') over = null;
   board = next;
@@ -958,16 +961,16 @@ function update(next) {
   for (const id of Object.keys(verdicts)) if (!canJudge(adr(id), verdicts[id])) delete verdicts[id];
   for (const id of Object.keys(asks)) if (!canAsk(assumption(id))) delete asks[id];
   tellServer();
-  // Once the user has sent it all, the panel comes unless they are in a thread, and goes as there is something to answer.
-  const hadPanel = preparing, stayed = opened, hadSent = allSent;
-  allSent = isAllSent();
-  if (allSent !== hadSent) opened = false;
   // Once the question on screen is decided, the next one to answer takes its
-  // place, unless the user is in its thread or something there is still seen as new. One that was split off stays, with its command.
+  // place, now or when there is one, and so it does with the panel. Not if the user opened the question, is
+  // in its thread or something there is still seen as new. One that was split off stays, with its command.
   const talking = () => question(selected).newReply || talk.fresh.length || isWriting();
-  if (!question(selected) || (hadPanel ? !allSent && !isWriting() : !stayed && was === 'open' && !['open', 'split'].includes(question(selected).state) && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
-  preparing = allSent && board.connected && !board.paused && !opened && (hadPanel || !isWriting());
-  if (preparing) looking = false;
+  const givesWay = () => hadPanel ? !isWriting() : !['open', 'split'].includes(question(selected).state) && !talking();
+  if (!question(selected) || (!openedByUser && (was === 'open' || (!hadToAnswer && board.questions.some(answerable))) && givesWay())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
+  // While the user writes in the thread the panel doesn't come, but it stays if it was there.
+  allSent = isAllSent();
+  panelOn = allSent && board.connected && !board.paused && !openedByUser && (hadPanel || !isWriting());
+  if (panelOn) looking = false;
   if (signature() === shown) showAnswer(); else showQuestion();
   showThread();
   showToggle();
