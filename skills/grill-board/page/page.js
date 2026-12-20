@@ -14,6 +14,10 @@ let over = null;
 // question. Until they do, it is about what is on screen.
 let looking = false, aim;
 const picked = Object.create(null);
+// Whether the panel that says what the agent is preparing takes the place of the
+// question; whether the user had sent the answer to every open one; and whether
+// they have opened a question since, which then stays where it is.
+let preparing = false, allSent = false, opened = false;
 // What is prepared, by question: { option }, { text }, { defer }, { reopen }, { split, with }, and on its prototype
 // { build, inPage }, { discard } or { accept, version }. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
@@ -59,6 +63,8 @@ const written = id => unsent(id).filter(c => c.text.trim());
 const commented = () => board.questions.filter(q => written(q.id).length);
 const toSend = () => Object.keys(prepared).length + commented().flatMap(q => written(q.id)).length + Object.keys(corrections).length + Object.keys(verdicts).length + Object.keys(asks).length + (preparedAxes ? 1 : 0);
 const canSend = () => board.connected && !sending && !isClosed();
+// Since when the agent works and on what, or null. Nobody waits for it in a pause.
+const work = () => board?.paused ? null : board?.working;
 // Why nothing can be sent without an agent.
 const away = () => t(board.paused ? 'isPaused' : 'noAgent');
 const opensWith = id => board.questions.filter(q => q.dependsOn.includes(id));
@@ -66,6 +72,11 @@ const waitsFor = q => q.dependsOn.map(question).filter(d => d.state !== 'decided
 const unhandled = q => q.thread.filter(m => m.progress);
 // How much was sent and the agent hasn't handled.
 const onItsWay = () => [...board.questions, ...board.terms, ...board.adrs, ...board.assumptions].filter(one => one.sent).length + board.questions.flatMap(unhandled).length + [board.sentAxes, board.finishing, board.reopening].filter(Boolean).length;
+// Whether nothing is left to answer because all of it was sent. What the user asks of a prototype answers nothing.
+const isAllSent = () => !isClosed() && !board.questions.some(answerable) && board.questions.some(q => q.state === 'open' && q.sent && !isAboutPrototype(q.sent));
+// Whether a question is decided, or can be without the user changing their mind on another.
+const comesTrue = q => q.sent ? Boolean(q.sent.option ?? q.sent.text ?? q.sent.accept) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(comesTrue));
+const isWriting = () => Boolean(inBox(selected).text) || document.activeElement === $('comment');
 const withNewReply = questions => inOrder(questions.filter(q => q.newReply));
 const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
 // Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
@@ -86,7 +97,7 @@ function h(tag, props = {}, ...children) {
 const ICONS = {
   prepared: 'M3 8.5l3.2 3.2L13 4.8',
   decided: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M5.2 8.3l2 2 3.7-4.2',
-  working: 'M13.8 8A5.8 5.8 0 118 2.2',
+  working: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 1.8a6.2 6.2 0 000 12.4z',
   queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
   deferred: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
@@ -101,6 +112,7 @@ const ICONS = {
   list: 'M2 3h12v10H2zM6.5 3v10',
   hasPrototype: 'M2 3h12v10H2zM2 6h12',
   paused: 'M5.5 3.5v9M10.5 3.5v9',
+  locked: 'M3.5 7.2h9v6.3h-9zM5.4 7.2V5a2.6 2.6 0 015.2 0v2.2',
 };
 ICONS.willDefer = ICONS.deferred;
 ICONS.willSplit = ICONS.split;
@@ -109,8 +121,6 @@ function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('class', `icon i-${name}`);
-  // Made again with each update, the one that spins goes on from where it was.
-  if (name === 'working') svg.style.animationDelay = `-${Date.now() % 900}ms`;
   if (label) svg.setAttribute('role', 'img'), svg.setAttribute('aria-label', label);
   else svg.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', ICONS[name]);
@@ -208,7 +218,7 @@ function showQuestion() {
   filled = selected;
   const q = question(selected), given = q.decision ?? (q.state === 'open' && !isAboutPrototype(q.sent) ? q.sent : null), locked = !answerable(q);
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: () => prepare(q.id, prepared[q.id]?.option === o.key ? null : { option: o.key }) },
-    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)));
+    h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), locked && icon('locked'));
   fill('ask',
     h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', {}, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
   fill('answers',
@@ -328,11 +338,13 @@ function prototypeLine(q) {
 
 function look(open) {
   const focused = $('prototype').contains(document.activeElement);
+  leavePanel();
   looking = open;
   aim = undefined;
   showAnswer();
   showThread();
   if (focused) document.querySelector('[data-key=see-prototype]')?.focus();
+  markRead();
 }
 
 // The frame is made again only for another version or variant, so that an update
@@ -414,7 +426,8 @@ function showThread() {
   const q = question(selected), another = talk.question !== q.id, fresh = q.thread.filter(m => m.unread || (!another && talk.fresh.includes(m.id))).map(m => m.id);
   const locked = isClosed() || Boolean(sending?.threads.includes(q.id)), shows = JSON.stringify([q.thread.map(m => ({ ...m, unread: null })), fresh, added(q.id), locked, looking, lastVersion(q.prototype)?.version]);
   const ids = [...q.thread, ...added(q.id)].map(m => m.id);
-  $('thread-title').textContent = t('thread');
+  // Without its question on screen, the thread says which one it is of.
+  fill('thread-title', h('span', {}, t('thread')), preparing && link(q));
   if (another) {
     $('comment').dataset.key = 'comment';
     for (const name of ['placeholder', 'aria-label']) $('comment').setAttribute(name, t('commentBox'));
@@ -460,7 +473,7 @@ function picture(svg) {
 
 // What is new in a thread is read once its question is on screen.
 function markRead() {
-  if (!over && question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
+  if (!over && !preparing && question(selected).newReply && document.visibilityState === 'visible') post('read', { question: selected });
 }
 document.addEventListener('visibilitychange', () => { if (board) markRead(); });
 
@@ -674,20 +687,44 @@ const nodeAt = target => [...nodes].find(([, { element }]) => element === target
 for (const [event, isOn] of [['pointerover', true], ['pointerleave', false], ['focusin', true], ['focusout', false]]) $('canvas').addEventListener(event, e => light(isOn ? nodeAt(e.target) : null));
 new ResizeObserver(() => { if (over === 'graph') showGraph(); }).observe($('map'));
 
-// ── What the agent is doing ──
+// ── What the agent is doing ── The line under the header moves while it works, and
+// is all that does. Screen readers hear that it works, and not each thing it does.
 function showAgent() {
-  const { working } = board, waits = onItsWay() > 0, ends = board.finishing ? 'finishing' : board.reopening ? 'goingOn' : board.finished ? 'isFinished' : null;
-  const status = board.paused ? t('isPaused') : ends && (board.connected || ends === 'isFinished') ? t(ends) : !board.connected ? t('noAgent') : working ? [t('agentWorking'), working.text].filter(Boolean).join(': ') : t(waits ? 'unread' : board.proposesFinish ? 'proposesFinish' : 'waiting');
-  document.body.classList.toggle('working', Boolean(working));
+  const working = work(), waits = onItsWay() > 0, ends = board.finishing ? 'finishing' : board.reopening ? 'goingOn' : board.finished ? 'isFinished' : null;
+  const status = board.paused ? t('isPaused') : ends && (board.connected || ends === 'isFinished') ? t(ends) : !board.connected ? t('noAgent') : t(working ? 'agentWorking' : waits ? 'unread' : board.proposesFinish ? 'proposesFinish' : 'waiting');
+  $('progress').hidden = !working;
   // Screen readers say it each time it is filled, so only when it changes.
   if ($('status').textContent !== status) $('status').textContent = $('status').title = status;
+  $('doing').textContent = $('doing').title = (!ends && working?.text) || '';
+  showPreparing();
   showClock();
 }
 function showClock() {
-  const seconds = board?.working && Math.max(0, Math.floor((Date.now() - board.working.since) / 1000));
-  $('clock').textContent = board?.working ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
+  const working = work(), seconds = working && Math.max(0, Math.floor((Date.now() - working.since) / 1000));
+  for (const clock of document.querySelectorAll('.clock')) clock.textContent = working ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '';
 }
 setInterval(showClock, 1000);
+
+// With nothing left to answer, what comes next, in the place of the question. It
+// promises a round only if a foreseen question can open.
+function showPreparing() {
+  document.body.classList.toggle('preparing', preparing);
+  $('preparing').hidden = !preparing;
+  if (!preparing) return;
+  const working = work(), foreseen = inState('foreseen').filter(comesTrue), title = t(!working ? 'unread' : foreseen.length ? 'preparing' : 'goingOver');
+  $('preparing').setAttribute('aria-label', title);
+  fill('preparing', h('div', { class: 'column' },
+    h('h2', {}, title),
+    working && h('p', { class: 'doing' }, working.text && h('span', {}, working.text), h('span', { class: 'clock' })),
+    foreseen.length > 0 && h('div', { class: 'coming' }, h('h3', {}, t('foreseen')), h('p', {}, t('foreseenHint')), h('ul', {}, foreseen.map(q => h('li', {}, link(q))))),
+    h('p', {}, t('meanwhile'))));
+}
+// The user opens something in its place.
+function leavePanel() {
+  opened = allSent;
+  preparing = false;
+  showPreparing();
+}
 
 // What to type to the agent: to go on with the grilling, or for one that was split off.
 const resumeCommand = () => commandToType('resume', board.grilling);
@@ -758,6 +795,7 @@ function goTo(id) {
 }
 
 function select(id) {
+  leavePanel();
   goTo(id);
   see(null);
   showQuestion();
@@ -920,10 +958,16 @@ function update(next) {
   for (const id of Object.keys(verdicts)) if (!canJudge(adr(id), verdicts[id])) delete verdicts[id];
   for (const id of Object.keys(asks)) if (!canAsk(assumption(id))) delete asks[id];
   tellServer();
+  // Once the user has sent it all, the panel comes unless they are in a thread, and goes as there is something to answer.
+  const hadPanel = preparing, stayed = opened, hadSent = allSent;
+  allSent = isAllSent();
+  if (allSent !== hadSent) opened = false;
   // Once the question on screen is decided, the next one to answer takes its
   // place, unless the user is in its thread or something there is still seen as new. One that was split off stays, with its command.
-  const talking = () => question(selected).newReply || talk.fresh.length || inBox(selected).text || document.activeElement === $('comment');
-  if (!question(selected) || (was === 'open' && !['open', 'split'].includes(question(selected).state) && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
+  const talking = () => question(selected).newReply || talk.fresh.length || isWriting();
+  if (!question(selected) || (hadPanel ? !allSent && !isWriting() : !stayed && was === 'open' && !['open', 'split'].includes(question(selected).state) && !talking())) goTo((toAnswer()[0] ?? question(selected) ?? board.questions[0]).id);
+  preparing = allSent && board.connected && !board.paused && !opened && (hadPanel || !isWriting());
+  if (preparing) looking = false;
   if (signature() === shown) showAnswer(); else showQuestion();
   showThread();
   showToggle();

@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Fourteen tests
+// requests over HTTP and the agent's commands, with a scripted agent. Seventeen tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -2196,7 +2196,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   await user.until(() => document.querySelector('#clock').textContent >= '0:02');
   assert.equal(await focused(), 'next');
   await ok(['report', grilling], 'Looking for who pays the carrier');
-  await shows('#status', 'Looking for who pays the carrier');
+  await shows('#agent', 'Looking for who pays the carrier');
   assert.match(await stateIn('when'), /agent is on it/);
   assert.equal(await user.read(() => document.querySelector('#own')), null);
 
@@ -2228,7 +2228,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
   assert.match(await stateIn('who'), /^Queued/);
   assert.match(await text('#actions'), /Queued/);
   assert.equal(await user.read(() => [...document.querySelectorAll('.option')].every(option => option.disabled)), true);
-  assert.match(await text('#status'), /Looking for who pays the carrier/);
+  assert.match(await text('#agent'), /Looking for who pays the carrier/);
 
   await ok(['publish', grilling], { send: first.send });
   const second = await ok(['wait', grilling]);
@@ -3100,6 +3100,256 @@ test('in a browser, the user tells a new reply apart from the state of its quest
   await finish(board);
   await user.until(() => document.querySelector('[data-key=go-on]'));
   assert.equal(await link(), 'Questions with a new reply: 1');
+});
+
+// What the user sees of a page: whether something is on screen, what it says, and
+// what moves without end in it.
+const eyes = user => ({
+  sees: selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility({ visibilityProperty: true })), selector),
+  appears: selector => user.until(s => document.querySelector(s)?.checkVisibility({ visibilityProperty: true }), selector),
+  goes: selector => user.until(s => !document.querySelector(s)?.checkVisibility({ visibilityProperty: true }), selector),
+  text: selector => user.read(s => document.querySelector(s)?.textContent, selector),
+  shows: (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part),
+  moving: () => user.read(() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).map(a => a.effect.target.id || a.effect.target.getAttribute('class') || a.effect.target.tagName)),
+});
+const stopServer = async url => process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
+
+test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
+  const board = await begin(), { root, env, ok, url, grilling, page } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, appears, goes, text, shows, moving } = eyes(user);
+  const mark = key => user.read(k => { const icon = document.querySelector(`[data-key="${k}"] [role=img]`); return [icon.ariaLabel, icon.querySelector('path').getAttribute('d')]; }, key);
+  // How an option looks: its colours, its border and whether it has a padlock on screen.
+  const look = key => user.read(k => {
+    const option = document.querySelector(`[data-option=${k}]`), { color, backgroundColor, borderTopColor, borderTopStyle } = getComputedStyle(option);
+    return { color, backgroundColor, border: `${borderTopStyle} ${borderTopColor}`, padlock: Boolean(option.querySelector('.i-locked')?.checkVisibility()) };
+  }, key);
+  // All that a screen reader is told from now on.
+  await user.read(() => {
+    window.said = [];
+    for (const region of document.querySelectorAll('[role=status], [role=alert], [aria-live]')) new MutationObserver(() => window.said.push(region.textContent)).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+
+  assert.equal(await sees('#progress'), false);
+  const free = await look('A');
+  assert.equal(free.padlock, false);
+  await user.click('[data-option=B]');
+  await user.point('h1');
+  const picked = await look('B');
+  await user.click('.send');
+  const first = await ok(['wait', grilling]);
+  await appears('#progress');
+  await page.send([{ question: 'who', option: 'A' }]);
+  await user.until(() => document.querySelector('[data-key=who] .i-queued'));
+  // With nothing left to answer, the question is opened again to look at it.
+  await user.click('[data-key=when]');
+  await appears('[data-option=B]');
+
+  // Nothing else goes on moving, and the one the agent is on isn't marked as the one in the queue.
+  assert.deepEqual(await moving(), ['progress']);
+  const [on, queued] = [await mark('when'), await mark('who')];
+  assert.match(on[0], /agent is on it/);
+  assert.match(queued[0], /^Queued/);
+  assert.notEqual(on[1], queued[1]);
+  const line = await user.read(() => { const { top, width } = document.querySelector('#progress').getBoundingClientRect(); return { top, width, header: document.querySelector('body > header').getBoundingClientRect().bottom, page: innerWidth }; });
+  assert.ok(Math.abs(line.top - line.header) < 4, `the line is at ${line.top}, and the header ends at ${line.header}`);
+  assert.equal(line.width, line.page);
+  for (const view of ['decisions', 'graph']) {
+    await user.click(`#to-${view}`);
+    await appears(`#${view}`);
+    assert.equal(await sees('#progress'), true);
+    assert.deepEqual(await moving(), ['progress']);
+  }
+  assert.deepEqual([await mark('node-when'), await mark('node-who')], [on, queued]);
+  await user.press('Escape');
+
+  // The one sent stands out as when it was picked, and the rest don't look like ones that can be.
+  assert.deepEqual(await look('B'), picked);
+  const locked = await look('A');
+  assert.equal(locked.padlock, true);
+  for (const part of ['color', 'border']) assert.notEqual(locked[part], free[part]);
+
+  // What the agent is doing is on screen, and a screen reader hears only once that it works.
+  for (const doing of ['Looking for who pays', 'Reading the orders']) {
+    await ok(['report', grilling], doing);
+    await shows('#agent', doing);
+  }
+  assert.deepEqual((await user.read(() => window.said)).filter(said => /working|Looking|Reading/.test(said)), ['The agent is working']);
+
+  await user.reduceMotion();
+  assert.deepEqual(await moving(), []);
+  assert.equal(await sees('#progress'), true);
+  const still = await user.read(() => { const { width, transform, backgroundColor } = getComputedStyle(document.querySelector('#progress'), '::before'); return { width: parseFloat(width), transform, backgroundColor }; });
+  assert.deepEqual([still.width, still.transform], [line.width, 'none']);
+  assert.notEqual(still.backgroundColor, 'rgba(0, 0, 0, 0)');
+
+  // It goes as the agent finishes, and when the user pauses or the agent is lost halfway.
+  await ok(['publish', grilling], { send: first.send });
+  await goes('#progress');
+  await shows('#status', "hasn't read");
+  await user.until(() => document.querySelector('[data-key=when] .i-decided'));
+  assert.deepEqual(await look('B'), picked);
+  assert.equal((await look('A')).padlock, true);
+  const second = await ok(['wait', grilling]);
+  await appears('#progress');
+  await page.pause();
+  await goes('#progress');
+  assert.equal(await text('#clock'), '');
+  await ok(['open', grilling]);
+  assert.deepEqual(await ok(['wait', grilling]), second);
+  await appears('#progress');
+  await stopServer(url);
+  await appears('#lost');
+  assert.equal(await sees('#progress'), false);
+});
+
+test('in a browser, a panel says what comes next once nothing is left to answer, and gives way to the next round', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [when, who, lost, { id: 'claim', title: 'How is it <b>claimed</b>?', dependsOn: ['lost'] }, { id: 'mails', title: 'What mails go out?', dependsOn: ['who'] }] });
+  const { root, ok, url, grilling } = board, user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, appears, goes, text, shows } = eyes(user);
+  const foreseen = () => user.read(() => [...document.querySelectorAll('#preparing li')].map(one => one.textContent));
+
+  // While one question is left, even answered and not sent, the user goes on with it.
+  await user.click('[data-option=B]');
+  await user.click('.send');
+  const first = await ok(['wait', grilling]);
+  await shows('#status', 'The agent is working');
+  assert.equal(await sees('#preparing'), false);
+  await user.click('[data-key=who]');
+  await user.click('[data-key=move]');
+  await shows('#footer', 'Nothing left to answer');
+  assert.equal(await sees('#preparing'), false);
+
+  // With it sent too, the panel takes its place. What waits for a deferred question isn't coming.
+  await user.click('.send');
+  await appears('#preparing');
+  assert.deepEqual([await sees('main'), await sees('#list'), await sees('aside'), await sees('footer')], [false, true, true, true]);
+  assert.equal(await text('#preparing h2'), 'The agent is preparing the next round');
+  assert.deepEqual(await foreseen(), ['Q3 Who claims a lost parcel?', 'Q4 How is it <b>claimed</b>?']);
+  await ok(['report', grilling], 'Looking for who pays the carrier');
+  await shows('#preparing', 'Looking for who pays the carrier');
+  const at = await text('#preparing .clock');
+  assert.match(at, /^\d:\d\d$/);
+  await user.until(before => document.querySelector('#preparing .clock').textContent > before, at);
+
+  // The thread says which question it is of, and goes on taking comments.
+  assert.match(await text('#thread-title'), /Q2 Who can ask for a return\?/);
+  await user.click('#comment');
+  await user.type('Ask me again later');
+  await user.click('[data-key=send-only]');
+  await user.until(() => document.querySelector('#thread .by-user'));
+  assert.equal(await sees('#preparing'), true);
+  // The other views are still there, and so is the panel after them.
+  await user.click('#to-decisions');
+  await appears('#decisions');
+  assert.equal(await sees('#preparing'), false);
+  await user.click('[data-key=back]');
+  await appears('#preparing');
+
+  // A question opened from any of them shows in its place, and stays there when the round arrives.
+  await user.click('#thread-title .link');
+  await goes('#preparing');
+  await shows('.number', 'Q2');
+  await user.click('#to-graph');
+  await user.click('[data-key=node-when]');
+  assert.deepEqual([await sees('main'), await sees('#preparing')], [true, false]);
+  await ok(['publish', grilling], { send: first.send });
+  await user.until(() => document.querySelector('[data-key=when] .i-decided'));
+  await shows('#footer', 'Unanswered: 1');
+  assert.match(await text('.number'), /^Q1/);
+  assert.equal(await text('#thread-title'), 'Thread');
+
+  // Left alone, the panel gives way to the first question by itself, and a reply in the thread beside it stays unread.
+  await user.click('[data-key=lost]');
+  await user.click('[data-option=A]:enabled');
+  await user.click('[data-key=who]');
+  await user.click('.send');
+  await appears('#preparing');
+  const second = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { replies: [{ question: 'who', text: 'I will.' }] });
+  await shows('#thread', 'I will.');
+  await ok(['publish', grilling], { send: second.send, questions: [{ id: 'claim', ...choice('A', 'By email', 'By phone') }] });
+  await goes('#preparing');
+  assert.equal(await sees('main'), true);
+  assert.match(await text('.number'), /^Q4/);
+  await shows('#footer', 'Questions with a new reply: 1');
+
+  // With none foreseen that can open, it promises no other round.
+  await user.click('[data-option=A]');
+  await user.click('.send');
+  await appears('#preparing');
+  const third = await ok(['wait', grilling]);
+  await shows('#preparing h2', 'The agent is going over your answers');
+  assert.doesNotMatch(await text('#preparing'), /round/i);
+  assert.deepEqual(await foreseen(), []);
+
+  // Whoever is writing in the thread as the round arrives goes on there.
+  await user.click('#comment');
+  await user.type('By Fri');
+  await ok(['publish', grilling], { send: third.send, questions: [{ id: 'photo', title: 'Is a photo enough?', ...choice('A', 'Yes', 'No') }] });
+  await goes('#preparing');
+  await user.type('day');
+  assert.deepEqual(await user.read(() => [document.activeElement.id, document.activeElement.value]), ['comment', 'By Friday']);
+  assert.match(await text('.number'), /^Q4/);
+});
+
+test('in a browser, the panel is not there while the user writes in the thread, nor with no agent, paused or finishing', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [form, name] }), { root, env, ok, url, grilling, page } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, appears, goes, text, shows } = eyes(user);
+  const onQuestion = async () => assert.deepEqual([await sees('#preparing'), await sees('main')], [false, true]);
+
+  // It comes with an answer, even with a prototype to build too, and gives way to that question as it is open again.
+  await page.send([{ question: 'form', build: true }, { question: 'name', option: 'A' }]);
+  await appears('#preparing');
+  const built = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send: built.send, prototypes: [{ question: 'form', file: draw(board, 'One page'), variants, note: 'Both forms.' }] });
+  await goes('#preparing');
+  assert.match(await text('.number'), /^Q1/);
+  // What the user asks of a prototype answers nothing.
+  await page.send([{ question: 'form', discard: true }]);
+  await user.until(() => document.querySelector('[data-key=form] .i-queued'));
+  await onQuestion();
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+  await user.until(() => document.querySelector('#own'));
+
+  // The last answer goes from another tab while the user writes here.
+  await user.click('#comment');
+  await user.type('And on a phone?');
+  await page.send([{ question: 'form', option: 'A' }]);
+  await user.until(() => document.querySelector('[data-key=form] .i-queued'));
+  await onQuestion();
+  await user.click('[data-key=send-only]');
+  await appears('#preparing');
+
+  // Paused, or without an agent, the question is back, and with it so is the panel.
+  await page.pause();
+  await appears('#lost');
+  await onQuestion();
+  await ok(['open', grilling]);
+  await appears('#preparing');
+  await stopServer(url);
+  await shows('#status', 'No agent is connected');
+  await onQuestion();
+  // It doesn't take the place of a question opened meanwhile.
+  await user.click('[data-key=name]');
+  await ok(['open', grilling]);
+  const last = await ok(['wait', grilling]);
+  await appears('#progress');
+  await onQuestion();
+
+  await ok(['publish', grilling], { send: last.send, replies: [{ question: 'form', text: 'There too.' }] });
+  await goes('#progress');
+  await user.click('[data-key=to-end]');
+  await user.click('[data-key=finish]');
+  await ok(['wait', grilling]);
+  await shows('#status', 'Finishing the grilling');
+  await user.press('Escape');
+  await appears('main');
+  assert.equal(await sees('#preparing'), false);
 });
 
 // The graph as the user sees it once it stops moving: what each node says and, by
