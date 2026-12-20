@@ -91,10 +91,10 @@ Some questions open a subject apart, or need someone else. Take one to a grillin
 
 ## Pausing and finishing
 
-Only you pause or finish. **Pause or finish** in the footer, called **Review and finish** once no question is open, opens a review of what you decided, what the agent took as given without asking, the ADRs you haven't approved and what is still open. You can turn anything the agent took as given into a question. From there, the footer has:
+Only you pause or finish. **Pause or finish** in the footer, called **Review and finish** once no question is open or while the grilling is paused, opens a review of what you decided, what the agent took as given without asking, the ADRs you haven't approved and what is still open. You can turn anything the agent took as given into a question. From there, the footer has:
 
 - **Back**, to return to the questions. Escape does the same.
-- **Pause**, to go on another day. Nothing changes, and `/grill-board <name>` resumes it.
+- **Pause**, to go on another day, unless it is already paused. Nothing changes, and `/grill-board <name>` resumes it.
 - **Finish**, when you are done. Questions still open become deferred: the button says how many, and the review warns you if any of them is key. You can open a finished grilling again later.
 
 While you have something prepared, **Send all** takes the place of **Finish**: send it or undo it first. Then the agent has to handle what you sent before you can finish, and the review says so.

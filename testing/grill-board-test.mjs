@@ -3212,6 +3212,7 @@ test('in a browser, the footer offers what can be done with the grilling at each
   await ends('*Review and finish');
   await user.click('[data-key=to-end]');
   await ends('Back', '*Grilling paused, off');
+  await onlySays('Review and finish');
   await user.click('[data-key=ask-abroad]');
   await user.click('[data-key=leave-end]');
   await ends('Review and finish', '*Grilling paused, off');
@@ -3224,6 +3225,8 @@ test('in a browser, the footer offers what can be done with the grilling at each
   await page.pause();
   await done;
   await ends('Review and finish', '*Grilling paused, off');
+  await user.click('[data-key=to-end]');
+  assert.equal(await user.read(() => document.querySelector('.ending').textContent), 'Still open: 1. If you finish now, they are deferred and stay undecided.');
 });
 
 test('in a browser, a double click never finishes the grilling, and all of it can be done with the keyboard', { skip: noBrowser }, async t => {
@@ -3297,8 +3300,17 @@ test('in a browser, a double click never finishes the grilling, and all of it ca
   await ok(['publish', grilling], { send: (await waiting).send, questions: [{ id: 'stock', title: 'Is there a screen?', ...choice('A', 'Yes', 'No') }] });
   await user.press('Escape');
   await user.click('[data-option=A]');
+  await user.click('#comment');
+  await user.type('Which one?');
   await user.click('[data-key=review]');
-  await user.read(() => document.querySelector('[data-key=undo-q-stock]').focus());
+  const undo = () => user.read(() => document.querySelector('#review .undo').focus());
+  await undo();
+  await user.press('Escape');
+  assert.equal(await focused(), 'review');
+  await user.press('Enter');
+  await undo();
+  await user.press('Enter');
+  assert.match(await focused(), /^undo-c-/);
   await user.press('Enter');
   assert.equal(await focused(), 'to-end');
 
@@ -3321,7 +3333,12 @@ test('in a browser, a double click never finishes the grilling, and all of it ca
   await ends('Back', '*Go on with this grilling');
   await tabTo('go-on');
   await user.press('Enter');
-  assert.equal((await waiting).reopen, true);
+  const again = await waiting;
+  assert.equal(again.reopen, true);
+  await user.read(() => document.querySelector('#decisions').focus());
+  await ok(['publish', grilling], { send: again.send });
+  await ends('Pause or finish', '*Send all, off');
+  assert.equal(await focused(), 'to-end');
 });
 
 test('the page says what can be done with the grilling in Spanish too', async () => {

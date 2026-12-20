@@ -166,6 +166,7 @@
   "proposesFinish": "The agent proposes finishing, and only you can do it",
   "nothingOpen": "Nothing is open. Before you finish, check that this is what you agreed on.",
   "openNow": "Still open: {n}. To go on another day, pause: nothing changes. If you finish now, they are deferred and stay undecided.",
+  "openPaused": "Still open: {n}. If you finish now, they are deferred and stay undecided.",
   "keyOpen": "Key ones still open: {n}. Without them, the spec would have important gaps.",
   "unsentFirst": "Prepared and not sent: {n}. Send it or undo it before you finish.",
   "handledFirst": "To finish, wait until the agent has handled what you sent.",

@@ -166,6 +166,7 @@
   "proposesFinish": "El agente propone terminar, y solo tú puedes hacerlo",
   "nothingOpen": "No queda nada abierto. Antes de terminar, comprueba que esto es lo que habéis acordado.",
   "openNow": "Siguen abiertas: {n}. Para seguir otro día, pausa: no cambia nada. Si terminas ahora, pasan a aplazadas y quedan sin decidir.",
+  "openPaused": "Siguen abiertas: {n}. Si terminas ahora, pasan a aplazadas y quedan sin decidir.",
   "keyOpen": "Claves que siguen abiertas: {n}. Sin ellas, la spec tendría huecos importantes.",
   "unsentFirst": "Preparado y sin enviar: {n}. Envíalo o deshazlo antes de terminar.",
   "handledFirst": "Para terminar, espera a que el agente haya atendido lo que has enviado.",

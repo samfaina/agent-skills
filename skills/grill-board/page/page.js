@@ -150,17 +150,23 @@ function repliesIn(questions) {
   return n > 0 && h('span', { class: 'replies', title: label }, icon('replied', label), h('span', { 'aria-hidden': 'true' }, n));
 }
 
-// Fills a part of the page again without losing the focus inside it. If what had
-// it is gone, it goes in the footer to the first button at its end and, in what
-// there is to review, to another about the same thing, such as the one that undoes it.
+// What takes the focus, in some parts of the page, when what had it is gone: the
+// first button at the end of the footer, another one about the same term, ADR or
+// assumption, such as the one that undoes it, or the next thing to undo.
 const firstEnd = () => $('footer').querySelector('.ends button');
+const aboutWhat = key => key.match(/-.*/)?.[0] ?? key;
+const INSTEAD = {
+  footer: firstEnd,
+  decisions: (keyed, gone) => keyed.find(e => aboutWhat(e.dataset.key) === aboutWhat(gone)),
+  review: () => $('review').querySelector('.undo'),
+};
+// Fills a part of the page again without losing the focus inside it.
 function fill(id, ...children) {
   const focused = $(id).contains(document.activeElement) && document.activeElement.dataset.key;
   $(id).replaceChildren(...children.flat().filter(Boolean));
   if (!focused) return;
-  const keyed = [...$(id).querySelectorAll('[data-key]')], about = key => key.slice(key.indexOf('-'));
-  const next = keyed.find(e => e.dataset.key === focused) ?? (id === 'footer' ? firstEnd() : id === 'decisions' ? keyed.find(e => about(e.dataset.key) === about(focused)) : null);
-  next?.focus({ preventScroll: true });
+  const keyed = [...$(id).querySelectorAll('[data-key]')];
+  (keyed.find(e => e.dataset.key === focused) ?? INSTEAD[id]?.(keyed, focused))?.focus({ preventScroll: true });
 }
 
 // ── The list ── Rounds in order and, apart, what can't be asked yet and what was
@@ -586,7 +592,7 @@ function ending() {
   if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t(inState('split').length ? 'finishedSplit' : 'finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
   if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), t(board.finishing)));
   return h('div', { class: 'ending' },
-    h('p', {}, open ? t('openNow', { n: open }) : t('nothingOpen')),
+    h('p', {}, open ? t(board.paused ? 'openPaused' : 'openNow', { n: open }) : t('nothingOpen')),
     key > 0 && h('p', { class: 'warning' }, t('keyOpen', { n: key })),
     first && h('p', { class: 'warning' }, first));
 }
@@ -793,21 +799,22 @@ function showLost() {
 // sees what is prepared, so all of it changes together.
 
 // A button at the end of the footer. One comes in the place of another, so the second
-// click of a double click does nothing. One that isn't ready says why, and isn't
-// disabled for the browser, which would take the focus off it.
+// click of a double click does nothing. One that isn't ready says why, in its name or its
+// title, unless it is only while something is being sent. It isn't disabled for the
+// browser, which would take the focus off it.
 const endButton = (key, name, act, { main = false, ready = true, why = null } = {}) =>
   h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), onclick: e => { if (ready && e.detail < 2) act(); } }, name);
 
 // What the user can do with the whole grilling now, with the main one last.
-function ends() {
+function footerButtons() {
   const n = toSend(), open = inState('open').length, inReview = over === 'end';
-  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null)) : null;
-  const toEnd = main => endButton('to-end', endName(), () => see('end'), { main });
-  if (board.finished) return [first ?? toEnd(false), endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: board.connected && !sending && !board.reopening, why: board.connected ? t('goingOn') : away() })];
-  if (board.finishing) return [first ?? toEnd(false)];
+  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null))
+    : endButton('to-end', endName(), () => see('end'), { main: !n && !open && !isClosed() });
+  if (board.finished) return [first, endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: board.connected && !sending && !board.reopening, why: board.connected ? t('goingOn') : away() })];
+  if (board.finishing) return [first];
   const toPause = inReview && !board.paused && endButton('pause', t('pause'), pause);
-  if (n || (open && !inReview)) return [first ?? toEnd(false), toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { main: true, ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
-  if (!inReview) return [toEnd(true)];
+  if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { main: true, ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
+  if (!inReview) return [first];
   return [first, toPause, endButton('finish', !board.connected ? away() : open ? t('finishDeferring', { n: open }) : t('finish'), () => end({ finish: true }), { main: true, ready: canSend() && !beforeFinish(), why: beforeFinish() })];
 }
 
@@ -821,9 +828,9 @@ function showSend() {
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isClosed() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
     replied.length > 0 && h('button', { class: 'link replies', 'data-key': 'new-reply', onclick: () => select(replied[0].id) }, icon('replied'), t('newReplies', { n: replied.length })),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
-    h('div', { class: 'ends' }, ends()));
-  // With nothing left in it, it goes, and leaves the focus on the footer.
-  if (!reviewing && $('review').contains(document.activeElement)) firstEnd().focus();
+    h('div', { class: 'ends' }, footerButtons()));
+  // As it goes, it leaves the focus on what opens it or, with nothing left in it, on the first button.
+  if (!reviewing && $('review').contains(document.activeElement)) ($('footer').querySelector('[data-key=review]') ?? firstEnd()).focus();
   $('review').hidden = !reviewing;
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
@@ -1030,7 +1037,7 @@ async function pause() {
 function update(next) {
   const first = !board, was = !first && question(selected)?.state, hadToAnswer = !first && board.questions.some(answerable), hadPanel = panelOn;
   // Once it goes on, the question is back on screen.
-  if (board?.finished && !next.finished && over === 'end') over = null;
+  if (board?.finished && !next.finished && over === 'end') see(null);
   board = next;
   document.documentElement.lang = board.language;
   document.documentElement.dir = new Intl.Locale(board.language).getTextInfo?.().direction ?? 'ltr';
