@@ -160,10 +160,13 @@
   "pauseOrFinish": "Pausar o terminar",
   "finish": "Terminar",
   "finishDeferring": "Terminar y aplazar: {n}",
+  "reviewAndFinish": "Revisar y terminar",
+  "leaveReview": "Volver",
   "pause": "Pausar",
   "proposesFinish": "El agente propone terminar, y solo tú puedes hacerlo",
   "nothingOpen": "No queda nada abierto. Antes de terminar, comprueba que esto es lo que habéis acordado.",
   "openNow": "Siguen abiertas: {n}. Para seguir otro día, pausa: no cambia nada. Si terminas ahora, pasan a aplazadas y quedan sin decidir.",
+  "openPaused": "Siguen abiertas: {n}. Si terminas ahora, pasan a aplazadas y quedan sin decidir.",
   "keyOpen": "Claves que siguen abiertas: {n}. Sin ellas, la spec tendría huecos importantes.",
   "unsentFirst": "Preparado y sin enviar: {n}. Envíalo o deshazlo antes de terminar.",
   "handledFirst": "Para terminar, espera a que el agente haya atendido lo que has enviado.",
@@ -185,5 +188,6 @@
   "goOnHint": "Si sigues con él, solo se vuelven a abrir las preguntas que se aplazaron al terminar.",
   "goingOn": "Abriendo otra vez el grilling",
   "sendAll": "Enviar todo",
+  "nothingToSend": "Todavía no hay nada preparado para enviar",
   "sendFailed": "No se ha podido enviar. Todo sigue aquí: vuelve a intentarlo"
 }

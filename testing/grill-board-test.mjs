@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Twenty-three tests
+// requests over HTTP and the agent's commands, with a scripted agent. Twenty-five tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -3049,7 +3049,7 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   await shows('#decisions', 'Still open: 2');
   await shows('#decisions', 'Key ones still open: 1');
   await shows('#decisions', 'Prepared and not sent: 1');
-  assert.equal(await off('finish'), 'true');
+  assert.deepEqual(await buttons(), ['Back', 'Pause', 'Send all']);
   await user.click('[data-key=pause]');
   assert.deepEqual(await waiting, { paused: true });
   await user.until(() => document.querySelector('#lost.paused')?.checkVisibility());
@@ -3073,7 +3073,7 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   await user.click('[data-key=undo-q-when]');
   await shows('#decisions', 'Prepared and not sent: 1');
   await user.click('[data-key=undo-q-who]');
-  await user.until(() => document.querySelector('[data-key=finish]').ariaDisabled === 'false');
+  await user.until(() => document.querySelector('[data-key=finish]')?.ariaDisabled === 'false');
   for (const [id, key] of [['who', 'A'], ['when', 'B']]) {
     await user.click(`[data-key=${id}]`);
     await user.click(`[data-option=${key}]`);
@@ -3115,9 +3115,12 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   await shows('#decisions h2', 'Grilling finished');
   await shows('#decisions', '/to-spec');
   assert.deepEqual([await sees('#lost'), await sees('[data-key=ask-stock]'), await sees('[data-key=approve-scan]')], [false, false, false]);
+  assert.deepEqual(await buttons(), ['Back', 'Go on with this grilling']);
+  await user.click('[data-key=leave-end]');
   assert.deepEqual(await buttons(), ['Grilling finished', 'Go on with this grilling']);
+  await user.click('[data-key=to-end]');
 
-  // Going on opens again what finishing deferred. With nothing open, the button only finishes.
+  // Going on opens again what finishing deferred.
   assert.equal(await off('go-on'), 'true');
   waiting = ok(['wait', grilling]);
   await user.until(() => document.querySelector('[data-key=go-on]').ariaDisabled === 'false');
@@ -3134,7 +3137,213 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   await user.click('[data-key=send]');
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, proposeFinish: true });
   await shows('#status', 'The agent proposes finishing');
-  assert.deepEqual(await buttons(), ['Finish', 'Send all']);
+  assert.deepEqual(await buttons(), ['Review and finish']);
+});
+
+test('in a browser, the footer offers what can be done with the grilling at each moment, and nothing else', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [when, who] }), { root, run, ok, url, grilling, page } = board;
+  await ok(['publish', grilling], { assumptions: [abroad] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows } = eyes(user), ends = (...wanted) => endsAre(user, ...wanted);
+  // The agent replies to every comment, and has nothing else to say.
+  const handle = async (waiting, published) => {
+    const { send, comments } = await waiting;
+    await ok(['publish', grilling], { send, replies: comments.map(c => ({ question: c.question, text: 'Noted' })), ...published });
+  };
+  const why = key => user.read(k => document.querySelector(`[data-key=${k}]`).title, key);
+  // Above what there is to review, only the summary.
+  const onlySays = async title => assert.deepEqual(await user.read(() => [document.querySelector('#decisions h2').textContent, document.querySelectorAll('#decisions header button').length]), [title, 0]);
+
+  // With questions open, sending is in sight even with nothing to send, and finishing is only in the review.
+  let waiting = ok(['wait', grilling]);
+  await ends('Pause or finish', '*Send all, off');
+  assert.equal(await why('send'), 'Nothing is prepared to send yet');
+  await user.click('[data-key=to-end]');
+  await ends('Back', 'Pause', '*Finish and defer: 2');
+  await onlySays('Pause or finish');
+  await user.click('[data-key=ask-abroad]');
+  await ends('Back', 'Pause', '*Send all');
+  await user.click('[data-key=undo-abroad]');
+  await ends('Back', 'Pause', '*Finish and defer: 2');
+  await user.click('[data-key=leave-end]');
+  for (const id of ['when', 'who']) {
+    await user.click(`[data-key=${id}]`);
+    await user.click('[data-option=A]');
+  }
+  await ends('Pause or finish', '*Send all');
+  await user.click('[data-key=send]');
+  await handle(waiting);
+
+  // With none open, sending is there only once something is prepared, in any view.
+  await ends('*Review and finish');
+  waiting = ok(['wait', grilling]);
+  await user.click('#comment');
+  await user.type('a');
+  await ends('Review and finish', '*Send all');
+  await user.press('Backspace');
+  await ends('*Review and finish');
+  await user.type('And at weekends?');
+  await user.click('#to-graph');
+  await ends('Review and finish', '*Send all');
+  await user.click('[data-key=to-end]');
+  await ends('Back', 'Pause', '*Send all');
+  await onlySays('Review and finish');
+  await shows('.ending .warning', 'Prepared and not sent: 1');
+  await user.click('[data-key=send]');
+  await ends('Back', 'Pause', '*Finish, off');
+  await shows('.ending .warning', 'wait until the agent has handled');
+  await handle(waiting);
+
+  // With no agent, what can't be used says why, and the rest goes on.
+  const agent = await listen(run, grilling);
+  await ends('Back', 'Pause', '*Finish');
+  agent.kill();
+  await ends('Back', 'Pause', '*No agent is connected, off');
+  await user.click('[data-key=leave-end]');
+  await ends('*Review and finish');
+
+  // Paused, it can't be paused again.
+  waiting = ok(['wait', grilling]);
+  await user.until(() => !document.querySelector('#lost').checkVisibility());
+  await user.click('[data-key=to-end]');
+  await user.click('[data-key=pause]');
+  assert.deepEqual(await waiting, { paused: true });
+  await ends('*Review and finish');
+  await user.click('[data-key=to-end]');
+  await ends('Back', '*Grilling paused, off');
+  await onlySays('Review and finish');
+  await user.click('[data-key=ask-abroad]');
+  await user.click('[data-key=leave-end]');
+  await ends('Review and finish', '*Grilling paused, off');
+  waiting = ok(['wait', grilling]);
+  await ends('Review and finish', '*Send all');
+  await user.click('[data-key=send]');
+  await handle(waiting, { questions: [askAbroad] });
+  await ends('Pause or finish', '*Send all, off');
+  const { done } = await listen(run, grilling);
+  await page.pause();
+  await done;
+  await ends('Review and finish', '*Grilling paused, off');
+  await user.click('[data-key=to-end]');
+  assert.equal(await user.read(() => document.querySelector('.ending').textContent), 'Still open: 1. If you finish now, they are deferred and stay undecided.');
+});
+
+test('in a browser, a double click never finishes the grilling, and all of it can be done with the keyboard', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [when] }), { root, ok, url, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }], { assumptions: [abroad, stock], proposeFinish: true });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows } = eyes(user), ends = (...wanted) => endsAre(user, ...wanted);
+  const focused = () => user.read(() => document.activeElement.dataset.key ?? document.activeElement.id);
+  const focusOn = key => user.until(k => (document.activeElement.dataset.key ?? document.activeElement.id) === k, key);
+  async function tabTo(key) {
+    for (let i = 0; await focused() !== key; i++) {
+      assert.ok(i < 60, `Tab never came to ${key}`);
+      await user.press('Tab');
+    }
+  }
+  async function goesOn() {
+    await sleep(300);
+    assert.deepEqual([page.board.finished, page.board.finishing, page.board.paused], [false, null, false]);
+  }
+
+  // Where what opens the review was come what finishes, at its end, and what pauses.
+  let waiting = ok(['wait', grilling]);
+  await ends('*Review and finish');
+  for (const across of [0.9, 0.1]) {
+    await user.click('[data-key=to-end]', { times: 3, across });
+    await ends('Back', 'Pause', '*Finish');
+    await goesOn();
+    await user.press('Escape');
+  }
+  await user.click('[data-key=to-end]');
+  // And where what sends was.
+  await user.click('[data-key=ask-abroad]');
+  await user.click('[data-key=send]', { times: 3 });
+  await ends('Back', 'Pause', '*Finish, off');
+  await ok(['publish', grilling], { send: (await waiting).send, questions: [askAbroad] });
+  await ends('Back', 'Pause', '*Finish and defer: 1');
+  await goesOn();
+  await user.press('Escape');
+  await user.click('[data-option=A]');
+  waiting = ok(['wait', grilling]);
+  await user.click('[data-key=send]', { times: 2 });
+  await ok(['publish', grilling], { send: (await waiting).send });
+  await ends('*Review and finish');
+  await focusOn('to-end');
+
+  // The review takes the focus, so the same key again does nothing, and leaving it gives it back.
+  waiting = ok(['wait', grilling]);
+  await user.press('Enter', 3);
+  await ends('Back', 'Pause', '*Finish');
+  assert.equal(await focused(), 'decisions');
+  await goesOn();
+  await user.press('Escape');
+  assert.equal(await focused(), 'to-end');
+  await user.press('Enter');
+  await tabTo('leave-end');
+  await user.press('Enter');
+  assert.equal(await focused(), 'to-end');
+  await user.press('Enter');
+
+  // A button that goes leaves the focus on the one that comes, or on the first that stays.
+  await tabTo('ask-stock');
+  await user.press('Enter');
+  assert.equal(await focused(), 'undo-stock');
+  await user.press('Enter');
+  assert.equal(await focused(), 'ask-stock');
+  await user.press('Enter');
+  await tabTo('send');
+  await user.press('Enter');
+  await focusOn('leave-end');
+  await ok(['publish', grilling], { send: (await waiting).send, questions: [{ id: 'stock', title: 'Is there a screen?', ...choice('A', 'Yes', 'No') }] });
+  await user.press('Escape');
+  await user.click('[data-option=A]');
+  await user.click('#comment');
+  await user.type('Which one?');
+  await user.click('[data-key=review]');
+  const undo = () => user.read(() => document.querySelector('#review .undo').focus());
+  await undo();
+  await user.press('Escape');
+  assert.equal(await focused(), 'review');
+  await user.press('Enter');
+  await undo();
+  await user.press('Enter');
+  assert.match(await focused(), /^undo-c-/);
+  await user.press('Enter');
+  assert.equal(await focused(), 'to-end');
+
+  // It finishes, is seen as it ended and goes on, all from the same place.
+  waiting = ok(['wait', grilling]);
+  await user.press('Enter');
+  await ends('Back', 'Pause', '*Finish and defer: 1');
+  await tabTo('finish');
+  await user.press('Enter');
+  const last = await waiting;
+  assert.equal(last.finish, true);
+  await ends('Back');
+  await focusOn('leave-end');
+  await user.press('Enter');
+  await ends('Finishing the grilling');
+  await user.press('Enter');
+  await ok(['publish', grilling], { send: last.send });
+  await shows('#decisions h2', 'Grilling finished');
+  waiting = ok(['wait', grilling]);
+  await ends('Back', '*Go on with this grilling');
+  await tabTo('go-on');
+  await user.press('Enter');
+  const again = await waiting;
+  assert.equal(again.reopen, true);
+  await user.read(() => document.querySelector('#decisions').focus());
+  await ok(['publish', grilling], { send: again.send });
+  await ends('Pause or finish', '*Send all, off');
+  assert.equal(await focused(), 'to-end');
+});
+
+test('the page says what can be done with the grilling in Spanish too', async () => {
+  const { page } = await begin({ ...returns, language: 'es' }), { reviewAndFinish, leaveReview, nothingToSend } = page.board.texts;
+  assert.deepEqual([reviewAndFinish, leaveReview, nothingToSend], ['Revisar y terminar', 'Volver', 'Todavía no hay nada preparado para enviar']);
 });
 
 test('in a browser, the user takes a question to a grilling of its own, and the new one shows what it starts from', { skip: noBrowser }, async t => {
@@ -3301,6 +3510,8 @@ const eyes = user => ({
   shows: (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part),
   moving: () => user.read(() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).map(a => a.effect.target.id || a.effect.target.getAttribute('class') || a.effect.target.tagName)),
 });
+// The buttons at the end of the footer come to be these, with a star on the main one and "off" on one that can't be used yet.
+const endsAre = (user, ...wanted) => user.until(w => JSON.stringify([...document.querySelectorAll('#footer .ends button')].map(b => `${b.classList.contains('send') ? '*' : ''}${b.textContent}${b.ariaDisabled === 'true' ? ', off' : ''}`)) === JSON.stringify(w), wanted);
 const stopServer = async url => process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
 
 test('in a browser, the user qualifies an option in their own words, and sees what the text is', { skip: noBrowser }, async t => {
