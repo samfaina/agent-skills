@@ -20,6 +20,17 @@ export const hasNone = prototype => !prototype || prototype.state === 'discarded
 export const lastVersion = prototype => prototype?.state === 'shown' ? prototype.versions.at(-1) : null;
 export const accepted = (prototype, { accept, version }) => prototype?.versions[version - 1]?.variants.find(v => v.key === accept);
 export const isAboutPrototype = answer => Boolean(answer?.build || answer?.discard);
+// Whether it decides its question.
+export const isAnswer = answer => Boolean(answer?.option ?? answer?.text ?? answer?.accept);
+
+// An answer that decides its question, in words: the option picked with what the
+// user wrote to qualify it, the variant accepted, or what they wrote alone.
+export function inWords({ options, prototype }, answer) {
+  if (answer.accept) return accepted(prototype, answer).title;
+  if (!answer.option) return answer.text;
+  const { title } = options.find(o => o.key === answer.option);
+  return answer.text ? `${title} (${answer.text.trim()})` : title;
+}
 
 // Whether a question is still to be decided in this grilling, now or later.
 export const isLeft = state => ['open', 'deferred', 'foreseen'].includes(state);

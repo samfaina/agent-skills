@@ -2,7 +2,7 @@
 // here, so neither the page nor the agent can break them.
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { accepted, fits, hasNone, isAbout, isAboutPrototype, isLeft, lastVersion } from './page/drafts.mjs';
+import { accepted, fits, hasNone, inWords, isAbout, isAboutPrototype, isAnswer, isLeft, lastVersion } from './page/drafts.mjs';
 
 // A change the rules don't allow. Its message is for whoever asked for it.
 export class Refused extends Error {}
@@ -210,20 +210,20 @@ function sendEnd(record, { finish, reopen, ...rest }) {
 const changedByEnd = (record, { finish, reopen }) => record.questions.filter(q => finish ? stateOf(q) === 'open' : reopen && q.deferred === 'finish');
 
 function readAnswer({ id, options }, { option, text, defer, reopen, split, with: joined, build, inPage, discard, accept, version }) {
-  if ([option, text, defer, reopen, split, build, discard, accept].filter(given => given !== undefined).length === 1) {
+  // An option and a text go together: the text qualifies the option.
+  if ([option ?? text, defer, reopen, split, build, discard, accept].filter(given => given !== undefined).length === 1) {
     if (defer === true) return { defer };
     if (reopen === true) return { reopen };
     if (split === true) return { split, ...(joined !== undefined && { with: joined }) };
     if (build === true) return { build, ...(inPage === true && { inPage }) };
     if (discard === true) return { discard };
     if (isText(accept)) return { accept, version };
-    if (options.some(o => o.key === option)) return { option };
-    if (isText(text)) return { text: text.trim() };
+    const own = isText(text) && { text: text.trim() };
+    if (options.some(o => o.key === option) && (own || text === undefined)) return { option, ...own };
+    if (option === undefined && own) return own;
   }
-  refuse(`Question "${id}" needs one of its options, a variant of its prototype, a text, or to be deferred, reopened or split off.`);
+  refuse(`Question "${id}" needs one of its options, with or without a text, a variant of its prototype, a text alone, or to be deferred, reopened or split off.`);
 }
-
-const words = ({ options, prototype }, answer) => answer.option ? options.find(o => o.key === answer.option).title : answer.accept ? accepted(prototype, answer).title : answer.text;
 
 // Whether a send takes up a question again, by itself or with the whole grilling.
 const reopensIn = (before, send, id) => Boolean(send?.answers.some(a => a.question === id && a.reopen) || (send?.reopen && changedByEnd(before, send).some(q => q.id === id)));
@@ -236,7 +236,7 @@ function apply(question, answer) {
   else if (answer.build) Object.assign(question, { proposal: null, prototype: { state: 'asked', inPage: Boolean(answer.inPage), versions: question.prototype?.versions ?? [] } });
   else if (answer.discard) question.prototype.state = 'discarded';
   // In words, since the agent can write other options now.
-  else if (answer.reopen) Object.assign(question, { decision: null, deferred: null, previous: decision ? words(question, decision) : previous });
+  else if (answer.reopen) Object.assign(question, { decision: null, deferred: null, previous: decision ? inWords(question, decision) : previous });
   else Object.assign(question, { decision: answerOf(answer), previous: null });
 }
 
@@ -319,7 +319,7 @@ function putSplit(record, input) {
     if (stateOf(question) !== 'decided') refuse(`${what}: question "${question.id}" isn't decided.`);
     if (!isText(given.reason)) refuse(`${what}: decision "${question.id}" needs "reason", why the user decided that.`);
     const others = options.filter(o => o.key !== (decision.option ?? decision.accept));
-    return { question: question.id, answer: words(question, decision), reason: given.reason, discarded: others.map(({ title, whyNot = null }) => ({ title, whyNot })) };
+    return { question: question.id, answer: inWords(question, decision), reason: given.reason, discarded: others.map(({ title, whyNot = null }) => ({ title, whyNot })) };
   });
   const missing = decisionsBehind(record, id).filter(q => !stored.some(d => d.question === q.id)).map(q => `"${q.id}"`);
   if (missing.length) refuse(`${what} depends on ${missing.join(', ')}, so give each of them in "decisions", with its "reason".`);
@@ -340,7 +340,7 @@ export function storedSplit(record, number, sessionId) {
   if (split.with) refuse(`Question "q${number}" went with another one, so its grilling is that of "q${find(record, split.with).number}".`);
   if (sessionId && record.sessions.includes(sessionId)) refuse('This session took part in the grilling the question comes from, so the new one has to start in another session. Give the user the command to type there.');
   const asked = ({ title, body, topic, importance, options, recommended, why, weakPoint, wouldChange, previous }) => ({ title, body, topic, importance, options, recommended, why, weakPoint, wouldChange, ...(previous && { previous }) });
-  const about = ({ id, number, title }) => ({ question: id, number, title }), answerNow = q => ({ state: stateOf(q), ...(q.decision && { answer: words(q, q.decision) }) });
+  const about = ({ id, number, title }) => ({ question: id, number, title }), answerNow = q => ({ state: stateOf(q), ...(q.decision && { answer: inWords(q, q.decision) }) });
   const decisions = split.decisions.map(({ question: id, ...stored }) => {
     const decided = find(record, id), now = answerNow(decided);
     return { ...about(decided), ...stored, ...(now.answer !== stored.answer && { now }) };
@@ -440,22 +440,22 @@ export function takenSend(before, answering) {
   const about = ({ id, number, title }) => ({ question: id, number, title });
   // What was decided before, what depends on it and what it was answered without, if anything.
   const history = ({ question: id, reopen }) => {
-    const { previous } = find(reopen ? record : before, id), affects = affectedBy(record, id).map(q => ({ ...about(q), answer: words(q, q.decision) }));
+    const { previous } = find(reopen ? record : before, id), affects = affectedBy(record, id).map(q => ({ ...about(q), answer: inWords(q, q.decision) }));
     const undecided = stateOf(find(record, id)) === 'decided' ? undecidedBase(record, id).map(about) : [];
     const terms = record.terms.filter(t => t.from.includes(id)).map(t => ({ term: t.id, name: t.name }));
     const adrs = record.adrs.filter(a => a.from.includes(id)).map(a => ({ adr: a.id, title: a.title, state: a.state }));
     return { ...(previous && { previous }), ...(affects.length && { affects }), ...(undecided.length && { undecided }), ...(terms.length && { terms }), ...(adrs.length && { adrs }) };
   };
   const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
-  const answers = given.filter(({ answer }) => !answer.defer && !answer.reopen && !answer.split && !isAboutPrototype(answer))
-    .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), ...(answer.accept && { accept: answer.accept, version: answer.version }), answer: words(question, answer), ...history(answer) }));
+  const answers = given.filter(({ answer }) => isAnswer(answer))
+    .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option, ...(answer.text && { text: answer.text }) }), ...(answer.accept && { accept: answer.accept, version: answer.version }), answer: inWords(question, answer), ...history(answer) }));
   const prototypes = given.filter(({ answer }) => isAboutPrototype(answer)).map(({ answer, question }) => ({ ...about(question), ...answerOf(answer) }));
   const ends = changedByEnd(before, next).map(({ id }) => ({ answer: { question: id, [next.finish ? 'defer' : 'reopen']: true }, question: find(record, id) }));
   const [defers, reopens] = ['defer', 'reopen'].map(kind => [...given, ...ends].filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));
   const waiting = leftWaiting(before, record, answering), splits = given.filter(({ answer }) => answer.split).map(({ answer, question }) => {
     const root = rootOf(question), along = record.questions.filter(q => q.split?.with === root && !find(before, q.id).split && q !== question);
     const toAsk = waiting.filter(q => q.dependsOn.some(id => id === question.id || along.some(a => a.id === id)));
-    return { ...about(question), ...(question.split.with && { with: root }), along: along.map(about), decisions: decisionsBehind(record, root).map(q => ({ ...about(q), answer: words(q, q.decision) })), toAsk: toAsk.map(about), ...history(answer) };
+    return { ...about(question), ...(question.split.with && { with: root }), along: along.map(about), decisions: decisionsBehind(record, root).map(q => ({ ...about(q), answer: inWords(q, q.decision) })), toAsk: toAsk.map(about), ...history(answer) };
   });
   const comments = commentsIn(record, next).map(({ question, ...said }) => ({ ...about(question), ...said }));
   const corrections = next.corrections.map(({ term: id }) => ({ term: id, ...wordingOf(findTerm(record, id)), before: wordingOf(findTerm(before, id)), file: findTerm(before, id).file }));

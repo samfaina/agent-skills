@@ -101,6 +101,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .apart{display:grid;gap:12px;margin-top:12px}.apart .resume{max-width:480px;color:var(--muted)}
 :is(textarea,input){display:block;width:100%;min-height:42px;max-height:170px;field-sizing:content;resize:none;font:inherit;font-size:15px;color:var(--text);background:var(--bg);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px}
 textarea::placeholder{color:var(--muted)}
+.own{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end}.own label{grid-column:1/-1;margin-bottom:5px}#done button{margin-inline-start:12px;min-height:42px}#own{max-height:min(170px,22vh)}#own.chosen{border-color:var(--accent);background:var(--accent-soft)}
 
 /* The prototype, in the place of the question */
 #proto{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}:is(#proto,#prototype-actions) p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}#proto strong{color:var(--text)}.building{color:var(--text)}

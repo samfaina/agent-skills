@@ -17,7 +17,7 @@ export function findBrowser({ CHROME_PATH, PATH = '', ProgramFiles, 'ProgramFile
   return places.find(existsSync);
 }
 
-const KEYS = { ArrowLeft: 37, Escape: 27 };
+const KEYS = { Backspace: 8, Enter: 13, ArrowLeft: 37, Escape: 27 };
 
 // Opens an address, with a profile of its own in `profile`, and gives what a
 // user does on the page and what they see.
@@ -76,8 +76,11 @@ export async function browse(program, profile, address) {
     const [x, y] = await point(selector);
     for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
-  async function press(key, times = 1) {
-    for (let i = 0; i < times; i++) for (const type of ['rawKeyDown', 'keyUp']) await call('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: KEYS[key] });
+  async function press(key, times = 1, { ctrl = false, meta = false } = {}) {
+    const modifiers = (ctrl ? 2 : 0) + (meta ? 4 : 0);
+    // Enter writes a line only if it comes with its text.
+    const down = key === 'Enter' && !modifiers ? { type: 'keyDown', text: '\r' } : { type: 'rawKeyDown' };
+    for (let i = 0; i < times; i++) for (const event of [down, { type: 'keyUp' }]) await call('Input.dispatchKeyEvent', { ...event, modifiers, key, code: key, windowsVirtualKeyCode: KEYS[key] });
   }
 
   await call('Page.enable');

@@ -55,11 +55,13 @@ Each question comes with options, the one the agent recommends, its main reason 
 
 For each question you can:
 
-- **pick an option**, or answer in your own words;
+- **pick an option**, answer in your own words, or do both: with an option picked, what you write qualifies it, and the two are one answer;
 - **comment** in its thread: ask for an explanation or a drawing. A comment never decides a question;
 - **defer** it, to go on without deciding it;
 - **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
 - ask for a [prototype](#prototypes), or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling).
+
+The box you write in says whether the text is an answer of your own or a nuance to the option you picked. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 
 Nothing reaches the agent until you **send** it. You can send one thread alone, or everything you have prepared. What you leave out stays open.
 

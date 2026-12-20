@@ -100,6 +100,10 @@ _Avoid_: UI, dashboard, canvas
 What the user hands the agent from the board, handled as one: answers, questions to defer, reopen or split off, comments, prototypes to build or discard, other axes, corrections to terms, ADRs to approve or discard, assumptions to turn into questions, or any of them together. Whatever the user sends before the agent takes it joins it. It can cover part of a round, and whatever it leaves out stays open. Finishing the grilling, or opening it again, is a send of its own.
 _Avoid_: submission, batch, message
 
+**Nuance**:
+What the user writes to qualify the option they pick in a question of a grilling, such as "but later I'll want to extend it". The two are one answer: the option is decided, and the nuance goes with it wherever the answer is given. With no option picked, what they write is an answer of their own.
+_Avoid_: comment (which decides nothing), note, condition
+
 **Thread**:
 What the user and the agent say about one question of a grilling, beside it. The user comments and the agent replies, with a drawing if it helps; nothing said there decides the question. The changes the user wants in its prototype, and what each new version changed, are said there too.
 _Avoid_: chat, conversation, discussion
