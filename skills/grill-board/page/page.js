@@ -115,7 +115,7 @@ function icon(name, label = '') {
 }
 // How much a question matters. A normal one has no pill.
 const pill = q => q.importance !== 'normal' && h('span', { class: `pill p-${q.importance}`, title: t(`${q.importance}Hint`) }, t(q.importance));
-// The state of a question in the list. What is new in its thread goes first.
+// The state of a question, in the list and in the graph. What is new in its thread goes first.
 function stateIcon(q) {
   const progress = [q.progress, ...unhandled(q).map(m => m.progress)].filter(Boolean);
   const name = q.newReply ? 'replied' : progress.find(p => p === 'working') ?? progress[0]
@@ -558,12 +558,12 @@ const file = one => one.file && h('p', {}, h('code', {}, one.file));
 // What the user said of it, on its way or still to be sent.
 const said = (one, label, undo) => [icon(one.progress ?? 'prepared', t(one.progress ?? 'prepared')), h('span', {}, label), !one.sent && h('button', { class: 'link', 'data-key': `undo-${one.id}`, onclick: undo }, t('undo'))];
 
-const STATES = { proposed: 'adrProposed', approved: 'adrApproved', written: 'adrWritten', discarded: 'adrDiscarded' };
+const ADR_STATES = { proposed: 'adrProposed', approved: 'adrApproved', written: 'adrWritten', discarded: 'adrDiscarded' };
 function showAdr(a) {
   const verdict = a.sent ?? verdicts[a.id], { version } = a;
   const answer = (name, given) => h('button', { class: name === 'approve' ? 'send-only' : 'link', 'data-key': `${name}-${a.id}`, onclick: () => prepareVerdict(a.id, { version, ...given }) }, t(name));
   return h('article', { class: `adr ${a.state}` },
-    h('p', { class: 'state' }, t(STATES[a.state])), h('h4', {}, a.title),
+    h('p', { class: 'state' }, t(ADR_STATES[a.state])), h('h4', {}, a.title),
     // Once written, it is in its file.
     a.state !== 'written' && [h('p', { class: 'text' }, a.text), h('p', {}, h('strong', {}, t('adrWhy')), ' ', a.why)],
     source(a.from), file(a),
@@ -600,7 +600,7 @@ function editTerm(id) {
 // ── The graph ── Every question and what depends on what, in the place of the
 // question and its thread. Each node and each line stays the same one while it is
 // on the board, so that the style sheet animates what changes of it.
-const STATE_NAMES = { foreseen: 'isForeseen', open: 'isOpen', decided: 'decided', deferred: 'deferred', split: 'split' };
+const QUESTION_STATES = { foreseen: 'isForeseen', open: 'isOpen', decided: 'decided', deferred: 'deferred', split: 'split' };
 const nodes = new Map(), edges = new Map();
 const lines = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 lines.setAttribute('aria-hidden', 'true');
@@ -622,41 +622,43 @@ function showGraph() {
 
   keepOnly(nodes, places.map(({ id }) => id));
   for (const { id, x, y, width, height } of places) {
-    const q = question(id), state = [t(STATE_NAMES[q.state]), q.decision && words(q, q.decision)].filter(Boolean).join(': ');
-    const node = nodes.get(id) ?? h('button', { 'data-key': `node-${id}`, onclick: () => select(id) });
+    const q = question(id), state = [t(QUESTION_STATES[q.state]), q.decision && words(q, q.decision)].filter(Boolean).join(': ');
+    const node = nodes.get(id)?.element ?? h('button', { 'data-key': `node-${id}`, onclick: () => select(id) });
     node.className = `node ${q.state}`;
     node.title = `${q.title}\n${state}`;
     if (id === selected) node.setAttribute('aria-current', 'true'); else node.removeAttribute('aria-current');
     Object.assign(node.style, { insetInlineStart: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
     node.replaceChildren(h('span', {}, h('b', {}, `Q${q.number}`), h('small', {}, state), stateIcon(q)), h('strong', {}, q.title));
-    if (!nodes.has(id)) nodes.set(id, node), $('canvas').append(node);
+    if (!nodes.has(id)) nodes.set(id, { element: node }), $('canvas').append(node);
   }
 
-  const key = ({ from, to }) => JSON.stringify([from, to]);
+  // A line that comes to cross more columns, or fewer, has another shape, which
+  // can't be reached by moving: it is drawn again.
+  const key = ({ from, to, columns }) => JSON.stringify([from, to, columns]);
   keepOnly(edges, paths.map(key));
   for (const path of paths) {
-    const edge = edges.get(key(path)) ?? { ...path, line: document.createElementNS(lines.namespaceURI, 'path') };
-    for (const [name, value] of Object.entries({ d: path.d, pathLength: 1, 'marker-end': 'url(#tip)', class: `edge${question(path.from).state === 'decided' ? ' met' : ''}` })) edge.line.setAttribute(name, value);
-    if (!edges.has(key(path))) edges.set(key(path), edge), lines.append(edge.line);
+    const { element } = edges.get(key(path)) ?? { element: document.createElementNS(lines.namespaceURI, 'path') };
+    for (const [name, value] of Object.entries({ d: path.d, pathLength: 1, 'marker-end': 'url(#tip)', class: `edge${question(path.from).state === 'decided' ? ' met' : ''}` })) element.setAttribute(name, value);
+    if (!edges.has(key(path))) edges.set(key(path), { element, from: path.from, to: path.to }), lines.append(element);
   }
-  follow();
+  light(pointed);
   if (appears) nodes.get(selected).scrollIntoView({ block: 'center', inline: 'center' });
 }
 
 function keepOnly(shown, keys) {
-  for (const [key, one] of shown) if (!keys.includes(key)) (one.line ?? one).remove(), shown.delete(key);
+  for (const [key, { element }] of shown) if (!keys.includes(key)) element.remove(), shown.delete(key);
 }
 
-// Leaves lit the question the user points at, all that it comes from and all that it opens.
-function follow(id = pointed) {
+// Leaves lit the question the user points at, all that it comes from and all that it opens, or everything with null.
+function light(id) {
   pointed = nodes.has(id) ? id : null;
   $('canvas').classList.toggle('following', Boolean(pointed));
   const { before, after } = pointed ? chain(board.questions, pointed) : { before: new Set(), after: new Set() };
-  for (const [one, node] of nodes) node.classList.toggle('lit', before.has(one) || after.has(one));
-  for (const { from, to, line } of edges.values()) line.classList.toggle('lit', [before, after].some(side => side.has(from) && side.has(to)));
+  for (const [one, { element }] of nodes) element.classList.toggle('lit', before.has(one) || after.has(one));
+  for (const { from, to, element } of edges.values()) element.classList.toggle('lit', [before, after].some(side => side.has(from) && side.has(to)));
 }
-const nodeAt = target => [...nodes].find(([, node]) => node === target?.closest?.('.node'))?.[0] ?? null;
-for (const [event, isOn] of [['pointerover', true], ['pointerleave', false], ['focusin', true], ['focusout', false]]) $('canvas').addEventListener(event, e => follow(isOn ? nodeAt(e.target) : null));
+const nodeAt = target => [...nodes].find(([, { element }]) => element === target?.closest?.('.node'))?.[0] ?? null;
+for (const [event, isOn] of [['pointerover', true], ['pointerleave', false], ['focusin', true], ['focusout', false]]) $('canvas').addEventListener(event, e => light(isOn ? nodeAt(e.target) : null));
 new ResizeObserver(() => { if (over === 'graph') showGraph(); }).observe($('map'));
 
 // ── What the agent is doing ──

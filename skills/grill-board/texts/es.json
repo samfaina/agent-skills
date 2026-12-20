@@ -91,7 +91,7 @@
   "decisions": "Decisiones",
   "back": "Volver a la pregunta",
   "graph": "Dependencias",
-  "graphHint": "Cada flecha va de una pregunta a otra que ayuda a abrir. Señala una para ver de dónde viene y todo lo que abre, y haz clic para ir a ella.",
+  "graphHint": "Cada flecha va de una pregunta a otra que ayuda a abrir. Señala una para ver todo aquello de lo que viene y todo lo que abre, y haz clic para ir a ella.",
   "isOpen": "Abierta",
   "isForeseen": "Prevista",
   "nothingDecided": "Todavía no hay nada decidido",

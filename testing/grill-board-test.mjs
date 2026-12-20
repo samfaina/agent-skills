@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Twelve tests
+// requests over HTTP and the agent's commands, with a scripted agent. Thirteen tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -3002,19 +3002,22 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
 });
 
 // The graph as the user sees it once it stops moving: what each node says and, by
-// where each line starts and ends, the questions it joins and the nodes it crosses.
+// where each line starts and ends, the questions it joins, the nodes it crosses and
+// whether some of it is cut off.
 const drawn = user => user.read(async () => {
   await Promise.all(document.getAnimations().filter(a => a.effect.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
   const nodes = [...document.querySelectorAll('[data-key^=node-]')].map(node => {
     const { left, right, top, bottom } = node.getBoundingClientRect();
     return { id: node.dataset.key.slice(5), says: node.textContent, isCurrent: node.ariaCurrent === 'true', faded: getComputedStyle(node).opacity < 1, left, right, top, bottom };
   });
+  const whole = document.querySelector('#graph svg').getBoundingClientRect();
   const edges = [...document.querySelectorAll('#graph .edge')].map(path => {
     const length = path.getTotalLength(), at = path.getScreenCTM();
     const points = Array.from({ length: Math.ceil(length / 3) + 1 }, (_, i) => path.getPointAtLength(Math.min(i * 3, length)).matrixTransform(at));
     const touches = (side, { x, y }) => nodes.find(n => Math.abs(n[side] - x) < 2 && n.top < y && y < n.bottom)?.id;
     return {
       joins: `${touches('right', points[0])} > ${touches('left', points.at(-1))}`, faded: getComputedStyle(path).opacity < 1,
+      isCut: points.some(({ x, y }) => x < whole.left || x > whole.right || y < whole.top + 1 || y > whole.bottom - 1),
       crosses: nodes.filter(n => points.some(({ x, y }) => n.left + 2 < x && x < n.right - 2 && n.top - 2 < y && y < n.bottom + 2)).map(n => n.id),
     };
   });
@@ -3095,9 +3098,20 @@ test('in a browser, the graph moves as questions are decided and appear, unless 
   assert.equal(await user.read(() => window.node === document.querySelector('[data-key=node-lost]') && window.node === document.activeElement), true);
   assert.deepEqual(lit(graph.nodes), ['claim', 'lost', 'when']);
 
+  // So does every line that goes elsewhere, even one that comes to skip a question.
+  await user.read(() => {
+    window.lines = new Map([...document.querySelectorAll('#graph .edge')].map(line => [line, line.getAttribute('d')]));
+    window.movedLines = new Set();
+    for (const event of ['animationstart', 'transitionrun']) document.querySelector('#graph').addEventListener(event, e => window.movedLines.add(e.target));
+  });
+  await ok(['publish', board.grilling], { questions: [{ id: 'photo', title: 'Is a photo enough?', dependsOn: ['lost'] }, { id: 'claim', dependsOn: ['lost', 'photo'] }] });
+  await user.until(() => document.querySelector('[data-key=node-photo]'));
+  assert.equal((await drawn(user)).edges.length, 4);
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#graph .edge')].filter(line => window.lines.get(line) !== line.getAttribute('d') && !window.movedLines.has(line)).map(line => line.getAttribute('d'))), []);
+
   await user.reduceMotion();
   await moved();
-  await settle(board, [{ question: 'who', option: 'A' }], { drop: ['claim'], questions: [{ id: 'mails', title: 'What mails go out?', dependsOn: ['who', 'lost'] }] });
+  await settle(board, [{ question: 'who', option: 'A' }], { drop: ['claim', 'photo'], questions: [{ id: 'mails', title: 'What mails go out?', dependsOn: ['who', 'lost'] }] });
   await user.until(() => document.querySelector('[data-key=node-mails]'));
   graph = await drawn(user);
   assert.deepEqual(graph.nodes.map(n => n.id).sort(), ['lost', 'mails', 'when', 'who']);
@@ -3114,14 +3128,18 @@ test('in a browser, a tangled graph crosses no question, and scrolls inside the 
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   await user.click('#to-graph');
-  for (const [width, height] of [[1400, 900], [1000, 600], [2400, 1300]]) {
+  // The graph has its new places once the page has been painted again.
+  const resize = async (width, height) => {
     await user.resize(width, height);
     await user.until(w => innerWidth === w, width);
-    await sleep(200);
+    await user.read(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  for (const [width, height] of [[1400, 900], [1000, 600], [2400, 1300]]) {
+    await resize(width, height);
     const { nodes, edges } = await drawn(user), size = `at ${width} by ${height}`;
     assert.equal(nodes.length, 40);
     assert.deepEqual(edges.map(e => e.joins).sort(), questions.flatMap(q => q.dependsOn.map(from => `${from} > ${q.id}`)).sort(), size);
-    assert.deepEqual(edges.filter(e => e.crosses.length), [], size);
+    assert.deepEqual(edges.filter(e => e.crosses.length || e.isCut), [], size);
     const over = nodes.flatMap((a, i) => nodes.slice(i + 1).filter(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(b => [a.id, b.id]));
     assert.deepEqual(over, [], size);
     assert.deepEqual(await user.read(() => {
@@ -3132,7 +3150,8 @@ test('in a browser, a tangled graph crosses no question, and scrolls inside the 
     }), { page: true, footer: true, reaches: true }, size);
   }
   // It opens on the question that was on screen, and any other can be reached.
-  await user.resize(1000, 600);
+  await resize(1000, 600);
+  await drawn(user);
   await user.click('[data-key=node-q39]');
   assert.match(await user.read(() => document.querySelector('#ask').textContent), /^Q40/);
   await user.click('#to-graph');
@@ -3140,6 +3159,22 @@ test('in a browser, a tangled graph crosses no question, and scrolls inside the 
     const node = document.querySelector('[data-key=node-q39]').getBoundingClientRect(), map = document.querySelector('#map').getBoundingClientRect();
     return node.left >= map.left && node.right <= map.right && node.top >= map.top && node.bottom <= map.bottom;
   }), true);
+});
+
+test('in a browser, a line that goes round the questions crosses none below them, and is never cut off', { skip: noBrowser }, async t => {
+  const graphs = {
+    below: { q0: [], q1: ['q0'], q2: ['q1'], q3: [], q4: ['q2'], q6: ['q3'], q11: ['q1', 'q6'], q17: ['q4', 'q3'], q18: ['q0'], q19: ['q0'], q23: ['q0', 'q18'], z3: [], z4: [] },
+    above: { q1: [], q2: ['q1'], q3: ['q2', 'q1'], q4: [], q5: ['q4', 'q2'], q6: [], q7: ['q4'], q9: ['q1', 'q6'] },
+  };
+  for (const [name, graph] of Object.entries(graphs)) {
+    const questions = Object.entries(graph).map(([id, dependsOn]) => ({ id, title: `Question ${id}`, ...choice('A', 'Yes', 'No'), dependsOn }));
+    const { root, url } = await begin({ ...returns, questions }), user = await openBrowser(join(root, 'profile'), url);
+    t.after(() => user.close());
+    await user.click('#to-graph');
+    const { edges } = await drawn(user);
+    assert.equal(edges.length, Object.values(graph).flat().length);
+    assert.deepEqual(edges.filter(e => e.crosses.length || e.isCut), [], name);
+  }
 });
 
 test("the page's fixed texts are in the grilling's language", async () => {

@@ -5,6 +5,7 @@
 const HEIGHT = 70, NARROW = 160, WIDE = 240, BETWEEN = 44, APART = 20, MARGIN = 24;
 
 const mean = numbers => numbers.reduce((sum, n) => sum + n, 0) / numbers.length;
+const clamp = (low, n, high) => Math.round(Math.max(low, Math.min(n, high)));
 
 export function layout(questions, space) {
   const links = questions.flatMap(q => [...new Set(q.dependsOn)].map(from => ({ from, to: q.id })));
@@ -48,35 +49,37 @@ export function layout(questions, space) {
   });
   // The middle between as low and as high as they go in their order keeps them apart too.
   const spread = (column, wanted) => {
-    const step = i => (column[i - 1].height + column[i].height) / 2 + APART, low = [], high = [];
-    for (let i = 0; i < column.length; i++) low[i] = i ? Math.max(wanted[i], low[i - 1] + step(i)) : wanted[i];
-    for (let i = column.length - 1; i >= 0; i--) high[i] = i < column.length - 1 ? Math.min(wanted[i], high[i + 1] - step(i + 1)) : wanted[i];
+    const gap = i => (column[i - 1].height + column[i].height) / 2 + APART, low = [], high = [];
+    for (let i = 0; i < column.length; i++) low[i] = i ? Math.max(wanted[i], low[i - 1] + gap(i)) : wanted[i];
+    for (let i = column.length - 1; i >= 0; i--) high[i] = i < column.length - 1 ? Math.min(wanted[i], high[i + 1] - gap(i + 1)) : wanted[i];
     column.forEach((spot, i) => { spot.y = (low[i] + high[i]) / 2; });
   };
   columns.forEach(column => spread(column, column.map(() => 0)));
   for (let i = 0; i < 8; i++) sweep((column, side) => spread(column, column.map(spot => pulled(spot, side, 'y'))));
 
-  const last = Math.max(0, columns.length - 1), room = space - 2 * MARGIN, among = (low, n, high) => Math.round(Math.max(low, Math.min(n, high)));
-  const width = among(NARROW, (room - BETWEEN * last) / (last + 1), WIDE), step = last ? among(width + BETWEEN, (room - width) / last, 1.5 * width) : width + APART;
+  const last = Math.max(0, columns.length - 1), room = space - 2 * MARGIN;
+  const width = clamp(NARROW, (room - BETWEEN * last) / (last + 1), WIDE), step = last ? clamp(width + BETWEEN, (room - width) / last, 1.5 * width) : width + APART;
   const x = column => MARGIN + column * step;
-  const placed = [...spots.values()], top = Math.min(...placed.map(spot => spot.y)) - HEIGHT / 2 - MARGIN;
-  for (const spot of columns.flat()) spot.y = Math.round(spot.y - top);
-  const end = placed.length ? Math.max(...placed.map(spot => spot.y)) + HEIGHT / 2 + 2 * APART : MARGIN;
+  // A lane can be over the first node or under the last one.
+  const joined = columns.flat(), bottom = all => Math.max(0, ...all.map(spot => spot.y + spot.height / 2));
+  const top = Math.min(...joined.map(spot => spot.y - spot.height / 2)) - MARGIN;
+  for (const spot of joined) spot.y = Math.round(spot.y - top);
+  const end = joined.length ? bottom(joined) + 2 * APART : MARGIN;
 
   // The ones that nothing joins go below, in rows.
   const alone = questions.filter(q => !spots.has(q.id)), inRow = Math.max(last, Math.floor((room - width) / step)) + 1;
-  alone.forEach(({ id }, i) => spots.set(id, { column: i % inRow, y: end + HEIGHT / 2 + Math.floor(i / inRow) * (HEIGHT + APART) }));
+  alone.forEach(({ id }, i) => spots.set(id, { column: i % inRow, height: HEIGHT, y: end + HEIGHT / 2 + Math.floor(i / inRow) * (HEIGHT + APART) }));
 
   const line = path => path.slice(1).reduce((drawn, spot, i) => {
     const from = x(path[i].column) + width, to = x(spot.column), half = (from + to) / 2;
     return `${drawn}C${half} ${path[i].y} ${half} ${spot.y} ${to} ${spot.y}${spot.height ? '' : `H${to + width}`}`;
   }, `M${x(path[0].column) + width} ${path[0].y}`);
-  const all = [...spots.values()];
+  const all = [...joined, ...spots.values()];
   return {
     width: x(Math.max(0, ...all.map(spot => spot.column))) + width + MARGIN,
-    height: Math.max(0, ...all.map(spot => spot.y)) + HEIGHT / 2 + MARGIN,
+    height: bottom(all) + MARGIN,
     nodes: questions.map(({ id }) => ({ id, x: x(spots.get(id).column), y: spots.get(id).y - HEIGHT / 2, width, height: HEIGHT })),
-    edges: paths.map(({ from, to, path }) => ({ from, to, d: line(path) })),
+    edges: paths.map(({ from, to, path }) => ({ from, to, columns: path.length - 1, d: line(path) })),
   };
 }
 
