@@ -27,13 +27,13 @@ Once step 1 passes, what the user wrote after the skill name says where to go:
 
 Inside a repo, ask the user in the terminal before anything else, unless they have already said: should the glossary terms you agree on, and the ADRs they approve, be written in the repo, or stay only in the grilling's record? Recommend writing them. Outside a repo nothing is written, so don't ask.
 
-Load `grilling` and follow it, with the board in place of its format for a round. Find the facts the first round needs, then map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for.
+Load `grilling` and follow it, with the board in place of its format for a round. Have the [facts](#facts) the first round needs looked up, and map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for. Start the board without the questions that still wait for a fact, unless they all do.
 
 Write everything on the board in the language of the user's prompt, or in the one they ask for.
 
 ## 3. Start the board
 
-`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo, with a [prototype](#prototypes) that the user asks for inside the real page. Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
+`board.mjs` is in this skill's own folder, the one that holds this file. Run every command from the folder the user is working in, and keep that folder clean: the board saves the grilling in the user's home, and only [terms and approved ADRs](#terms-and-adrs) go in the repo, with what the user asks to have there: a [prototype](#prototypes) inside the real page, or the findings behind a [fact](#facts). Each command that reads JSON takes it on stdin, from a quoted heredoc, or from a file outside the repo whose path goes as the last argument.
 
 ```bash
 node <this skill's folder>/board.mjs start <<'EOF'
@@ -95,7 +95,7 @@ node <this skill's folder>/board.mjs wait <grilling>
 It ends when there is a send, and prints it. The user can send only while an agent waits or works: once nobody does, the page says that no agent is connected and gives the command to resume. If `wait` ends without a send, such as when something stops it, run it again. If it prints `{ "paused": true }`, [stop](#pause).
 
 - **Claude Code:** run it in the background, then end your turn. It wakes you when the user sends, with nothing typed in the terminal. Keep one waiting at a time: if the user writes in the terminal meanwhile, answer them and leave it running.
-- **Any other harness:** run it in the foreground with the seconds your shell allows as a last argument, such as `wait <grilling> 100`. `null` means no send yet: run it again.
+- **Any other harness:** run it in the foreground with the seconds your shell allows as a last argument, such as `wait <grilling> 100`. `null` means no send yet: publish what was waiting for a [fact](#facts) that has arrived, if any, and run it again.
 
 ## 5. Handle the send
 
@@ -107,11 +107,11 @@ Looking for who pays the carrier today
 EOF
 ```
 
-It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text. While a subagent builds a [prototype](#prototypes), step 1 there covers you instead.
+It is one line of up to 80 characters, in the language of the board, about what you are doing for the user and not which tool you run. After ten minutes without a command from you, the page takes you for gone and stops the user from sending until the next one, so on a long job report every few minutes, even with the same text. While you wait for a subagent with the send in hand, `building` covers you instead, as step 1 of [Prototypes](#prototypes) says.
 
 The user goes on answering meanwhile. What they send waits, joined into one send, until you have handled this one: your next `wait` gives it to you at once.
 
-The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. `lastVersions` gives the last version of a prototype, with its `file` or `url` and its `variants`, when the user commented on its question or reopened it. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, look up the facts it needs, and publish it all at once:
+The send gives its id, each question with its answer, in `defers` and `reopens` the questions the user [put off or took up again](#deferred-and-reopened-questions), in `splits` the ones they [took to a grilling of their own](#split-off-questions), in `prototypes` the ones they [ask for or discard](#prototypes), in `comments` what the user wrote in the threads, in `corrections`, `approves` and `discards` what they said of the [terms and ADRs](#terms-and-adrs), in `asks` the [assumptions](#assumptions) they want to decide, and in `opens` the foreseen questions that open once you have handled it. When the user changed the axes, it also gives the new ones in `axes`. `unrated` lists the questions you have to rate on them, which can also be reopened ones that only have older axes. `lastVersions` gives the last version of a prototype, with its `file` or `url` and its `variants`, when the user commented on its question or reopened it. One with `finish` or `reopen` beside its id goes alone: [finish](#6-finish), or [go on with a finished grilling](#a-finished-grilling). For any other, work out the new frontier as `grilling` says, have the [facts](#facts) it needs looked up, and publish at once all that doesn't wait for one:
 
 ```bash
 node <this skill's folder>/board.mjs publish <grilling> <<'EOF'
@@ -126,20 +126,36 @@ EOF
 - `splits` stores what the grilling of a [split-off question](#split-off-questions) needs.
 - `assumptions` and `dropAssumptions` keep what you [took as given](#assumptions).
 - `questions` adds the ones nobody foresaw, and rewrites a foreseen one when it repeats its `id`: what you leave out stays as it was, but new options need their own recommendation and its reasons. Give every question in `opens` its final wording and its options here, in view of the answers.
-- `drop` lists the ids of foreseen questions the answers made pointless. One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
+- `drop` lists the ids of foreseen questions the answers made pointless, or that have to wait for a [fact](#facts). One the user commented on, or is writing a comment on, stays: when it opens, let them decide whether it still matters.
 - `ratings` goes only with a send that changes the axes or reopens a question, and rates the options of questions already on the board, such as `{ "lost-parcel": { "A": { "Speed": "good" }, "B": { "Speed": "poor" } } }`. Give every question in `unrated` its rating on each new axis; the axes that stay keep the rating they had. The axes are the user's from then on: rate on them, and don't propose others.
 - **An answer with `option` and `text`** is an option the user picked and qualified in their own words, and `answer` gives both, with the text between brackets. The option is decided. The text is its **nuance**: take it into account in what you ask and rewrite next, as much as the option. When it asks you something, or contradicts the option, say so in a reply in its thread.
 - An answer in the user's own words may leave something unsettled, or ask you something. Reply in its thread, and ask what is missing in a new question that depends on it.
 
-A question the user was already asked stays as it is, apart from its ratings when the axes change, until they reopen it, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a fact you were looking for arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
+A question the user was already asked stays as it is, apart from its ratings when the axes change, until they reopen it, and unanswered ones stay open. Without `send`, `publish` adds questions at any time, such as when a [fact](#facts) arrives. If a command is refused, it says why and changes nothing: fix the JSON and run it again.
 
 Then wait for the next send, as in step 4. Repeat until the user [finishes](#6-finish) or [pauses](#pause): having nothing open ends nothing, and the user may still comment, reopen a question or answer an ADR.
 
-**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about and the [assumptions](#assumptions) on the board are up to date. In what `publish` prints, `onHold` waits for a question that was deferred or split off, so it isn't left to decide, `proposed` lists the ADRs that wait for the user, and `nextSend` is a send they made meanwhile, which your next `wait` gives you. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
+**Propose finishing** with `"proposeFinish": true`, in the same `publish` that leaves nothing `open`, once no decision is left to ask about, no [fact](#facts) is being looked up and the [assumptions](#assumptions) on the board are up to date. In what `publish` prints, `onHold` waits for a question that was deferred or split off, so it isn't left to decide, `proposed` lists the ADRs that wait for the user, and `nextSend` is a send they made meanwhile, which your next `wait` gives you. The page then tells the user, and only they finish. Propose it again after each later send that leaves nothing open.
+
+### Facts
+
+**A subagent looks up every fact**, in the repo and on the web, searches included, for any round and for what the user asks in a thread. What it reads then stays out of your context. The one thing to look at yourself is a single place you already know, such as one file. In a harness without subagents, look everything up yourself.
+
+Tell it the fact to find, **what is to be decided with it**, and what you know of where it may be. Have it give back only the conclusion, its source (the file or the address) and what it couldn't confirm. Where you use something it couldn't confirm, say that it isn't confirmed.
+
+Handle the send without the fact, [wait for the next one](#4-wait-for-a-send), and publish what was missing when the fact arrives, without `send` and with the `wait` still running:
+
+- **A comment** gets a reply now, which says what is being looked up, and another with the answer.
+- **A question** goes on the board when its fact arrives. Say now, in a reply to the question closest to it, what will be asked and which fact it waits for: the user then expects it, and another session can take it up.
+- **A foreseen question in `opens`** would open now, without its options. Put it in `drop`, with the foreseen ones that depend on it, and publish them again with the same ids when the fact arrives.
+- **One you can't leave out**, because the user commented on it or it is in `asks`, stays foreseen if its `dependsOn` has, besides its own, a question that is still open. Take that one out of `dependsOn` as you publish its options.
+- **When a question waits and no other would be open,** keep the send in hand instead, so that the user isn't left with nothing to answer. Publish the replies now, without `send`, say with `building` what is being looked up, as for a [prototype](#prototypes), and handle the send when the fact arrives.
+
+What was found stays in the grilling. When the user asks to keep the findings, load Matt's `research`, as `grilling` above, which leaves them in a file of the repo. Without it, have the subagent write the file. Take from it the same as from any other, and the path of the file.
 
 ### Threads
 
-Every question has a thread, where the user asks and comments without deciding anything. They can send one thread alone, so a send may have only comments: look up what they ask and publish the replies, without waiting for the rest of the round.
+Every question has a thread, where the user asks and comments without deciding anything. They can send one thread alone, so a send may have only comments: publish the replies without waiting for the rest of the round.
 
 ```json
 "replies": [
@@ -148,7 +164,7 @@ Every question has a thread, where the user asks and comments without deciding a
 ]
 ```
 
-- Give each question in `comments` one reply, which covers everything said there, in plain text. A new version of its [prototype](#prototypes) is enough for the changes asked for on it. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
+- Give each question in `comments` one reply, which covers everything said there, in plain text. One that waits for a [fact](#facts) gets another later. A new version of its [prototype](#prototypes) is enough for the changes asked for on it. The board refuses to take the send as handled while one is missing. `replies` also goes without `send`, such as to tell something you found later.
 - **A reply to an answer goes with its `send`, or before it.** The board then puts the answer in the thread, before your reply, so that the user sees what you reply to. In the record it is a message with `answerIn`, the id of that send. It isn't a comment, and asks for no reply. In one you write later, say what it is about.
 - **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
 - When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and ask in the reply to defer the old one.
@@ -303,7 +319,7 @@ Paths in `file` start at the root of the repo. Don't commit any of it: the user 
 
 ### Pause
 
-`{ "paused": true }` means that the user leaves the grilling for another day. Nothing has changed, and what they sent is kept. Don't wait again: tell them in one line that `/grill-board <name>` goes on with it, and end your turn. If they come back in this same session, run `open` and wait. With a send still in hand, such as while a subagent builds a prototype, say `building` again and go on with that send and that subagent, with no `wait`.
+`{ "paused": true }` means that the user leaves the grilling for another day. Nothing has changed, and what they sent is kept. Don't wait again: tell them in one line that `/grill-board <name>` goes on with it, and end your turn. If they come back in this same session, run `open` and wait. With a send still in hand, such as while a subagent builds a prototype, say `building` again and go on with that send and that subagent, with no `wait`. A [fact](#facts) that arrives during the pause still goes on the board, with no `wait` either.
 
 ## 6. Finish
 
@@ -313,7 +329,7 @@ Only the user finishes, from the board, where they see the decisions, your assum
 2. Run `node <this skill's folder>/board.mjs show <grilling>` and read the whole record again: don't write from memory.
 3. Write in the terminal, where `/to-spec` takes it from:
    - **Every decision with its reason**, by topic. One with `text` beside its `option` goes with both: the option, and how the user qualified it. For one decided on a prototype, describe the variant the user accepted, from the notes in its thread, and give its `file`, or its `url` and the files in the repo that hold its code. Where the repo overruled one when you [resumed](#resume-a-grilling), write what the repo says instead. Say which decisions no longer fit an answer that changed, if the user left any.
-   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because they wait for one of them or for a split-off one. Say which are `key`.
+   - **The deferred questions, as undecided**, with the foreseen ones that were never asked because they wait for one of them or for a split-off one, and the ones that still waited for a [fact](#facts). Say which are `key`.
    - **The split-off questions, as out of scope**: each one in `splitOff`, with the reason and, unless it went with another, the command that starts its grilling, `/grill-board <grilling>/q<number>`.
    - **The assumptions** that the user left standing, as such.
    - **The ADRs** they approved, with their files, and the ones they didn't, which aren't written.
@@ -372,6 +388,8 @@ The record has everything that was asked and answered, but the repo may have mov
    ```
 
 A question whose `prototype` has the `state` `asked` waits for one that the other session didn't build: [have it built](#prototypes) from its `directions`, if it has any, and the thread. One that another session built changes like any other, from the `file` of its last version. One inside the real page has a `url` instead, and its code may be in another worktree: find which files hold it, for the [brief](#the-subagents-brief).
+
+A thread where the last reply says that a [fact](#facts) is being looked up still waits for it, and so does the question it announces, if any. Have it looked up again.
 
 Then [wait for a send](#4-wait-for-a-send) and go on from there. When nothing is open and nothing sent is left to handle, [propose finishing](#5-handle-the-send) too. What the user had prepared and not sent is still on the page, and what was said in each thread is in the record. A send the other session left half done comes with your first `wait`: handle it in view of what you found.
 
