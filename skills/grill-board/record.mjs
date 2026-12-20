@@ -64,14 +64,20 @@ function checkBrief(brief, origin) {
 // undecided, 'user' or 'finish', `previous` what was decided before it was
 // reopened, and `split` is there once it was taken to a grilling of its own. `proposal` is why the agent would build a prototype, until the user
 // asks for it.
-const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, split: null, proposal: null, prototype: null, thread: [], newReply: false });
+const untouched = () => ({ round: null, decision: null, deferred: null, previous: null, split: null, proposal: null, prototype: null, thread: [] });
+
+// An older record said only which questions had something new, not which message it was.
+function withLastUnread(thread) {
+  const last = thread.findLast(m => m.from === 'agent');
+  return thread.map(m => m === last ? { ...m, unread: true } : m);
+}
 
 // A record as it was saved. An older one lacks what there wasn't yet.
 export function load(saved) {
   const record = JSON.parse(saved);
   return {
     origin: null, brief: null, sessions: [], writes: false, paused: null, finished: false, terms: [], adrs: [], assumptions: [], proposesFinish: false, ...record,
-    questions: record.questions.map(question => ({ topic: '', ...untouched(), ...question })),
+    questions: record.questions.map(({ newReply, ...question }) => ({ topic: '', ...untouched(), ...question, ...(newReply && { thread: withLastUnread(question.thread) }) })),
     sends: record.sends.map(s => ({ corrections: [], adrs: [], asks: [], ...s })),
   };
 }
@@ -375,7 +381,8 @@ function checkSplits(record, sent, waiting, { splits, replies }) {
 // the agent replies. Nothing in a thread decides its question. A comment is in
 // its thread as soon as it is sent, and says in which send it goes. One on a
 // prototype says in `on` which version it is about, and which variant or, with
-// null, that it is about all of them.
+// null, that it is about all of them. What the agent says is `unread` until the
+// user has its question on screen.
 function addComment(record, sent, comment) {
   const { question: id, id: commentId, text, on } = comment ?? {}, question = onBoard(record, id);
   if (!isText(commentId) || !isText(text)) refuse(`A comment on question "${id}" needs an id and a text.`);
@@ -566,14 +573,13 @@ function reply(record, input) {
 // What the agent says goes before the comments it hasn't read yet.
 function say(record, question, message) {
   const untaken = question.thread.findIndex(m => m.send && !record.sends.find(s => s.id === m.send).taken);
-  question.thread.splice(untaken < 0 ? question.thread.length : untaken, 0, { id: randomUUID(), from: 'agent', ...message });
-  question.newReply = true;
+  question.thread.splice(untaken < 0 ? question.thread.length : untaken, 0, { id: randomUUID(), from: 'agent', ...message, unread: true });
 }
 
 // The user has seen what was new in the thread.
 export function read(before, { question: id } = {}) {
   const record = structuredClone(before);
-  onBoard(record, id).newReply = false;
+  for (const message of onBoard(record, id).thread) delete message.unread;
   return record;
 }
 
@@ -894,6 +900,7 @@ export function view(record, agent = { connected: false, working: false }) {
   const questions = record.questions.map(question => ({
     ...question, state: stateOf(question), sent: sentAnswer(record, question.id), progress: progressOf(sendOf(record, question.id), agent), onHold: isOnHold(record, question), affects: affectedBy(record, question.id).map(q => q.id),
     joins: isLeft(stateOf(question)) ? joins(record, question) : [], takes: isLeft(stateOf(question)) ? onlyOn(record, [question.id]) : [],
+    newReply: question.thread.some(m => m.unread),
     thread: question.thread.map(({ send, ...message }) => ({ ...message, progress: progressOf(sendWith(record, s => s.id === send), agent) })),
   }));
   const terms = record.terms.map(term => {
