@@ -182,6 +182,7 @@ footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}foo
 .ends{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.ends button{text-align:center}
 #review{position:fixed;inset-inline-end:22px;bottom:62px;width:470px;max-height:70vh;overflow:auto;padding:16px 20px;background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}
 #review h2{font-size:16px;font-weight:600}
+#go-on-how{position:fixed;inset-inline-end:22px;bottom:62px;width:440px;max-width:calc(100vw - 44px);padding:14px 18px;background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}#go-on-how:empty{display:none}#go-on-how strong{color:var(--bad);font-weight:600}
 .row{display:flex;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.row:first-of-type{margin-top:8px}
 .row>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;font-size:14px;color:var(--muted)}.row>:first-child:hover strong{color:var(--accent)}
 .row strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}

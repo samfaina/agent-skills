@@ -195,6 +195,7 @@
   "finishedSplit": "El agente escribe todas las decisiones en el terminal, con su motivo. Después, en esa misma sesión: /to-spec, aunque el trabajo sea pequeño, para que el grilling de lo que se separó encuentre estas decisiones.",
   "readOnly": "Solo se puede leer. Todo está guardado",
   "goOn": "Seguir con este grilling",
+  "goOnWithAgent": "Seguir con este grilling (necesita a tu agente)",
   "goOnHint": "Si sigues con él, solo se vuelven a abrir las preguntas que se aplazaron al terminar.",
   "goingOn": "Abriendo otra vez el grilling",
   "sendAll": "Enviar todo",

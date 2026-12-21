@@ -113,6 +113,8 @@ While you have something prepared, **Send all** takes the place of **Finish**: s
 
 When you finish, the agent writes every decision with its reason in the terminal, and asks whether to keep the prototypes you accepted on a branch apart. Then it recommends what to run next in that same session: Matt's `/to-spec` and then `/to-tickets`, or `/implement` if the work is small. If you split any question off, it recommends only `/to-spec`, so that the other grilling finds these decisions.
 
+To answer what you left, **Go on with this grilling**, on the finished board, opens again the questions that finishing deferred. The agent stops listening once it is done, so the button says that it needs your agent, and pressing it then sends nothing: it gives beside it the command to type, `/grill-board <name>`, with a button that copies it. Once the agent is back, the command goes and the button works.
+
 ## When no agent is connected
 
 The board says **No agent is connected** when the session closed or stopped listening. You can go on reading and preparing answers, but not send them. The warning has the command that resumes the grilling: type it in a session of your harness, in the repo or folder where the grilling started. What you had already sent is saved, and the agent reads it first. What you had only prepared waits for you to send it.

@@ -195,6 +195,7 @@
   "finishedSplit": "The agent writes every decision in the terminal, with its reason. Then, in that same session: /to-spec, even if the work is small, so that the grilling of what was split off finds these decisions.",
   "readOnly": "You can only read it. Everything is saved",
   "goOn": "Go on with this grilling",
+  "goOnWithAgent": "Go on with this grilling (needs your agent)",
   "goOnHint": "If you go on with it, only the questions that finishing deferred open again.",
   "goingOn": "Opening the grilling again",
   "sendAll": "Send all",
