@@ -162,15 +162,26 @@ function repliesIn(questions) {
   return n > 0 && h('span', { class: 'replies', title: label }, icon('replied', label), h('span', { 'aria-hidden': 'true' }, n));
 }
 
+// What the user prepared and hasn't sent is taken back with a cross, right after the
+// state it takes back. It says Undo only in its tooltip, which is then its name too.
+const cross = (key, onclick) => h('button', { class: 'undo', 'data-key': key, title: t('undo'), onclick }, icon('undo'));
+
 // What takes the focus, in some parts of the page, when what had it is gone: the
-// first button at the end of the footer, another one about the same term, ADR or
-// assumption, such as the one that undoes it, or the next thing to undo.
+// first button at the end of the footer; another one about the same term, ADR or
+// assumption, such as the one that undoes it; the next thing to undo; the cross
+// of a move on a question, or the button that prepared it; or, about a prototype,
+// the cross, or else the first way left to ask for it, see it or give it up, or the box to answer.
 const firstEnd = () => $('footer').querySelector('.ends button');
 const aboutWhat = key => key.match(/-.*/)?.[0] ?? key;
+const PROTOTYPE_KEYS = ['undo-prototype', 'accept', 'build', 'discard-prototype', 'see-prototype'];
+const onPrototype = (keyed, gone) => PROTOTYPE_KEYS.map(key => keyed.find(e => e.dataset.key === key)).find(e => e && e.dataset.key !== gone) ?? $('own');
 const INSTEAD = {
   footer: firstEnd,
   decisions: (keyed, gone) => keyed.find(e => aboutWhat(e.dataset.key) === aboutWhat(gone)),
   review: () => $('review').querySelector('.undo'),
+  next: (keyed, gone) => keyed.find(e => e.dataset.key === (gone.startsWith('undo-') ? gone.slice('undo-'.length) : `undo-${gone}`)),
+  proto: onPrototype,
+  'prototype-actions': onPrototype,
 };
 // Fills a part of the page again without losing the focus inside it, or moving what scrolls.
 let refocusing = false;
@@ -385,11 +396,11 @@ function movesOf(q) {
     }),
   ].filter(Boolean);
 }
-// The one that is prepared takes the place of the rest, with the way to take it back.
+// The one that is prepared takes the place of the rest, with the cross that takes it back.
 function moveButtons(q) {
   if (q.sent || isClosed()) return null;
   const all = movesOf(q), given = prepared[q.id], ready = all.find(({ move }) => given && same(move, given));
-  if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), words(q, given), h('button', { class: 'link', 'data-key': ready.key, onclick: () => prepare(q.id, null) }, t('undo')));
+  if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), h('span', {}, words(q, given)), cross(`undo-${ready.key}`, () => prepare(q.id, null)));
   return all.length ? h('span', { class: 'move' }, all.map(({ key, label, hint, move }) => h('button', { class: 'link', 'data-key': key, title: hint, onclick: () => prepare(q.id, move) }, label))) : null;
 }
 
@@ -436,13 +447,13 @@ function buildingLine(q) {
 }
 const discardButton = q => h('button', { class: 'link', 'data-key': 'discard-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('discardPrototype'));
 
-// What the user prepared about it, with the way to take it back, or null.
+// What the user prepared about it, with the cross that takes it back, or null.
 function preparedOn(q) {
   const given = prepared[q.id];
   if (q.sent || !(isAboutPrototype(given) || given?.accept)) return null;
-  return h('p', {}, icon(moveIn(given) ?? 'prepared'), given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given),
-    given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepareRequest(q.id, { inPage: e.target.checked }) }), t('inPage')),
-    h('button', { class: 'link', 'data-key': 'undo-prototype', onclick: () => takeBack(q.id) }, t('undo')));
+  return h('p', {}, icon(moveIn(given) ?? 'prepared'), h('span', {}, given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given)),
+    cross('undo-prototype', () => takeBack(q.id)),
+    given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepareRequest(q.id, { inPage: e.target.checked }) }), t('inPage')));
 }
 
 function prototypeLine(q) {
@@ -602,7 +613,7 @@ const message = (m, q, isFresh) => h('div', { class: `message by-${m.from}${isFr
   m.version && h('strong', {}, t('prototypeVersion', { n: m.version })), m.title && h('strong', {}, [m.option, m.title].filter(Boolean).join(' · ')), m.text && h('p', {}, m.text), m.drawing ? picture(m.drawing) : null,
   !looking && m.version && m.version === lastVersion(q.prototype)?.version && h('button', { class: 'link', 'data-key': 'see-version', onclick: () => look(true) }, t('seePrototype', { n: m.version })));
 const pending = (id, c, locked) => h('div', { class: 'message pending', 'data-message': c.id },
-  h('p', {}, c.on && h('small', {}, onWhat(c.on)), c.text), !locked && h('button', { class: 'undo', 'data-key': `remove-${c.id}`, onclick: () => { removeComment(id, c); $('comment').focus(); } }, icon('undo', t('undo'))));
+  h('p', {}, c.on && h('small', {}, onWhat(c.on)), c.text), !locked && cross(`remove-${c.id}`, () => { removeComment(id, c); $('comment').focus(); }));
 
 // A drawing is the agent's SVG as an image: its code doesn't run, and it loads nothing.
 function picture(svg) {
@@ -741,8 +752,8 @@ function decision(q) {
 
 const source = from => h('p', { class: 'origin' }, `${t('comesFrom')} `, spaced(from.map(question).map(link), ' · '));
 const file = one => one.file && h('p', {}, h('code', {}, one.file));
-// What the user said of it, on its way or still to be sent.
-const said = (one, label, undo) => [icon(one.progress ?? 'prepared', t(one.progress ?? 'prepared')), h('span', {}, label), !one.sent && h('button', { class: 'link', 'data-key': `undo-${one.id}`, onclick: undo }, t('undo'))];
+// What the user said of it, on its way or, with the cross that takes it back, still to be sent.
+const said = (one, label, undo) => [icon(one.progress ?? 'prepared', t(one.progress ?? 'prepared')), h('span', {}, label), !one.sent && cross(`undo-${one.id}`, undo)];
 
 const ADR_STATES = { proposed: 'adrProposed', approved: 'adrApproved', written: 'adrWritten', discarded: 'adrDiscarded' };
 function showAdr(a) {
@@ -1014,7 +1025,7 @@ function showSend() {
   $('review').setAttribute('aria-label', t('review'));
   const row = (key, name, value, go, undo) => h('div', { class: 'row' },
     h('button', { 'data-key': `row-${key}`, onclick: go }, h('small', {}, name), h('strong', { title: value }, value)),
-    h('button', { class: 'undo', 'data-key': `undo-${key}`, onclick: undo }, icon('undo', t('undo'))));
+    cross(`undo-${key}`, undo));
   const inReview = q => [words(q, prepared[q.id]), prepared[q.id].build && prepared[q.id].text?.trim()].filter(Boolean).join(': ');
   fill('review', h('h2', {}, t('review')),
     rows.map(q => row(`q-${q.id}`, `Q${q.number} ${q.title}`, inReview(q), () => select(q.id), () => takeBack(q.id))),

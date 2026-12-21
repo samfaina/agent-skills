@@ -1,6 +1,6 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
 // requests over HTTP and the agent's commands, with a scripted agent.
-// Thirty-five tests drive the page itself, in a headless browser if there is
+// Thirty-nine tests drive the page itself, in a headless browser if there is
 // one. Each test gets a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
@@ -15,6 +15,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { browse, findBrowser } from './browser.mjs';
 
 const command = fileURLToPath(new URL('../skills/grill-board/board.mjs', import.meta.url));
@@ -2808,7 +2809,7 @@ test('in a browser, the user defers a question, and reopens a decision seeing wh
   await user.type('On Mondays');
   await user.click('[data-key=move]');
   assert.equal(await user.read(() => document.querySelector('#own').value), '');
-  assert.equal(await user.read(() => document.activeElement.dataset.key), 'move');
+  assert.equal(await user.read(() => document.activeElement.dataset.key), 'undo-move');
   await marked('when', 'To be deferred');
   await shows('#next', 'To be deferred');
   await user.click('[data-option=A]');
@@ -2842,7 +2843,7 @@ test('in a browser, the user defers a question, and reopens a decision seeing wh
   assert.equal(await sees('#affects'), false);
   await user.click('[data-key=move]');
   await shows('#affects', 'Q3 Who claims a lost parcel?: The team');
-  await user.click('[data-key=move]');
+  await user.click('[data-key=undo-move]');
   assert.equal(await sees('#affects'), false);
   await shows('#footer', 'Unanswered: 1');
   await user.click('[data-key=move]');
@@ -3717,7 +3718,7 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   await user.click('[data-key=split]');
   await shows('#takes', `Q4 ${claim.title}`);
   await shows('#next', 'To be taken to a grilling of its own');
-  await user.click('[data-key=split]');
+  await user.click('[data-key=undo-split]');
   await user.until(() => !document.querySelector('#takes').textContent);
   await user.click('[data-key=split]');
   await user.click('[data-key=review]');
@@ -4951,6 +4952,92 @@ test('in a browser, the actions on a question are named with a short verb, and e
     const sent = await ok(['wait', grilling]);
     assert.deepEqual([sent.splits.map(s => s.question), sent.prototypes.map(p => [p.question, p.build])], [['when'], [['form', true]]]);
   }
+});
+
+test('in a browser, all that is prepared and not sent is taken back with a cross named Undo, right after its state, and the focus goes from what prepares it to the cross and back', { skip: noBrowser }, async t => {
+  const agent = machine();
+  repo(agent);
+  const started = await agent.ok(['start'], { ...inRepo, questions: [form, when, who] }), board = { ...agent, ...started, page: await openPage(started.url) }, { root, ok, grilling, url } = board;
+  await settle(board, [{ question: 'when', option: 'B' }], { terms: [writtenRefund], adrs: [scan], assumptions: [abroad] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows, sees } = eyes(user);
+  const focused = () => user.read(() => document.activeElement?.dataset.key);
+  const focus = key => user.read(k => document.querySelector(`[data-key="${k}"]`).focus(), key);
+  const kept = (what = {}) => until(async () => isDeepStrictEqual(await draftsAt(url), { ...nothing, ...what }), `the server to keep ${JSON.stringify(what)}`);
+  // A cross says nothing in words: Undo is its name and its tooltip. Right before it is the state it takes back, and no button on the board says Undo in words.
+  const isCross = async (key, state) => {
+    assert.deepEqual(await user.accessible(`[data-key="${key}"]`), { role: 'button', name: 'Undo', description: undefined });
+    assert.deepEqual(await user.read(k => { const b = document.querySelector(`[data-key="${k}"]`); return { look: b.className, title: b.title, text: b.textContent, before: b.previousElementSibling.textContent }; }, key),
+      { look: 'undo', title: 'Undo', text: '', before: state });
+    assert.deepEqual(await user.read(() => [...document.querySelectorAll('button')].filter(b => /undo/i.test(b.textContent)).map(b => b.dataset.key)), []);
+  };
+  // What prepares it gives the focus to its cross, and the cross gives it back. What was prepared is gone from the server too.
+  const preparesAndTakesBack = async (key, cross, where, state, prepared) => {
+    await focus(key);
+    await user.press('Enter');
+    await shows(where, state);
+    assert.equal(await focused(), cross);
+    await isCross(cross, state);
+    await kept(prepared);
+    await user.press('Enter');
+    await user.until((s, p) => !document.querySelector(s).textContent.includes(p), where, state);
+    assert.equal(await focused(), key);
+    await kept();
+  };
+
+  // On a question: deferring it, taking it to a grilling of its own and asking for a prototype.
+  await user.click('[data-key=who]');
+  await preparesAndTakesBack('move', 'undo-move', '#next', 'To be deferred', { answers: { who: { defer: true } } });
+  await preparesAndTakesBack('split', 'undo-split', '#next', 'To be taken to a grilling of its own', { answers: { who: { split: true } } });
+  await user.click('[data-key=form]');
+  await preparesAndTakesBack('build', 'undo-prototype', '#proto', 'A prototype will be asked for', { answers: { form: { build: true } } });
+
+  // In the decisions: an ADR approved, and a term corrected.
+  await user.click('#to-decisions');
+  await preparesAndTakesBack('approve-scan', 'undo-scan', '.adr', 'To be approved', { adrs: { scan: { version: 1, approve: true } } });
+  await user.click('[data-key=correct-refund]');
+  await user.read(() => document.querySelector('#term input').select());
+  await user.type('Money back');
+  await user.click('#term .send');
+  await shows('.term', 'Corrected, not sent');
+  await isCross('undo-refund', 'Corrected, not sent');
+  await kept({ corrections: { refund: { name: 'Money back' } } });
+  await focus('undo-refund');
+  await user.press('Enter');
+  await user.until(() => !document.querySelector('.term').textContent.includes('Corrected'));
+  assert.equal(await focused(), 'correct-refund');
+  await kept();
+
+  // Before finishing: an assumption to be decided.
+  await user.click('[data-key=to-end]');
+  await preparesAndTakesBack('ask-abroad', 'undo-abroad', '.assumption', 'It will become a question', { asks: { abroad: true } });
+
+  // Once sent, none of it can be taken back, and only what was left prepared went.
+  await user.click('[data-key=ask-abroad]');
+  await user.click('[data-key=who]');
+  await user.click('[data-key=move]');
+  await user.click('#to-decisions');
+  await user.click('[data-key=approve-scan]');
+  await shows('#footer', 'Ready to send: 3');
+  await user.click('.send');
+  const sent = await ok(['wait', grilling]);
+  assert.deepEqual([sent.defers.map(d => d.question), sent.approves.map(a => a.adr), sent.asks.map(a => a.assumption), sent.answers, sent.splits, sent.prototypes, sent.corrections, sent.discards],
+    [['who'], ['scan'], ['abroad'], [], [], [], [], []]);
+  await user.until(() => document.querySelector('.adr [role=img]')?.ariaLabel === 'The agent is on it');
+  assert.equal(await sees('.undo'), false);
+  await user.click('[data-key=who]');
+  await shows('#actions', 'To be deferred');
+  assert.equal(await sees('.undo'), false);
+});
+
+test('in a browser, the cross that takes back what is prepared is named in the language of the board', { skip: noBrowser }, async t => {
+  const { root, url } = await begin({ ...returns, language: 'es' });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  await user.click('[data-key=move]');
+  assert.deepEqual(await user.accessible('[data-key=undo-move]'), { role: 'button', name: 'Deshacer', description: undefined });
+  assert.equal(await user.read(() => document.querySelector('[data-key=undo-move]').title), 'Deshacer');
 });
 
 test('in a browser, while the agent works a line moves under the header and a spinner on the question it is on, and what is locked looks so', { skip: noBrowser }, async t => {
