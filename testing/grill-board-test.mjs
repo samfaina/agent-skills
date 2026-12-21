@@ -1,7 +1,7 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Thirty tests
-// drive the page itself, in a headless browser if there is one. Each test gets
-// a home folder of its own. No network, no model, no packages.
+// requests over HTTP and the agent's commands, with a scripted agent.
+// Thirty-three tests drive the page itself, in a headless browser if there is
+// one. Each test gets a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
 import { after, describe, test } from 'node:test';
@@ -4497,12 +4497,12 @@ test('in a browser, the settings of the whole board are in its header, in every 
   const focused = () => user.read(() => document.activeElement.dataset.key);
 
   // In the header, with a short label each, and nothing of them above the options.
-  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Next on pick']);
   assert.equal(await user.read(() => document.querySelectorAll('main :is(#next-on-pick, [data-key=edit-axes])').length), 0);
   // The full sentence is the tooltip of each one and what a screen reader says of it.
   const sentences = { switch: 'Go to the next question when I pick an option', axes: 'Change what the options are rated on' };
   assert.deepEqual(await user.accessible('#next-on-pick'), { role: 'switch', name: 'Next on pick', description: sentences.switch });
-  assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Criteria', description: sentences.axes });
+  assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Axes', description: sentences.axes });
   const tooltip = async (selector, across) => {
     const [x, y] = await user.point(selector, across);
     return user.read((x, y) => document.elementFromPoint(x, y).closest('[title]')?.title, x, y);
@@ -4512,13 +4512,14 @@ test('in a browser, the settings of the whole board are in its header, in every 
   // In a question of taste, and in every view.
   await user.click('[data-key=name]');
   await appears('[data-option=B]');
-  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Next on pick']);
   for (const view of ['#to-decisions', '#to-graph', '[data-key=to-end]']) {
     await user.click(view);
     await appears(view === '[data-key=to-end]' ? '#decisions' : view.replace('to-', ''));
-    assert.deepEqual(await settings(), ['Criteria', 'Next on pick'], view);
+    assert.deepEqual(await settings(), ['Axes', 'Next on pick'], view);
   }
   await user.click('[data-key=leave-end]');
+  await goes('#decisions');
 
   // The switch works from there, with the mouse or the keyboard, and keeps the focus.
   await user.click('#next-on-pick');
@@ -4534,7 +4535,7 @@ test('in a browser, the settings of the whole board are in its header, in every 
   await user.read(() => { document.querySelector('#axes textarea').value = 'Cost\nSpeed'; });
   await user.click('#axes .send');
   await goes('#axes');
-  assert.deepEqual(await settings(), ['Criteria', 'Answered, not sent: To be rated on: Cost, Speed', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Answered, not sent: To be rated on: Cost, Speed', 'Next on pick']);
   assert.equal(await focused(), 'edit-axes');
   assert.deepEqual((await page.prepared()).axes, ['Cost', 'Speed']);
   await user.press('Enter');
@@ -4543,17 +4544,27 @@ test('in a browser, the settings of the whole board are in its header, in every 
   await user.press('Escape');
   await goes('#axes');
   assert.equal(await focused(), 'edit-axes');
+  // Opened from what is about to be sent, the focus goes back there, though it was made again.
+  await user.click('[data-key=review]');
+  await user.click('[data-key=row-axes]');
+  await appears('#axes');
+  await user.read(() => { document.querySelector('#axes textarea').value = 'Cost\nSpeed\nRisk'; });
+  await user.click('#axes .send');
+  await goes('#axes');
+  await user.until(() => document.activeElement.dataset.key === 'row-axes');
+  assert.deepEqual((await page.prepared()).axes, ['Cost', 'Speed', 'Risk']);
+  await user.press('Escape');
   await settingsFit(user);
 
   // Sent, they can't be changed until the agent has rated on them.
   await user.click('[data-key=send]');
   const send = await ok(['wait', grilling]);
-  assert.deepEqual(send.axes, ['Cost', 'Speed']);
+  assert.deepEqual(send.axes, ['Cost', 'Speed', 'Risk']);
   await user.until(() => !document.querySelector('[data-key=edit-axes]')?.checkVisibility());
-  assert.deepEqual(await settings(), ['The agent is on it: To be rated on: Cost, Speed', 'Next on pick']);
+  assert.deepEqual(await settings(), ['The agent is on it: To be rated on: Cost, Speed, Risk', 'Next on pick']);
   await ok(['publish', grilling], { send: send.send, ratings: { when: { A: { Cost: 'good' }, B: { Cost: 'fair' } } } });
   await user.until(() => document.querySelector('[data-key=edit-axes]')?.checkVisibility());
-  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Next on pick']);
 
   // With nothing open, and with everything decided.
   await user.click('[data-key=when]');
@@ -4563,10 +4574,10 @@ test('in a browser, the settings of the whole board are in its header, in every 
   await user.click('[data-key=send]');
   const answers = await ok(['wait', grilling]);
   await appears('#preparing');
-  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Next on pick']);
   await ok(['publish', grilling], { send: answers.send });
   await user.until(() => document.querySelector('[data-key=name] .i-decided'));
-  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Next on pick']);
 
   // Not in a finished grilling, until it goes on.
   await finish(board);
@@ -4574,17 +4585,22 @@ test('in a browser, the settings of the whole board are in its header, in every 
   assert.equal(await settings(), null);
   await finish(board, { reopen: true });
   await user.until(() => document.querySelector('#settings').checkVisibility());
-  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.deepEqual(await settings(), ['Axes', 'Next on pick']);
 });
 
-test('in a browser, the settings of the board say the same in Spanish, and fit in its header', { skip: noBrowser }, async t => {
-  const { root, url, page } = await begin({ ...returns, language: 'es' });
+test('in a browser, the settings of the board say the same in Spanish, and fit in its header while the agent works', { skip: noBrowser }, async t => {
+  const { root, url, ok, grilling, page } = await begin({ ...returns, language: 'es' });
+  // What the agent says it is doing takes room in the header too.
+  await page.send([{ question: 'when', option: 'A' }]);
+  await ok(['wait', grilling]);
+  await ok(['report', grilling], 'Buscando en el código quién paga al transportista cuando el paquete se pierde');
   await page.prepare({ axes: ['Coste', 'Rapidez', 'Riesgo para el cliente'] });
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
-  assert.deepEqual(await settingsIn(user), ['Criterios', 'Respondida, sin enviar: Se valorarán en: Coste, Rapidez, Riesgo para el cliente', 'Avanzar al elegir']);
+  await user.until(() => document.querySelector('#doing').textContent);
+  assert.deepEqual(await settingsIn(user), ['Ejes', 'Respondida, sin enviar: Se valorarán en: Coste, Rapidez, Riesgo para el cliente', 'Avanzar al elegir']);
   assert.deepEqual(await user.accessible('#next-on-pick'), { role: 'switch', name: 'Avanzar al elegir', description: 'Pasar a la siguiente pregunta al elegir una opción' });
-  assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Criterios', description: 'Cambiar en qué se valoran las opciones' });
+  assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Ejes', description: 'Cambiar en qué se valoran las opciones' });
   await settingsFit(user);
 });
 

@@ -421,28 +421,29 @@ function showPrototype(again = false) {
 // short name and its full sentence as its tooltip and its description. They are
 // made once, so that neither the focus nor a click is lost on them as the board changes.
 function showSettings() {
-  const had = document.activeElement, axes = board.sentAxes ?? preparedAxes, name = board.axesProgress ?? 'prepared', coming = axes && t('axesNew', { axes: axes.join(', ') });
+  const focused = document.activeElement, axes = board.sentAxes ?? preparedAxes, state = board.axesProgress ?? 'prepared', coming = axes && t('axesNew', { axes: axes.join(', ') });
   $('settings').hidden = isClosed();
   $('settings').setAttribute('aria-label', t('settings'));
   $('next-on-pick').checked = board.settings.nextOnPick;
-  $('next-on-pick-is').lastChild.textContent = t('nextOnPick');
+  $('next-on-pick-name').textContent = t('nextOnPick');
   $('next-on-pick-is').title = $('next-on-pick').title = t('nextOnPickHint');
   // While the axes sent are being applied, they can't be changed.
   $('edit-axes').hidden = Boolean(board.sentAxes);
   $('edit-axes').textContent = t('editAxes');
   $('edit-axes').title = t('editAxesHint');
   // The axes that are coming, with their state. Cut short, they are whole in the tooltip.
-  fill('axes-new', coming && [icon(name, t(name)), h('span', {}, coming)]);
+  fill('axes-new', coming && [icon(state, t(state)), h('span', {}, coming)]);
   if (coming) $('axes-new').title = coming; else $('axes-new').removeAttribute('title');
-  if ($('settings').contains(had) && !had.checkVisibility()) ($('settings').hidden ? firstEnd() : $('next-on-pick'))?.focus();
+  // A control that goes with the focus leaves it on the switch or, with none of them left, on the footer.
+  if ($('settings').contains(focused) && !focused.checkVisibility()) ($('settings').hidden ? firstEnd() : $('next-on-pick'))?.focus();
 }
 $('next-on-pick').addEventListener('change', chooseNextOnPick);
 $('edit-axes').addEventListener('click', () => editAxes());
 
-// Closed, the dialog gives the focus back to what opened it or, if that went meanwhile, to the button in the header.
+// What opened the dialog of the axes, by its key, if it had one.
 let axesFrom = null;
 function editAxes() {
-  axesFrom = document.activeElement?.dataset.key;
+  axesFrom = document.activeElement?.dataset.key ?? null;
   const box = h('textarea', { rows: 6, required: true, 'aria-label': t('axes') });
   box.value = (preparedAxes ?? board.axes).join('\n');
   fill('axes', h('form', { method: 'dialog', onsubmit: () => prepareAxes(box.value.split('\n')) }, h('h2', {}, t('axes')), h('p', {}, t('axesHint')), box,
@@ -450,8 +451,10 @@ function editAxes() {
   $('axes').setAttribute('aria-label', t('axes'));
   $('axes').showModal();
 }
+// Closed, it gives the focus back to what opened it, which the browser does unless that was
+// made again meanwhile, as a row of what is about to be sent is: then it leaves it in the dialog. Or else to the button in the header.
 $('axes').addEventListener('close', () => {
-  if (document.activeElement === document.body) (document.querySelector(`[data-key="${axesFrom}"]`) ?? $('edit-axes')).focus();
+  if (document.activeElement === document.body || $('axes').contains(document.activeElement)) ((axesFrom && document.querySelector(`[data-key="${axesFrom}"]`)) || $('edit-axes')).focus();
 });
 
 // An update of the board fills the question again only if it changes it.

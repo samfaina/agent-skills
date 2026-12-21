@@ -23,7 +23,7 @@
   "good": "Bien",
   "fair": "Regular",
   "poor": "Mal",
-  "editAxes": "Criterios",
+  "editAxes": "Ejes",
   "editAxesHint": "Cambiar en qué se valoran las opciones",
   "axes": "En qué se valoran las opciones",
   "axesHint": "Uno por línea, para todas las preguntas. El agente volverá a valorar las opciones cuando lo envíes.",

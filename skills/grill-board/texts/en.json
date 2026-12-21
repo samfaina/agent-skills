@@ -23,7 +23,7 @@
   "good": "Good",
   "fair": "Fair",
   "poor": "Poor",
-  "editAxes": "Criteria",
+  "editAxes": "Axes",
   "editAxesHint": "Change what the options are rated on",
   "axes": "What the options are rated on",
   "axesHint": "One on each line, for every question. The agent rates the options again once you send it.",
