@@ -1,6 +1,6 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
 // requests over HTTP and the agent's commands, with a scripted agent.
-// Thirty-nine tests drive the page itself, in a headless browser if there is
+// Forty tests drive the page itself, in a headless browser if there is
 // one. Each test gets a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
@@ -2988,7 +2988,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   assert.equal(await sees('#about button'), false);
   await user.click('[data-key=build]');
   await shows('#footer', 'Ready to send: 1');
-  await user.click('[data-key=undo-prototype]');
+  await user.click('[data-key=undo-build]');
   await shows('#footer', 'Unanswered: 2');
   await user.click('[data-key=build]');
   await user.click('[data-key=in-page]');
@@ -3085,7 +3085,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   await user.click('.pending button');
   await user.click('[data-key=discard-prototype]');
   await shows('#prototype', 'The prototype will be discarded');
-  await user.click('#prototype [data-key=undo-prototype]');
+  await user.click('#prototype [data-key=undo-discard-prototype]');
   await user.until(() => document.querySelector('[data-key=accept]'));
   await user.press('Escape');
   assert.deepEqual([await sees('#prototype'), await sees('main'), await aims()], [false, true, ['The question']]);
@@ -4006,7 +4006,7 @@ test('in a browser, what the user writes is for the prototype while they ask for
   await until(async () => (await draftsAt(url)).answers.form?.text === 'with three products and a total', 'the server to keep the text');
 
   // Taken back, it is the answer it was, with its option, even in another browser.
-  await user.click('[data-key=undo-prototype]');
+  await user.click('[data-key=undo-build]');
   await kept('form', { option: 'B', text: 'with three products and a total' });
   assert.deepEqual([await own(), await label(), await picked()], ['with three products and a total', nuance, ['B']]);
   await user.click('[data-key=build]');
@@ -4031,7 +4031,7 @@ test('in a browser, what the user writes is for the prototype while they ask for
   const inTab = selector => back.until(s => { const found = document.querySelector('body > iframe').contentDocument?.querySelector(s); found?.click(); return Boolean(found); }, selector);
   const isLabel = expected => back.until(expected => document.querySelector('#own').labels[0].textContent === expected, expected);
   await inTab('[data-key=form]');
-  await inTab('[data-key=undo-prototype]');
+  await inTab('[data-key=undo-build]');
   await isLabel(nuance);
   await inTab('[data-key=build]');
   await isLabel(wanted);
@@ -4052,7 +4052,7 @@ test('in a browser, what the user writes is for the prototype while they ask for
   await back.read(() => document.querySelector('#own').select());
   await back.press('Backspace');
   await kept('when', { build: true });
-  await back.click('[data-key=undo-prototype]');
+  await back.click('[data-key=undo-build]');
   await kept('when', undefined);
   assert.equal(await label(back), mine);
   await back.click('[data-key=build]');
@@ -4519,7 +4519,7 @@ test('in a browser, nothing the user does with a prototype takes them to the nex
   for (const key of ['accept', 'discard-prototype']) {
     await user.click(`#prototype-actions [data-key=${key}]`);
     await stays();
-    await user.click('#prototype-actions [data-key=undo-prototype]');
+    await user.click(`#prototype-actions [data-key=undo-${key}]`);
     await stays();
   }
 });
@@ -4954,21 +4954,16 @@ test('in a browser, the actions on a question are named with a short verb, and e
   }
 });
 
-test('in a browser, all that is prepared and not sent is taken back with a cross named Undo, right after its state, and the focus goes from what prepares it to the cross and back', { skip: noBrowser }, async t => {
-  const agent = machine();
-  repo(agent);
-  const started = await agent.ok(['start'], { ...inRepo, questions: [form, when, who] }), board = { ...agent, ...started, page: await openPage(started.url) }, { root, ok, grilling, url } = board;
-  await settle(board, [{ question: 'when', option: 'B' }], { terms: [writtenRefund], adrs: [scan], assumptions: [abroad] });
-  const user = await openBrowser(join(root, 'profile'), url);
-  t.after(() => user.close());
-  const { shows, sees } = eyes(user);
+// How the user prepares something and takes it back with its cross, and what the board and the server make of it.
+function crosses(user, url) {
+  const { shows } = eyes(user);
   const focused = () => user.read(() => document.activeElement?.dataset.key);
   const focus = key => user.read(k => document.querySelector(`[data-key="${k}"]`).focus(), key);
   const kept = (what = {}) => until(async () => isDeepStrictEqual(await draftsAt(url), { ...nothing, ...what }), `the server to keep ${JSON.stringify(what)}`);
   // A cross says nothing in words: Undo is its name and its tooltip. Right before it is the state it takes back, and no button on the board says Undo in words.
-  const isCross = async (key, state) => {
-    assert.deepEqual(await user.accessible(`[data-key="${key}"]`), { role: 'button', name: 'Undo', description: undefined });
-    assert.deepEqual(await user.read(k => { const b = document.querySelector(`[data-key="${k}"]`); return { look: b.className, title: b.title, text: b.textContent, before: b.previousElementSibling.textContent }; }, key),
+  const isCross = async (key, state, where = 'body') => {
+    assert.deepEqual(await user.accessible(`${where} [data-key="${key}"]`), { role: 'button', name: 'Undo', description: undefined });
+    assert.deepEqual(await user.read((k, w) => { const b = document.querySelector(`${w} [data-key="${k}"]`); return { look: b.className, title: b.title, text: b.textContent, before: b.previousElementSibling.textContent }; }, key, where),
       { look: 'undo', title: 'Undo', text: '', before: state });
     assert.deepEqual(await user.read(() => [...document.querySelectorAll('button')].filter(b => /undo/i.test(b.textContent)).map(b => b.dataset.key)), []);
   };
@@ -4978,20 +4973,31 @@ test('in a browser, all that is prepared and not sent is taken back with a cross
     await user.press('Enter');
     await shows(where, state);
     assert.equal(await focused(), cross);
-    await isCross(cross, state);
+    await isCross(cross, state, where);
     await kept(prepared);
     await user.press('Enter');
     await user.until((s, p) => !document.querySelector(s).textContent.includes(p), where, state);
     assert.equal(await focused(), key);
     await kept();
   };
+  return { focused, focus, kept, isCross, preparesAndTakesBack };
+}
+
+test('in a browser, all that is prepared and not sent is taken back with a cross named Undo, right after its state, and the focus goes from what prepares it to the cross and back', { skip: noBrowser }, async t => {
+  const agent = machine();
+  repo(agent);
+  const started = await agent.ok(['start'], { ...inRepo, questions: [form, when, who] }), board = { ...agent, ...started, page: await openPage(started.url) }, { root, ok, grilling, url } = board;
+  await settle(board, [{ question: 'when', option: 'B' }], { terms: [writtenRefund], adrs: [scan], assumptions: [abroad] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { shows, sees } = eyes(user), { focused, focus, kept, isCross, preparesAndTakesBack } = crosses(user, url);
 
   // On a question: deferring it, taking it to a grilling of its own and asking for a prototype.
   await user.click('[data-key=who]');
   await preparesAndTakesBack('move', 'undo-move', '#next', 'To be deferred', { answers: { who: { defer: true } } });
   await preparesAndTakesBack('split', 'undo-split', '#next', 'To be taken to a grilling of its own', { answers: { who: { split: true } } });
   await user.click('[data-key=form]');
-  await preparesAndTakesBack('build', 'undo-prototype', '#proto', 'A prototype will be asked for', { answers: { form: { build: true } } });
+  await preparesAndTakesBack('build', 'undo-build', '#proto', 'A prototype will be asked for', { answers: { form: { build: true } } });
 
   // In the decisions: an ADR approved, and a term corrected.
   await user.click('#to-decisions');
@@ -5029,6 +5035,35 @@ test('in a browser, all that is prepared and not sent is taken back with a cross
   await user.click('[data-key=who]');
   await shows('#actions', 'To be deferred');
   assert.equal(await sees('.undo'), false);
+});
+
+test('in a browser, a variant accepted, a prototype to be discarded and a question to be grilled with another are taken back with the cross, and the focus goes back to what prepared them', { skip: noBrowser }, async t => {
+  const board = await beginPrototype(), { root, url } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { focused, focus, isCross, kept, preparesAndTakesBack } = crosses(user, url);
+
+  // Beside the prototype.
+  await user.click('[data-key=form]');
+  await user.click('[data-key=see-prototype]');
+  await preparesAndTakesBack('accept', 'undo-accept', '#prototype-actions', 'To be accepted: One page', { answers: { form: { accept: 'A', version: 1 } } });
+  await preparesAndTakesBack('discard-prototype', 'undo-discard-prototype', '#prototype-actions', 'The prototype will be discarded', { answers: { form: { discard: true } } });
+  // Under the question, a variant accepted has no button to go back to: the focus goes to the one that shows the prototype.
+  await user.click('#prototype-actions [data-key=accept]');
+  await user.click('[data-key=close-prototype]');
+  await isCross('undo-accept', 'To be accepted: One page');
+  await focus('undo-accept');
+  await user.press('Enter');
+  await kept();
+  assert.equal(await focused(), 'see-prototype');
+
+  // A question that goes with another to its grilling.
+  const split = await begin(withLost);
+  await splitLost(split);
+  const other = await openBrowser(join(split.root, 'profile'), split.url);
+  t.after(() => other.close());
+  await other.click('[data-key=mails]');
+  await crosses(other, split.url).preparesAndTakesBack('join-lost', 'undo-join-lost', '#next', 'To be grilled with Q3', { answers: { mails: { split: true, with: 'lost' } } });
 });
 
 test('in a browser, the cross that takes back what is prepared is named in the language of the board', { skip: noBrowser }, async t => {

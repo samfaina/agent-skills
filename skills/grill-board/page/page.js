@@ -168,18 +168,19 @@ const cross = (key, onclick) => h('button', { class: 'undo', 'data-key': key, ti
 
 // What takes the focus, in some parts of the page, when what had it is gone: the
 // first button at the end of the footer; another one about the same term, ADR or
-// assumption, such as the one that undoes it; the next thing to undo; the cross
-// of a move on a question, or the button that prepared it; or, about a prototype,
-// the cross, or else the first way left to ask for it, see it or give it up, or the box to answer.
+// assumption, such as the one that undoes it; the next thing to undo; or, under a
+// question and beside its prototype, the cross or the button that prepared it.
 const firstEnd = () => $('footer').querySelector('.ends button');
 const aboutWhat = key => key.match(/-.*/)?.[0] ?? key;
-const PROTOTYPE_KEYS = ['undo-prototype', 'accept', 'build', 'discard-prototype', 'see-prototype'];
-const onPrototype = (keyed, gone) => PROTOTYPE_KEYS.map(key => keyed.find(e => e.dataset.key === key)).find(e => e && e.dataset.key !== gone) ?? $('own');
+// The cross of something on a question has the key of the button that prepared it, after undo-.
+const pairOf = (keyed, gone) => keyed.find(e => e.dataset.key === (gone.startsWith('undo-') ? gone.slice('undo-'.length) : `undo-${gone}`));
+// With no such button, such as for a variant accepted with the prototype closed, the first way left to see the prototype, or the box to answer.
+const onPrototype = (keyed, gone) => pairOf(keyed, gone) ?? ['accept', 'build', 'discard-prototype', 'see-prototype'].map(key => keyed.find(e => e.dataset.key === key)).find(Boolean) ?? $('own');
 const INSTEAD = {
   footer: firstEnd,
   decisions: (keyed, gone) => keyed.find(e => aboutWhat(e.dataset.key) === aboutWhat(gone)),
   review: () => $('review').querySelector('.undo'),
-  next: (keyed, gone) => keyed.find(e => e.dataset.key === (gone.startsWith('undo-') ? gone.slice('undo-'.length) : `undo-${gone}`)),
+  next: pairOf,
   proto: onPrototype,
   'prototype-actions': onPrototype,
 };
@@ -452,7 +453,7 @@ function preparedOn(q) {
   const given = prepared[q.id];
   if (q.sent || !(isAboutPrototype(given) || given?.accept)) return null;
   return h('p', {}, icon(moveIn(given) ?? 'prepared'), h('span', {}, given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given)),
-    cross('undo-prototype', () => takeBack(q.id)),
+    cross(`undo-${given.build ? 'build' : given.discard ? 'discard-prototype' : 'accept'}`, () => takeBack(q.id)),
     given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepareRequest(q.id, { inPage: e.target.checked }) }), t('inPage')));
 }
 
