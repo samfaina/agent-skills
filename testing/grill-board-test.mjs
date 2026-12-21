@@ -4785,11 +4785,11 @@ test('in a browser, a button beside the title hides and shows the body of the qu
 
   // Each question opens with its body shown, even the one it was hidden in.
   await open('lost');
-  assert.deepEqual([(await bodyView(user)).expanded, (await bodyView(user)).shown['Comes from']], ['true', true]);
+  assert.deepEqual(await bodyView(user).then(view => [view.expanded, view.shown['Comes from']]), ['true', true]);
   await press();
-  assert.deepEqual([(await bodyView(user)).expanded, (await bodyView(user)).shown['Comes from']], ['false', false]);
+  assert.deepEqual(await bodyView(user).then(view => [view.expanded, view.shown['Comes from']]), ['false', false]);
   await open('long');
-  assert.deepEqual([(await bodyView(user)).expanded, (await bodyView(user)).shown['Step 1 of']], ['true', true]);
+  assert.deepEqual(await bodyView(user).then(view => [view.expanded, view.shown['Step 1 of']]), ['true', true]);
   await press();
   await open('many');
   assert.deepEqual((await bodyView(user)).shown, all);

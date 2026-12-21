@@ -230,12 +230,12 @@ const link = q => h('button', { class: 'link', 'data-key': `to-${q.id}`, onclick
 const spaced = (nodes, gap) => nodes.flatMap((node, i) => i ? [gap, node] : [node]);
 
 // What a question comes from, what it helps open and the decisions that depend on it. The first
-// two are where it comes from, which folds away with its body.
+// two are where it comes from, which is hidden with its body.
 function relations(q) {
   const from = q.dependsOn.map(question), to = opensWith(q.id);
   const decision = d => d.decision ? h('strong', {}, `: ${words(d, d.decision)}`) : d.split ? `: ${t('split')}` : q.state !== 'foreseen' && `: ${t('undecided')}`;
   return h('div', { class: 'origin' },
-    h('div', { id: 'question-origin', hidden: !bodyShown },
+    h('div', { id: 'question-origin' },
       from.length ? h('p', {}, `${t('comesFrom')} `, spaced(from.map(d => h('span', {}, link(d), decision(d))), ' · ')) : h('p', {}, t('independent')),
       to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · '))),
     h('p', { id: 'affects' }, affected(q)));
@@ -267,8 +267,8 @@ function showQuestion() {
   fill('ask',
     h('div', { class: 'head' }, h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)),
       h('div', { class: 'title' }, h('h2', { tabindex: -1, 'data-key': 'question' }, q.title),
-        h('button', { class: 'fold-body', 'data-key': 'body', 'aria-expanded': String(bodyShown), 'aria-controls': q.body ? 'question-body question-origin' : 'question-origin', title: t('toggleBody'), onclick: foldBody }, icon('fold')))),
-    q.body && h('p', { class: 'body', id: 'question-body', hidden: !bodyShown }, q.body));
+        h('button', { class: 'toggle-body', 'data-key': 'body', 'aria-controls': q.body ? 'question-body question-origin' : 'question-origin', title: t('toggleBody'), onclick: toggleBody }, icon('fold')))),
+    q.body && h('p', { class: 'body', id: 'question-body' }, q.body));
   fill('answers', relations(q),
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [q.state === 'open' && q.sent && !given && !isAboutPrototype(q.sent) && h('p', { class: 'given' }, icon(q.progress, t(q.progress)), words(q, q.sent)),
@@ -289,6 +289,7 @@ function showQuestion() {
       h('p', { id: 'next' }, moves(q)));
     fillOwn();
   }
+  showBody();
   if (another) $('asking').scrollTop = 0;
   pin();
   shown = signature();
@@ -326,25 +327,26 @@ $('answers').addEventListener('focusin', ({ target }) => {
   if (top < clear) area.scrollTop -= clear - top;
 });
 
-// The body of the question and where it comes from fold away, leaving its first line and title,
-// to give the options more room, and come back on a second press. What the user saw of the first
-// option in sight stays in sight, never under what is pinned of the question: hidden, what
-// follows comes up into the room it leaves; shown, the body takes as much room as that leaves it.
-function foldBody() {
-  const area = $('asking'), clear = () => area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), end = () => area.getBoundingClientRect().bottom;
-  const from = clear(), seen = [...$('answers').children].filter(part => !part.matches('.origin')).flatMap(part => part.matches('.options') ? [...part.children] : [part])
-    .find(part => part.getBoundingClientRect().bottom > from && part.getBoundingClientRect().top < end());
-  // Where what was seen of it starts, from its top, and how tall it is.
-  const was = seen?.getBoundingClientRect(), into = was && Math.max(was.top, from) - was.top, tall = was && Math.min(was.bottom, end()) - was.top - into;
-  bodyShown = !bodyShown;
-  for (const part of [$('question-body'), $('question-origin')]) if (part) part.hidden = !bodyShown;
+// The body of the question and where it comes from are hidden, leaving its first line and title,
+// to give the options more room, and come back on a second press.
+function showBody() {
+  for (const hidden of [$('question-body'), $('question-origin')]) if (hidden) hidden.hidden = !bodyShown;
   document.querySelector('[data-key=body]').setAttribute('aria-expanded', String(bodyShown));
+}
+// What the user saw of the first option in sight stays in sight, never under what is pinned of the
+// question: hidden, what follows comes up into the room it leaves; shown, the body takes as much room as that leaves it.
+function toggleBody() {
+  const area = $('asking'), clear = () => area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), end = () => area.getBoundingClientRect().bottom;
+  const under = clear(), seen = [...$('answers').children].filter(child => !child.matches('.origin')).flatMap(child => child.matches('.options') ? [...child.children] : [child])
+    .find(one => one.getBoundingClientRect().bottom > under && one.getBoundingClientRect().top < end());
+  // How much of it was under the question, from its top, and how much of it was in sight below that.
+  const was = seen?.getBoundingClientRect(), covered = was && Math.max(was.top, under) - was.top, inSight = was && Math.min(was.bottom, end()) - was.top - covered;
+  bodyShown = !bodyShown;
+  showBody();
   pin();
-  if (seen) {
-    const now = seen.getBoundingClientRect().top;
-    area.scrollTop += now - Math.max(clear() - into, Math.min(now, end() - tall - into));
-  }
-  showEdge();
+  if (!seen) return;
+  const top = seen.getBoundingClientRect().top;
+  area.scrollTop += top - Math.max(clear() - covered, Math.min(top, end() - inSight - covered));
 }
 
 // What changes in the question while it is being answered.
