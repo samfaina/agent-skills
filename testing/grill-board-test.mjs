@@ -3741,6 +3741,7 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   await shows('#thread', askMails.text);
   // The page fills its buttons again once it has told that the reply was read.
   await page.until(() => !page.question('mails').newReply);
+  assert.deepEqual(await user.accessible('[data-key=join-lost]'), { role: 'button', name: 'Take it with Q3', description: 'Take it to the same grilling as Q3, which it depends on' });
   await user.click('[data-key=join-lost]');
   await shows('#next', 'To be taken with Q3');
   await user.click('[data-key=send]');
@@ -4819,22 +4820,25 @@ test('in a browser, a button beside the title hides and shows the body of the qu
   }
 });
 
-test('in a browser, the actions on a question are named with a short verb, and say what they do in their tooltip, in English and Spanish', { skip: noBrowser }, async t => {
+test('in a browser, the actions on a question are named with a short verb, and every action says what it does in its tooltip, in English and Spanish', { skip: noBrowser }, async t => {
   const said = {
     en: {
       sketch: ['Sketch', 'Ask the agent for a sketch that explains it'], asked: 'Sketch it for me',
       prototype: ['Prototype', 'Ask for a prototype to see the options working'], proposed: ['Prototype', 'Build the prototype the agent proposes'],
       split: ['Split off', 'Take it to a grilling of its own'], proposes: 'The agent proposes a prototype:', willBuild: 'A prototype will be asked for', willSplit: 'To be taken to a grilling of its own',
+      defer: ['Defer', 'Go on without deciding it for now'], reopen: ['Reopen', 'Open it again to decide it. The agent goes over with you the decisions that depend on it'],
     },
     es: {
       sketch: ['Esquematizar', 'Pedir al agente un esquema que lo explique'], asked: 'Esquematízalo',
       prototype: ['Prototipar', 'Pedir un prototipo para ver las opciones funcionando'], proposed: ['Prototipar', 'Construir el prototipo que propone el agente'],
       split: ['Separar', 'Llevar a su propio grilling'], proposes: 'El agente propone un prototipo:', willBuild: 'Se pedirá un prototipo', willSplit: 'Se llevará a su propio grilling',
+      defer: ['Aplazar', 'Seguir sin decidirla por ahora'], reopen: ['Reabrir', 'Abrirla otra vez para decidirla. El agente repasará contigo las decisiones que dependen de ella'],
     },
   };
   const proposal = 'You can only judge it by filling it in.';
   for (const [language, words] of Object.entries(said)) {
-    const { root, url, ok, grilling } = await begin({ ...withForm, language, prototypes: [{ question: 'form', propose: proposal }] });
+    const board = await begin({ ...withForm, language, questions: [form, when, who], prototypes: [{ question: 'form', propose: proposal }] }), { root, url, ok, grilling } = board;
+    await settle(board, [{ question: 'who', defer: true }]);
     const user = await openBrowser(join(root, `profile-${language}`), url);
     t.after(() => user.close());
     const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
@@ -4847,6 +4851,10 @@ test('in a browser, the actions on a question are named with a short verb, and s
     assert.equal(await user.read(() => document.querySelector('#proto').textContent), `${words.proposes} ${proposal}${words.proposed[0]}`);
     assert.deepEqual(await button('[data-key=split]'), named(words.split));
     assert.deepEqual(await button('[data-key=draw]'), named(words.sketch));
+    assert.deepEqual(await button('[data-key=move]'), named(words.defer));
+    await user.click('[data-key=who]');
+    await user.until(title => document.querySelector('main h2').textContent === title, who.title);
+    assert.deepEqual(await button('[data-key=move]'), named(words.reopen));
 
     // With no proposal, the same verb asks for one.
     await user.click('[data-key=when]');

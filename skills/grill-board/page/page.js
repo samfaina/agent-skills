@@ -370,13 +370,16 @@ function showAnswer() {
 const moves = q => [moveButtons(q), nextLink()];
 // What the user can do with a question besides answering it, by the key of its
 // button: defer it or reopen it, take it to a grilling of its own, or to that of
-// one it depends on. A label that is a bare verb has what it does in its tooltip.
+// one it depends on. Each says what it does in full in its tooltip.
 function movesOf(q) {
   const move = q.state === 'open' ? 'defer' : 'reopen';
   return [
-    ['open', 'deferred', 'decided'].includes(q.state) && { key: 'move', label: t(move), move: { [move]: true } },
+    ['open', 'deferred', 'decided'].includes(q.state) && { key: 'move', label: t(move), hint: t(`${move}Hint`), move: { [move]: true } },
     isLeft(q.state) && { key: 'split', label: t('splitIt'), hint: t('splitItHint'), move: { split: true } },
-    ...q.joins.map(root => ({ key: `join-${root}`, label: t('join', { question: `Q${question(root).number}` }), move: { split: true, with: root } })),
+    ...q.joins.map(root => {
+      const named = { question: `Q${question(root).number}` };
+      return { key: `join-${root}`, label: t('join', named), hint: t('joinHint', named), move: { split: true, with: root } };
+    }),
   ].filter(Boolean);
 }
 // The one that is prepared takes the place of the rest, with the way to take it back.
