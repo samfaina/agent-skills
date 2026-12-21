@@ -155,8 +155,14 @@ function stateIcon(q) {
     ?? (prepared[q.id] ? moveIn(prepared[q.id]) ?? 'prepared' : written(q.id).length ? 'comment' : ['decided', 'deferred', 'split'].includes(q.state) ? q.state : q.state === 'open' && lastVersion(q.prototype) ? 'hasPrototype' : null);
   return name && icon(name, t(name));
 }
-// What is new in its thread goes beside the state, and a block counts the questions that have something.
-const replyMark = q => q.newReply && icon('replied', t('replied'));
+// A question the agent has replied to has a mark beside its state, quiet once all is
+// read, and a block counts the questions that have something new.
+function replyMark(q) {
+  if (!q.thread.some(m => m.from === 'agent')) return false;
+  const mark = icon('replied', t(q.newReply ? 'newReply' : 'replied'));
+  mark.firstChild.classList.toggle('read', !q.newReply);
+  return mark;
+}
 function repliesIn(questions) {
   const n = withNewReply(questions).length, label = t('newReplies', { n });
   return n > 0 && h('span', { class: 'replies', title: label }, icon('replied', label), h('span', { 'aria-hidden': 'true' }, n));
