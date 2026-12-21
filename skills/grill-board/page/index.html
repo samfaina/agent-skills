@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><button id="toggle" aria-controls="list"></button><h1 id="title"></h1><button id="to-brief" class="to-view" aria-controls="decisions" hidden></button><button id="to-decisions" class="to-view" aria-controls="decisions" data-key="decisions"></button><button id="to-graph" class="to-view" aria-controls="graph"></button><div id="agent"><span id="status" role="status"></span><span id="doing"></span><span id="clock" class="clock"></span></div><div id="progress" aria-hidden="true" hidden></div></header>
+<header><button id="toggle" aria-controls="list"></button><h1 id="title"></h1><button id="to-brief" class="to-view" aria-controls="decisions" hidden></button><button id="to-decisions" class="to-view" aria-controls="decisions" data-key="decisions"></button><button id="to-graph" class="to-view" aria-controls="graph"></button><div id="settings" role="group" hidden><button id="edit-axes" data-key="edit-axes" aria-haspopup="dialog"></button><span id="axes-new"></span><label id="next-on-pick-is"><input type="checkbox" role="switch" id="next-on-pick" data-key="next-on-pick"><span id="next-on-pick-name"></span></label></div><div id="agent"><span id="status" role="status"></span><span id="doing"></span><span id="clock" class="clock"></span></div><div id="progress" aria-hidden="true" hidden></div></header>
 <section id="lost" hidden><div id="lost-what" role="alert"></div><div id="lost-work"></div><div id="resume"></div></section>
 <div id="side"><nav id="list"></nav></div>
 <main>

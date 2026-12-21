@@ -261,8 +261,6 @@ function showQuestion() {
         q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
         ...(q.split ? apartLines(q) : []),
         q.previous && h('p', { class: 'previous' }, t('previous', { answer: q.previous })),
-        q.state === 'open' && h('div', { class: 'over-options' }, q.importance !== 'taste' && h('p', { id: 'rated-on' }, ratedOn()),
-          !isClosed() && h('label', {}, h('input', { type: 'checkbox', role: 'switch', id: 'next-on-pick', 'data-key': 'next-on-pick', onchange: chooseNextOnPick }), t('nextOnPick'))),
         h('div', { class: 'options' }, given && !picked && yours(), q.options.map(option))]);
   // The box the user types in stays the same one while they can type in it. A new
   // one would lose the cursor, what can be undone and a letter half composed.
@@ -287,8 +285,6 @@ function showQuestion() {
 function showAnswer() {
   const q = question(selected), chosen = optionIn(q, q.decision ?? q.sent ?? prepared[q.id]);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
-  if ($('rated-on')) fill('rated-on', ...ratedOn());
-  if ($('next-on-pick')) $('next-on-pick').checked = board.settings.nextOnPick;
   if ($('own')) {
     const { option, text, build } = prepared[q.id] ?? {};
     $('own-is').textContent = build ? t('directions') : option ? t('nuance', { option }) : t('ownWords');
@@ -419,13 +415,35 @@ function showPrototype(again = false) {
   fill('frame', h('p', {}, t('inApp'), ' ', h('a', { class: 'link', href: address.href, target: '_blank', rel: 'noreferrer' }, t('openVariant', { variant: variant.title }))));
 }
 
-// What the options are rated on: the axes that are coming, or the way to change them.
-function ratedOn() {
-  const axes = board.sentAxes ?? preparedAxes, name = board.axesProgress ?? 'prepared';
-  return [axes && h('span', {}, icon(name, t(name)), t('axesNew', { axes: axes.join(', ') })), !board.sentAxes && !isClosed() && h('button', { class: 'link', 'data-key': 'edit-axes', onclick: editAxes }, t('editAxes'))];
+// ── The settings of the board ── What the options of every question are rated on,
+// and whether picking one goes to the next question, in every grilling. They are in
+// the header while the grilling can be answered, whatever is on screen, each with a
+// short name and its full sentence as its tooltip and its description. They are
+// made once, so that neither the focus nor a click is lost on them as the board changes.
+function showSettings() {
+  const focused = document.activeElement, axes = board.sentAxes ?? preparedAxes, state = board.axesProgress ?? 'prepared', coming = axes && t('axesNew', { axes: axes.join(', ') });
+  $('settings').hidden = isClosed();
+  $('settings').setAttribute('aria-label', t('settings'));
+  $('next-on-pick').checked = board.settings.nextOnPick;
+  $('next-on-pick-name').textContent = t('nextOnPick');
+  $('next-on-pick-is').title = $('next-on-pick').title = t('nextOnPickHint');
+  // While the axes sent are being applied, they can't be changed.
+  $('edit-axes').hidden = Boolean(board.sentAxes);
+  $('edit-axes').textContent = t('editAxes');
+  $('edit-axes').title = t('editAxesHint');
+  // The axes that are coming, with their state. Cut short, they are whole in the tooltip.
+  fill('axes-new', coming && [icon(state, t(state)), h('span', {}, coming)]);
+  if (coming) $('axes-new').title = coming; else $('axes-new').removeAttribute('title');
+  // A control that goes with the focus leaves it on the switch or, with none of them left, on the footer.
+  if ($('settings').contains(focused) && !focused.checkVisibility()) ($('settings').hidden ? firstEnd() : $('next-on-pick'))?.focus();
 }
+$('next-on-pick').addEventListener('change', chooseNextOnPick);
+$('edit-axes').addEventListener('click', () => editAxes());
 
+// What opened the dialog of the axes, by its key, if it had one.
+let axesFrom = null;
 function editAxes() {
+  axesFrom = document.activeElement?.dataset.key ?? null;
   const box = h('textarea', { rows: 6, required: true, 'aria-label': t('axes') });
   box.value = (preparedAxes ?? board.axes).join('\n');
   fill('axes', h('form', { method: 'dialog', onsubmit: () => prepareAxes(box.value.split('\n')) }, h('h2', {}, t('axes')), h('p', {}, t('axesHint')), box,
@@ -433,6 +451,11 @@ function editAxes() {
   $('axes').setAttribute('aria-label', t('axes'));
   $('axes').showModal();
 }
+// Closed, it gives the focus back to what opened it, which the browser does unless that was
+// made again meanwhile, as a row of what is about to be sent is: then it leaves it in the dialog. Or else to the button in the header.
+$('axes').addEventListener('close', () => {
+  if (document.activeElement === document.body || $('axes').contains(document.activeElement)) ((axesFrom && document.querySelector(`[data-key="${axesFrom}"]`)) || $('edit-axes')).focus();
+});
 
 // An update of the board fills the question again only if it changes it.
 let shown = null;
@@ -907,6 +930,7 @@ function showSend() {
     h('div', { class: 'ends' }, footerButtons()));
   if ($('unwritten').open) showUnwritten();
   fillHowToGoOn();
+  showSettings();
   // As it goes, it leaves the focus on what opens it or, with nothing left in it, on the first button.
   if (!reviewing && $('review').contains(document.activeElement)) ($('footer').querySelector('[data-key=review]') ?? firstEnd()).focus();
   $('review').hidden = !reviewing;
@@ -1048,7 +1072,7 @@ async function chooseNextOnPick({ target }) {
   board.settings = { nextOnPick };
   if ((await post('settings', { nextOnPick }))?.ok) return;
   board.settings = was;
-  showAnswer();
+  showSettings();
 }
 
 // Asks for a prototype, with the answer that was there, so that it is one again
@@ -1116,7 +1140,6 @@ function prepareAxes(names) {
   preparedAxes = !axes.length || same(axes, board.axes) ? null : axes;
   failed = false;
   keep({ axes: preparedAxes });
-  showAnswer();
   showSend();
 }
 

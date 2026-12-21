@@ -93,11 +93,19 @@ export async function browse(program, profile, address) {
     }
   }
 
+  // What a screen reader is told of an element: its role, its name and its description.
+  async function accessible(selector) {
+    await until(s => document.querySelector(s), selector);
+    const { root } = await call('DOM.getDocument', { depth: 0 }), { nodeId } = await call('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { nodes: [node] } = await call('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    return { role: node.role?.value, name: node.name?.value, description: node.description?.value };
+  }
+
   await call('Page.enable');
   await call('Emulation.setFocusEmulationEnabled', { enabled: true });
   await call('Page.navigate', { url: address });
   return {
-    read, until, point, click, press,
+    read, until, point, click, press, accessible,
     type: text => call('Input.insertText', { text }),
     // What a dead key or an input method shows before the letter is finished.
     compose: text => call('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }),
