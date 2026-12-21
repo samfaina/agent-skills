@@ -79,7 +79,7 @@ Once you have sent an answer to everything that was open, a panel takes the plac
 
 When the agent replies to an answer, the thread shows the answer too, before the reply, so you can see what the reply is about. If you reopen the question and answer again, the earlier ones that had a reply stay there.
 
-When the agent writes in a thread, its question gets a message icon beside its state, and its round says how many have one. The footer also says it in every view, and takes you to the first one. Once you open the question the icon goes, and the new messages stay marked until you go to another question.
+When the agent writes in a thread, its question gets a message icon beside its state, and its round says how many have a reply you haven't read. The footer also says it in every view, and takes you to the first one. Once you open the question the icon stays, in a quiet color, so the list still shows which questions have a reply in their thread, and it takes the accent color again when another reply comes. The new messages stay marked until you go to another question.
 
 ## Looking things up
 

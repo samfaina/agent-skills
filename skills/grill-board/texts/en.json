@@ -53,6 +53,7 @@
   "agent": "Agent",
   "comment": "Commented, not sent",
   "replied": "The agent has replied",
+  "newReply": "New reply from the agent",
   "newReplies": "Questions with a new reply: {n}",
   "newMessage": "New",
   "commentOn": "Comment on {question}",
