@@ -420,8 +420,8 @@ function affected(q) {
 // already shows which one it is, so only its tooltip and its name say it, and a screen
 // reader doesn't read it again as what the button does.
 function nextButton() {
-  const next = nextToAnswer(), named = next && t('next', { title: next.title });
-  return next ? h('button', { class: 'to-next', 'data-key': 'next', title: named, 'aria-label': named, 'aria-description': '', onclick: () => select(next.id) }, t('toNext'), icon('next')) : null;
+  const next = nextToAnswer(), named = next && t('nextHint', { title: next.title });
+  return next ? h('button', { class: 'to-next', 'data-key': 'next', title: named, 'aria-label': named, 'aria-description': '', onclick: () => select(next.id) }, t('next'), icon('next')) : null;
 }
 
 // ── The prototype ── Under the question, the way to ask for one, to see it and to
