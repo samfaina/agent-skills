@@ -113,7 +113,7 @@ function h(tag, props = {}, ...children) {
 const ICONS = {
   prepared: 'M3 8.5l3.2 3.2L13 4.8',
   decided: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M5.2 8.3l2 2 3.7-4.2',
-  working: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 1.8a6.2 6.2 0 000 12.4z',
+  working: 'M13.8 8A5.8 5.8 0 118 2.2',
   queued: 'M14 2L7 9M14 2L9.6 14 7 9 2 6.4z',
   saved: 'M8 2v7.5M4.8 6.6L8 9.8l3.2-3.2M2.2 10.5v3.3h11.6v-3.3',
   deferred: 'M14.2 8A6.2 6.2 0 111.8 8a6.2 6.2 0 0112.4 0M8 4.4V8l2.4 1.8',
@@ -137,6 +137,8 @@ function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('class', `icon i-${name}`);
+  // Made again with each update, the one that spins goes on from where it was.
+  if (name === 'working') svg.style.animationDelay = `-${Date.now() % 900}ms`;
   if (label) svg.setAttribute('role', 'img'), svg.setAttribute('aria-label', label);
   else svg.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', ICONS[name]);
@@ -839,7 +841,7 @@ for (const [event, isOn] of [['pointerover', true], ['pointerleave', false], ['f
 new ResizeObserver(() => { if (over === 'graph') showGraph(); }).observe($('map'));
 
 // ── What the agent is doing ── The line under the header moves while it works, and
-// is all that does. Screen readers hear that it works, and not each thing it does.
+// so does the icon of each question it is on. Screen readers hear that it works, and not each thing it does.
 function showAgent() {
   const working = work(), waits = onItsWay() > 0, ends = board.finishing ? 'finishing' : board.reopening ? 'goingOn' : board.finished ? 'isFinished' : null;
   const status = board.paused ? t('isPaused') : ends && (board.connected || ends === 'isFinished') ? t(ends) : !board.connected ? t('noAgent') : t(working ? 'agentWorking' : waits ? 'unread' : board.proposesFinish ? 'proposesFinish' : 'waiting');

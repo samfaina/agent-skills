@@ -2997,6 +2997,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   const first = await ok(['wait', grilling]);
   assert.deepEqual(first.prototypes.map(p => [p.question, p.build, p.inPage]), [['form', true, undefined]]);
   await shows('#proto', 'The agent is building the prototype');
+  assert.equal(await eyes(user).spins('#proto .building'), true);
   await user.click('[data-key=when]');
   await user.click('[data-option=B]');
   await user.click('.send');
@@ -3067,6 +3068,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   const third = await ok(['wait', grilling]);
   assert.deepEqual([third.answers, third.comments.map(c => [c.text, c.on])], [[], [['Bigger total', { version: 1, variant: 'B' }], ['Less yellow', { version: 1, variant: null }]]]);
   await shows('#prototype', 'The agent is on what you said of the prototype');
+  assert.equal(await eyes(user).spins('#prototype .building'), true);
 
   // The new version takes its place, says what changed, and isn't the one that was to be accepted.
   await ok(['publish', grilling], { send: third.send, prototypes: [{ question: 'form', file: draw(agent, 'Second'), note: 'The total is bigger.', variants: [...variants, { key: 'C', title: 'A chat' }] }] });
@@ -3864,6 +3866,8 @@ const eyes = user => ({
   text: selector => user.read(s => document.querySelector(s)?.textContent, selector),
   shows: (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part),
   moving: () => user.read(() => document.getAnimations().filter(a => a.effect.getTiming().iterations === Infinity).map(a => a.effect.target.id || a.effect.target.getAttribute('class') || a.effect.target.tagName)),
+  // Whether the icon in what the selector finds turns without end.
+  spins: selector => user.read(s => Boolean(document.querySelector(`${s} svg`)?.getAnimations().some(a => a.effect.getTiming().iterations === Infinity)), selector),
 });
 // The buttons at the end of the footer come to be these, with a star on the main one and "off" on one that can't be used yet.
 const endsAre = (user, ...wanted) => user.until(w => JSON.stringify([...document.querySelectorAll('#footer .ends button')].map(b => `${b.classList.contains('send') ? '*' : ''}${b.textContent}${b.ariaDisabled === 'true' ? ', off' : ''}`)) === JSON.stringify(w), wanted);
@@ -4819,11 +4823,13 @@ test('in a browser, a button beside the title hides and shows the body of the qu
   }
 });
 
-test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
+test('in a browser, while the agent works a line moves under the header and a spinner on the question it is on, and what is locked looks so', { skip: noBrowser }, async t => {
   const board = await begin(), { root, ok, url, grilling, page } = board;
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
-  const { sees, appears, goes, text, shows, moving } = eyes(user);
+  const { sees, appears, goes, text, shows, moving, spins } = eyes(user);
+  // What moves without end, each thing once.
+  const kinds = async () => [...new Set(await moving())].sort();
   const mark = key => user.read(k => { const icon = document.querySelector(`[data-key="${k}"] [role=img]`); return [icon.ariaLabel, icon.querySelector('path').getAttribute('d')]; }, key);
   // How an option looks: its colours, its border and whether it has a padlock on screen.
   const look = key => user.read(k => {
@@ -4851,8 +4857,9 @@ test('in a browser, a line under the header is all that moves while the agent wo
   await user.click('[data-key=when]');
   await appears('[data-option=B]');
 
-  // Nothing else goes on moving, and the one the agent is on isn't marked as the one in the queue.
-  assert.deepEqual(await moving(), ['progress']);
+  // The icon of the one the agent is on spins, in the option it was given too, and the one in the queue is still and drawn apart.
+  assert.deepEqual(await kinds(), ['icon i-working', 'progress']);
+  assert.deepEqual([await spins('[data-key=when]'), await spins('[data-key=who]'), await spins('[data-option=B]')], [true, false, true]);
   const [on, queued] = [await mark('when'), await mark('who')];
   assert.match(on[0], /agent is on it/);
   assert.match(queued[0], /^Queued/);
@@ -4864,9 +4871,10 @@ test('in a browser, a line under the header is all that moves while the agent wo
     await user.click(`#to-${view}`);
     await appears(`#${view}`);
     assert.equal(await sees('#progress'), true);
-    assert.deepEqual(await moving(), ['progress']);
+    assert.deepEqual(await kinds(), ['icon i-working', 'progress']);
   }
   assert.deepEqual([await mark('node-when'), await mark('node-who')], [on, queued]);
+  assert.deepEqual([await spins('[data-key=node-when]'), await spins('[data-key=node-who]')], [true, false]);
   await user.press('Escape');
 
   // The one sent stands out as when it was picked, and the rest don't look like ones that can be.
@@ -4884,6 +4892,9 @@ test('in a browser, a line under the header is all that moves while the agent wo
 
   await user.reduceMotion();
   assert.deepEqual(await moving(), []);
+  // The spinner stands upright, still drawn as it was and apart from the one in the queue.
+  assert.deepEqual([await mark('when'), await mark('who')], [on, queued]);
+  assert.equal(await user.read(() => getComputedStyle(document.querySelector('[data-key=when] svg')).transform), 'none');
   assert.equal(await sees('#progress'), true);
   const still = await user.read(() => { const { width, transform, backgroundColor } = getComputedStyle(document.querySelector('#progress'), '::before'); return { width: parseFloat(width), transform, backgroundColor }; });
   assert.deepEqual([still.width, still.transform], [line.width, 'none']);
