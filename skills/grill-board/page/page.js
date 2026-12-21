@@ -229,7 +229,8 @@ function origin(q) {
   const decision = d => d.decision ? h('strong', {}, `: ${words(d, d.decision)}`) : d.split ? `: ${t('split')}` : q.state !== 'foreseen' && `: ${t('undecided')}`;
   return h('div', { class: 'origin' },
     from.length ? h('p', {}, `${t('comesFrom')} `, spaced(from.map(d => h('span', {}, link(d), decision(d))), ' · ')) : h('p', {}, t('independent')),
-    to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')));
+    to.length > 0 && h('p', {}, `${t('leadsTo')} `, spaced(to.map(link), ' · ')),
+    h('p', { id: 'affects' }, affected(q)));
 }
 
 // Why each option is recommended, or isn't, and what the user said of theirs. Each text starts with what it is.
@@ -254,8 +255,9 @@ function showQuestion() {
   const option = o => h('button', { class: 'option', 'data-key': `option-${o.key}`, 'data-option': o.key, disabled: locked, onclick: e => pickOption(q.id, o.key, e.detail > 1), onkeydown: notHeld },
     h('b', {}, o.key), h('span', {}, h('strong', {}, o.title), o.key === q.recommended && h('em', {}, t('recommended')), o.key === picked && part('yourNuance', given.text), o.detail && h('span', { class: 'detail' }, o.detail), ratings(o), reasons(q, o)), o.key === picked ? icon(state, t(state)) : locked && icon('locked'));
   fill('ask',
-    h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', { tabindex: -1, 'data-key': 'question' }, q.title), q.body && h('p', { class: 'body' }, q.body), origin(q));
-  fill('answers',
+    h('div', { class: 'head' }, h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', { tabindex: -1, 'data-key': 'question' }, q.title)),
+    q.body && h('p', { class: 'body' }, q.body));
+  fill('answers', origin(q),
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [q.state === 'open' && q.sent && !given && !isAboutPrototype(q.sent) && h('p', { class: 'given' }, icon(q.progress, t(q.progress)), words(q, q.sent)),
         q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
@@ -272,13 +274,36 @@ function showQuestion() {
       q.progress && !(q.sent?.build && q.progress === 'working') && h('p', {}, moveIn(q.sent) && `${words(q, q.sent)}. `, t(q.progress)),
       h('div', { id: 'proto' }, prototypeLine(q)),
       h('p', { id: 'takes' }, taken(q)),
-      h('p', { id: 'affects' }, affected(q)),
       h('p', { id: 'next' }, moves(q)));
     fillOwn();
   }
-  if (another) for (const area of ['.ask', '.scroll']) document.querySelector(area).scrollTop = 0;
+  if (another) $('asking').scrollTop = 0;
+  pin();
   shown = signature();
   showAnswer();
+}
+
+// The question stays pinned at the top of what scrolls while it fits in half of it, and of a
+// longer one only its first line and title, so it never covers the options. Whatever the user
+// goes to is kept out from under it, and the edge shows once something passes under it.
+function pin() {
+  const area = $('asking'), ask = $('ask'), head = ask.querySelector('.head');
+  if (!head) return;
+  const long = [...ask.children].reduce((height, part) => height + part.offsetHeight, 0) > area.clientHeight / 2, pinned = long ? head : ask;
+  ask.classList.toggle('long', long);
+  area.style.setProperty('--pinned', `${pinned.offsetHeight + parseFloat(getComputedStyle(pinned).top) + 8}px`);
+  ask.classList.toggle('under', area.scrollTop > 0);
+}
+$('asking').addEventListener('scroll', () => $('ask').classList.toggle('under', $('asking').scrollTop > 0), { passive: true });
+// Going up to an option taller than the room under the question, the browser would show its
+// end. Its start comes out from under the question first, and the browser then leaves it there.
+$('answers').addEventListener('focusin', ({ target }) => {
+  const area = $('asking'), under = area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), { top } = target.getBoundingClientRect();
+  if (top < under) area.scrollTop -= under - top;
+});
+{
+  const resized = new ResizeObserver(pin);
+  for (const box of [$('asking'), $('asking').firstElementChild]) resized.observe(box);
 }
 
 // What changes in the question while it is being answered.

@@ -1,6 +1,6 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
 // requests over HTTP and the agent's commands, with a scripted agent.
-// Thirty-three tests drive the page itself, in a headless browser if there is
+// Thirty-four tests drive the page itself, in a headless browser if there is
 // one. Each test gets a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
@@ -4602,6 +4602,96 @@ test('in a browser, the settings of the board say the same in Spanish, and fit i
   assert.deepEqual(await user.accessible('#next-on-pick'), { role: 'switch', name: 'Avanzar al elegir', description: 'Pasar a la siguiente pregunta al elegir una opción' });
   assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Ejes', description: 'Cambiar en qué se valoran las opciones' });
   await settingsFit(user);
+});
+
+// What the user sees of the question on screen: what scrolls in the main area, what of the
+// question is seen whole, whether the end of the last option and the start of the one with the
+// focus are in sight, and where the footer is. An edge is in sight inside the area with nothing
+// over it. With `to`, the area that holds the question scrolls there first, and the page is drawn again.
+const questionView = (user, to) => user.read(async y => {
+  const main = document.querySelector('main'), h2 = main.querySelector('h2');
+  const scrolls = [...main.querySelectorAll('*')].filter(e => e.localName !== 'textarea' && /auto|scroll/.test(getComputedStyle(e).overflowY));
+  const area = scrolls.find(e => e.contains(h2)) ?? main;
+  if (y !== null) {
+    area.scrollTop = y;
+    await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+  }
+  const box = area.getBoundingClientRect(), inside = (e, x, at) => e.contains(document.elementFromPoint(x, at));
+  const inSight = (e, edge) => { const r = e.getBoundingClientRect(), y = edge === 'top' ? r.top + 1 : r.bottom - 1; return r.height > 0 && y > box.top && y < box.bottom && inside(e, r.left + Math.min(r.width / 2, 20), y); };
+  const whole = e => inSight(e, 'top') && inSight(e, 'bottom');
+  let pinned = h2;
+  while (pinned !== area && getComputedStyle(pinned).position !== 'sticky') pinned = pinned.parentElement;
+  const edge = getComputedStyle(pinned), options = [...main.querySelectorAll('.option')];
+  return {
+    scrolls: scrolls.length, together: area.contains(options.at(-1)) && !area.contains(document.querySelector('#actions')), scrolled: area.scrollTop, scrollable: area.scrollHeight > area.clientHeight,
+    whole: Object.fromEntries(['.number', 'h2', '.body', '.origin', '#affects'].map(s => [s, whole(main.querySelector(s))])), lastOption: inSight(options.at(-1), 'bottom'), focused: inSight(document.activeElement, 'top'),
+    edge: pinned !== area && edge.borderBottomStyle !== 'none' && edge.borderBottomColor !== 'rgba(0, 0, 0, 0)', footer: Math.round(document.querySelector('#actions').getBoundingClientRect().top),
+  };
+}, to ?? null);
+
+test('in a browser, the question and its options scroll together, with the question pinned at the top', { skip: noBrowser }, async t => {
+  const titles = ['On inspection', 'On the carrier scan', 'On delivery', 'On the next day', 'At the end of the week', 'When the bank says', 'When the customer asks', 'After a call', 'After a review', 'Never'];
+  const ten = {
+    options: titles.map((title, i) => ({ key: 'ABCDEFGHIJ'[i], title, detail: `About ${title.toLowerCase()}, and what it means for the shop and its customers.`, ratings: { Speed: 'good', Risk: 'fair' }, ...(i && { whyNot: `${title} costs more.` }) })),
+    topic: 'Money', recommended: 'A', why: 'It ends most complaints.', weakPoint: 'Some parcels arrive broken.',
+  };
+  const many = { id: 'many', title: 'When to refund?', body: 'It takes days today.', ...ten };
+  const long = { id: 'long', title: 'How is it checked?', body: Array.from({ length: 40 }, (_, i) => `Step ${i + 1} of what the team does with a parcel.`).join('\n'), ...ten };
+  const { root, ok, url, grilling, page } = await begin({ ...returns, questions: [many, long, { ...lost, dependsOn: ['many'] }] });
+  // A decision that hangs on the first question, which is reopened: it says what it affects.
+  for (const answer of [{ question: 'many', option: 'A' }, { question: 'lost', option: 'A' }, { question: 'many', reopen: true }]) {
+    await page.send([answer]);
+    await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, ...(answer.reopen && { replies: [{ question: 'many', text: 'Q3 only fits with A.' }] }) });
+  }
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  // From the list, even while it is closed.
+  const open = async id => {
+    await user.read(key => document.querySelector(`#list [data-key=${key}]`).click(), id);
+    await user.until(title => document.querySelector('main h2').textContent === title, { many, long }[id].title);
+  };
+
+  for (const [width, height] of [[1000, 600], [1400, 900], [2400, 1300]]) for (const listHidden of [false, true]) {
+    const at = `at ${width} by ${height}, with the list ${listHidden ? 'closed' : 'open'}`;
+    await user.resize(width, height);
+    await user.until(w => innerWidth === w, width);
+    if (await user.read(() => document.body.classList.contains('list-hidden')) !== listHidden) await user.click('#toggle');
+    await sleep(400);
+
+    // One scroll holds the question and its options, with the footer outside it.
+    await open('many');
+    await user.until(() => document.querySelector('#affects')?.textContent);
+    const top = await questionView(user, 0);
+    assert.deepEqual([top.scrolls, top.together, top.scrollable], [1, true, true], at);
+    assert.deepEqual(top.whole, { '.number': true, h2: true, '.body': true, '.origin': true, '#affects': true }, at);
+    // At its end, the question is pinned with an edge, and what it comes from and what it affects are gone.
+    const end = await questionView(user, 1e6);
+    assert.deepEqual([end.whole, end.lastOption, end.edge, end.footer], [{ '.number': true, h2: true, '.body': true, '.origin': false, '#affects': false }, true, true, top.footer], at);
+
+    // Another question starts at its top. A long one leaves only its first line and title pinned.
+    await open('long');
+    assert.equal((await questionView(user)).scrolled, 0, at);
+    const longEnd = await questionView(user, 1e6);
+    assert.deepEqual([longEnd.whole['.number'], longEnd.whole.h2, longEnd.whole['.body'], longEnd.lastOption, longEnd.edge], [true, true, false, true, true], at);
+    await open('many');
+    assert.equal((await questionView(user)).scrolled, 0, at);
+
+    // Moving through the options with the keyboard, either way, leaves each one in sight.
+    for (const id of ['long', 'many']) {
+      await open(id);
+      await user.read(() => document.querySelector('[data-option=A]').focus());
+      const seen = [];
+      for (const shift of [false, true]) for (let i = 1; i < titles.length; i++) {
+        await user.press('Tab', 1, { shift });
+        seen.push(await user.read(() => document.activeElement.dataset.option), (await questionView(user)).focused);
+      }
+      assert.deepEqual(seen, [...'BCDEFGHIJ', ...'IHGFEDCBA'].flatMap(key => [key, true]), `${id} ${at}`);
+      // And going to one from elsewhere too.
+      await questionView(user, 1e6);
+      await user.read(() => document.querySelector('[data-option=B]').focus());
+      assert.equal((await questionView(user)).focused, true, `${id} ${at}`);
+    }
+  }
 });
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
