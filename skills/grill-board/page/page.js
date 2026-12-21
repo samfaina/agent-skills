@@ -370,12 +370,12 @@ function showAnswer() {
 const moves = q => [moveButtons(q), nextLink()];
 // What the user can do with a question besides answering it, by the key of its
 // button: defer it or reopen it, take it to a grilling of its own, or to that of
-// one it depends on.
+// one it depends on. A label that is a bare verb has what it does in its tooltip.
 function movesOf(q) {
   const move = q.state === 'open' ? 'defer' : 'reopen';
   return [
     ['open', 'deferred', 'decided'].includes(q.state) && ['move', t(move), { [move]: true }],
-    isLeft(q.state) && ['split', t('splitIt'), { split: true }],
+    isLeft(q.state) && ['split', t('splitIt'), { split: true }, t('splitItHint')],
     ...q.joins.map(root => [`join-${root}`, t('join', { question: `Q${question(root).number}` }), { split: true, with: root }]),
   ].filter(Boolean);
 }
@@ -384,7 +384,7 @@ function moveButtons(q) {
   if (q.sent || isClosed()) return null;
   const all = movesOf(q), given = prepared[q.id], ready = all.find(([, , move]) => given && same(move, given));
   if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), words(q, given), h('button', { class: 'link', 'data-key': ready[0], onclick: () => prepare(q.id, null) }, t('undo')));
-  return all.length ? h('span', { class: 'move' }, all.map(([key, label, move]) => h('button', { class: 'link', 'data-key': key, onclick: () => prepare(q.id, move) }, label))) : null;
+  return all.length ? h('span', { class: 'move' }, all.map(([key, label, move, hint]) => h('button', { class: 'link', 'data-key': key, title: hint, onclick: () => prepare(q.id, move) }, label))) : null;
 }
 
 // What goes with a question that is about to be split off.
@@ -439,7 +439,7 @@ function preparedOn(q) {
 function prototypeLine(q) {
   const version = lastVersion(q.prototype), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
   const given = preparedOn(q);
-  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', onclick: () => prepareRequest(q.id) }, t(q.proposal ? 'buildIt' : 'askBuild'));
+  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', title: t(q.proposal ? 'buildProposedHint' : 'askPrototypeHint'), onclick: () => prepareRequest(q.id) }, t('askPrototype'));
   return [buildingLine(q), see, given, !given && answerable(q) && (hasNone(q.prototype) ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
     : !version && h('p', {}, t('askedFor'), discardButton(q)))].filter(Boolean);
 }
@@ -584,7 +584,7 @@ function showThread() {
   const n = written(q.id).length, ready = canSend() && n > 0, canAdd = !locked && Boolean(inBox(q.id).text.trim());
   fill('thread-actions',
     h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
-    h('button', { class: 'link', 'data-key': 'draw', 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('drawIt'), added: true } }) }, t('askDrawing')),
+    h('button', { class: 'link', 'data-key': 'draw', title: t('sketchHint'), 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('sketchIt'), added: true } }) }, t('sketch')),
     h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : away(), board.connected && n > 1 && ` (${n})`));
 }
 

@@ -2759,10 +2759,10 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
 
   // A drawing is only an image: nothing in it acts on the board.
   await user.click('[data-key=draw]');
-  assert.deepEqual(await pending(), ['Explain it to me with a drawing']);
+  assert.deepEqual(await pending(), ['Sketch it for me']);
   await user.click('[data-key=send-only]');
   const second = await ok(['wait', grilling]);
-  assert.deepEqual(second.comments.map(c => c.text), ['Explain it to me with a drawing']);
+  assert.deepEqual(second.comments.map(c => c.text), ['Sketch it for me']);
   const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" onload="top.acted = true"><script>top.acted = true</script><rect width="200" height="100"/></svg>';
   await ok(['publish', grilling], { send: second.send, replies: [{ question: 'when', text: 'Here it is:', drawing }, { question: 'who', text: 'Broken:', drawing: drawing.replace('<rect', '<rect <') }] });
   const drawn = selector => user.until(s => { const image = document.querySelector(s); return image?.complete && image.naturalWidth > 0 && [image.offsetWidth > 250, Math.round(image.offsetWidth / image.offsetHeight)]; }, selector);
@@ -4816,6 +4816,57 @@ test('in a browser, a button beside the title hides and shows the body of the qu
     await press();
     await questionView(user);
     assert.ok((await optionsSeen(user)).includes(hidden[0]), at);
+  }
+});
+
+test('in a browser, the actions on a question are named with a short verb, and say what they do in their tooltip, in English and Spanish', { skip: noBrowser }, async t => {
+  const said = {
+    en: {
+      sketch: ['Sketch', 'Ask the agent for a sketch that explains it'], asked: 'Sketch it for me',
+      prototype: ['Prototype', 'Ask for a prototype to see the options working'], proposed: ['Prototype', 'Build the prototype the agent proposes'],
+      split: ['Split off', 'Take it to a grilling of its own'], proposes: 'The agent proposes a prototype:', willBuild: 'A prototype will be asked for', willSplit: 'To be taken to a grilling of its own',
+    },
+    es: {
+      sketch: ['Esquematizar', 'Pedir al agente un esquema que lo explique'], asked: 'Esquematízalo',
+      prototype: ['Prototipar', 'Pedir un prototipo para ver las opciones funcionando'], proposed: ['Prototipar', 'Construir el prototipo que propone el agente'],
+      split: ['Separar', 'Llevar a su propio grilling'], proposes: 'El agente propone un prototipo:', willBuild: 'Se pedirá un prototipo', willSplit: 'Se llevará a su propio grilling',
+    },
+  };
+  const proposal = 'You can only judge it by filling it in.';
+  for (const [language, words] of Object.entries(said)) {
+    const { root, url, ok, grilling } = await begin({ ...withForm, language, prototypes: [{ question: 'form', propose: proposal }] });
+    const user = await openBrowser(join(root, `profile-${language}`), url);
+    t.after(() => user.close());
+    const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
+    const button = async selector => ({ ...await user.accessible(selector), look: await user.read(s => document.querySelector(s).className, selector) });
+    const named = ([name, description], look = 'link') => ({ role: 'button', name, description, look });
+
+    // The agent proposes a prototype: its proposal stays above the button, which takes the verb of the action and keeps its look.
+    await shows('#proto', proposal);
+    assert.deepEqual(await button('[data-key=build]'), named(words.proposed, 'send-only'));
+    assert.equal(await user.read(() => document.querySelector('#proto').textContent), `${words.proposes} ${proposal}${words.proposed[0]}`);
+    assert.deepEqual(await button('[data-key=split]'), named(words.split));
+    assert.deepEqual(await button('[data-key=draw]'), named(words.sketch));
+
+    // With no proposal, the same verb asks for one.
+    await user.click('[data-key=when]');
+    await user.until(title => document.querySelector('main h2').textContent === title, when.title);
+    assert.deepEqual(await button('[data-key=build]'), named(words.prototype));
+
+    // What each one does hasn't changed, nor the states they lead to.
+    await user.click('[data-key=split]');
+    await shows('#next', words.willSplit);
+    await user.click('[data-key=split]');
+    await user.click('[data-key=build]');
+    await shows('#proto', words.willBuild);
+    await user.click('[data-key=undo-prototype]');
+    await user.click('[data-key=draw]');
+    assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .pending')].map(p => p.textContent)), [words.asked]);
+    await user.click('[data-key=send-only]');
+    const send = await ok(['wait', grilling]);
+    assert.deepEqual([send.comments.map(c => [c.question, c.text]), send.answers, send.prototypes], [[['when', words.asked]], [], []]);
+    await ok(['publish', grilling], { send: send.send, replies: [{ question: 'when', text: 'Here it is:', drawing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="200" height="100"/></svg>' }] });
+    await user.until(() => document.querySelector('#thread img')?.complete);
   }
 });
 
