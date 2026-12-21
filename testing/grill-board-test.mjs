@@ -4267,7 +4267,7 @@ test('in a browser, picking an option goes to the next question without an answe
   const isOn = who => who.read(() => document.querySelector('#next-on-pick').checked);
 
   // Off until then, and the board stays where it is.
-  assert.deepEqual([await isOn(user), await text('label:has(#next-on-pick)')], [false, 'Go to the next question when I pick an option']);
+  assert.deepEqual([await isOn(user), await text('label:has(#next-on-pick)')], [false, 'Next on pick']);
   await user.click('[data-option=A]');
   await stays(1);
   assert.deepEqual([await picked(), await focused()], [['A'], 'option-A']);
@@ -4451,7 +4451,141 @@ test('in a browser, nothing the user does with a prototype takes them to the nex
 
 test('the page says how to go on by itself to the next question in Spanish too', async () => {
   const { page } = await begin({ ...returns, language: 'es' });
-  assert.equal(page.board.texts.nextOnPick, 'Pasar a la siguiente pregunta al elegir una opción');
+  assert.equal(page.board.texts.nextOnPickHint, 'Pasar a la siguiente pregunta al elegir una opción');
+});
+
+// The settings of the board that are in sight, in order, each with what it says and the state of what it has waiting, or null if there are none.
+const settingsIn = user => user.read(() => document.querySelector('body > header #settings')?.checkVisibility()
+  ? [...document.querySelectorAll('#settings > *')].filter(one => one.checkVisibility()).map(one => [one.querySelector('[role=img]')?.ariaLabel, one.textContent].filter(Boolean).join(': ')) : null);
+// Each setting is on one line, whole, and in the header over nothing else, at every width the board supports, with the list open or closed. It leaves the list open.
+async function settingsFit(user) {
+  for (const [width, height] of [[1000, 600], [1400, 900], [2400, 1300]]) for (const listHidden of [true, false]) {
+    await user.resize(width, height);
+    await user.until(w => innerWidth === w, width);
+    if (await user.read(() => document.body.classList.contains('list-hidden')) !== listHidden) await user.click('#toggle');
+    const wrong = await user.read(() => {
+      const lines = one => {
+        const range = document.createRange(), tops = new Set();
+        for (const text of [one, ...one.querySelectorAll('*')].flatMap(e => [...e.childNodes]).filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+          range.selectNodeContents(text);
+          for (const { top } of range.getClientRects()) tops.add(Math.round(top));
+        }
+        return tops.size;
+      };
+      const header = document.querySelector('body > header').getBoundingClientRect(), seen = all => [...all].filter(one => one.checkVisibility() && one.id !== 'progress');
+      const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1;
+      const among = all => all.flatMap((a, i) => all.slice(i + 1).filter(b => overlap(a.getBoundingClientRect(), b.getBoundingClientRect())).map(b => `${a.id || a.tagName} over ${b.id || b.tagName}`));
+      const settings = seen(document.querySelectorAll('#settings > :is(label, button)'));
+      return [
+        ...settings.filter(one => lines(one) !== 1).map(one => `${one.textContent} is on ${lines(one)} lines`),
+        ...settings.filter(one => one.scrollWidth > one.clientWidth + 1).map(one => `${one.textContent} is cut`),
+        ...seen(document.querySelectorAll('#settings > *')).filter(one => { const { left, right } = one.getBoundingClientRect(); return left < header.left || right > header.right; }).map(one => `${one.textContent} is out of the header`),
+        ...among(seen(document.querySelector('body > header').children)), ...among(seen(document.querySelectorAll('#settings > *'))),
+      ];
+    });
+    assert.deepEqual(wrong, [], `at ${width} by ${height}, with the list ${listHidden ? 'closed' : 'open'}`);
+  }
+  // As the browser was.
+  await user.resize(1400, 900);
+}
+
+test('in a browser, the settings of the whole board are in its header, in every view, while the grilling can be answered', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [when, name] }), { root, ok, url, grilling, page } = board;
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { appears, goes } = eyes(user), settings = () => settingsIn(user);
+  const focused = () => user.read(() => document.activeElement.dataset.key);
+
+  // In the header, with a short label each, and nothing of them above the options.
+  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  assert.equal(await user.read(() => document.querySelectorAll('main :is(#next-on-pick, [data-key=edit-axes])').length), 0);
+  // The full sentence is the tooltip of each one and what a screen reader says of it.
+  const sentences = { switch: 'Go to the next question when I pick an option', axes: 'Change what the options are rated on' };
+  assert.deepEqual(await user.accessible('#next-on-pick'), { role: 'switch', name: 'Next on pick', description: sentences.switch });
+  assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Criteria', description: sentences.axes });
+  const tooltip = async (selector, across) => {
+    const [x, y] = await user.point(selector, across);
+    return user.read((x, y) => document.elementFromPoint(x, y).closest('[title]')?.title, x, y);
+  };
+  assert.deepEqual([await tooltip('#next-on-pick'), await tooltip('label:has(#next-on-pick)', 0.8), await tooltip('[data-key=edit-axes]')], [sentences.switch, sentences.switch, sentences.axes]);
+
+  // In a question of taste, and in every view.
+  await user.click('[data-key=name]');
+  await appears('[data-option=B]');
+  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  for (const view of ['#to-decisions', '#to-graph', '[data-key=to-end]']) {
+    await user.click(view);
+    await appears(view === '[data-key=to-end]' ? '#decisions' : view.replace('to-', ''));
+    assert.deepEqual(await settings(), ['Criteria', 'Next on pick'], view);
+  }
+  await user.click('[data-key=leave-end]');
+
+  // The switch works from there, with the mouse or the keyboard, and keeps the focus.
+  await user.click('#next-on-pick');
+  await page.until(b => b.settings.nextOnPick);
+  assert.equal(await focused(), 'next-on-pick');
+  await user.press(' ');
+  await page.until(b => !b.settings.nextOnPick);
+  assert.deepEqual([await focused(), await user.read(() => document.querySelector('#next-on-pick').checked)], ['next-on-pick', false]);
+
+  // The axes open the same dialog, and what is waiting to be rated on is beside them, with its state.
+  await user.click('[data-key=edit-axes]');
+  await appears('#axes');
+  await user.read(() => { document.querySelector('#axes textarea').value = 'Cost\nSpeed'; });
+  await user.click('#axes .send');
+  await goes('#axes');
+  assert.deepEqual(await settings(), ['Criteria', 'Answered, not sent: To be rated on: Cost, Speed', 'Next on pick']);
+  assert.equal(await focused(), 'edit-axes');
+  assert.deepEqual((await page.prepared()).axes, ['Cost', 'Speed']);
+  await user.press('Enter');
+  await appears('#axes');
+  assert.equal(await user.read(() => document.querySelector('#axes textarea').value), 'Cost\nSpeed');
+  await user.press('Escape');
+  await goes('#axes');
+  assert.equal(await focused(), 'edit-axes');
+  await settingsFit(user);
+
+  // Sent, they can't be changed until the agent has rated on them.
+  await user.click('[data-key=send]');
+  const send = await ok(['wait', grilling]);
+  assert.deepEqual(send.axes, ['Cost', 'Speed']);
+  await user.until(() => !document.querySelector('[data-key=edit-axes]')?.checkVisibility());
+  assert.deepEqual(await settings(), ['The agent is on it: To be rated on: Cost, Speed', 'Next on pick']);
+  await ok(['publish', grilling], { send: send.send, ratings: { when: { A: { Cost: 'good' }, B: { Cost: 'fair' } } } });
+  await user.until(() => document.querySelector('[data-key=edit-axes]')?.checkVisibility());
+  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+
+  // With nothing open, and with everything decided.
+  await user.click('[data-key=when]');
+  await user.click('[data-option=A]');
+  await user.click('[data-key=name]');
+  await user.click('[data-option=A]');
+  await user.click('[data-key=send]');
+  const answers = await ok(['wait', grilling]);
+  await appears('#preparing');
+  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+  await ok(['publish', grilling], { send: answers.send });
+  await user.until(() => document.querySelector('[data-key=name] .i-decided'));
+  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+
+  // Not in a finished grilling, until it goes on.
+  await finish(board);
+  await user.until(() => !document.querySelector('#settings').checkVisibility());
+  assert.equal(await settings(), null);
+  await finish(board, { reopen: true });
+  await user.until(() => document.querySelector('#settings').checkVisibility());
+  assert.deepEqual(await settings(), ['Criteria', 'Next on pick']);
+});
+
+test('in a browser, the settings of the board say the same in Spanish, and fit in its header', { skip: noBrowser }, async t => {
+  const { root, url, page } = await begin({ ...returns, language: 'es' });
+  await page.prepare({ axes: ['Coste', 'Rapidez', 'Riesgo para el cliente'] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  assert.deepEqual(await settingsIn(user), ['Criterios', 'Respondida, sin enviar: Se valorarán en: Coste, Rapidez, Riesgo para el cliente', 'Avanzar al elegir']);
+  assert.deepEqual(await user.accessible('#next-on-pick'), { role: 'switch', name: 'Avanzar al elegir', description: 'Pasar a la siguiente pregunta al elegir una opción' });
+  assert.deepEqual(await user.accessible('[data-key=edit-axes]'), { role: 'button', name: 'Criterios', description: 'Cambiar en qué se valoran las opciones' });
+  await settingsFit(user);
 });
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
