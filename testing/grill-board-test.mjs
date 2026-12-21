@@ -3649,19 +3649,21 @@ test('in a browser, a finished grilling with no agent says how to go on beside i
   const { sees, appears, goes, text } = eyes(user), ends = (...wanted) => endsAre(user, ...wanted);
   const focused = () => user.read(() => document.activeElement.dataset.key ?? document.activeElement.id ?? '');
   const inHow = () => user.read(() => document.querySelector('#go-on-how').contains(document.activeElement));
+  // What screen readers say as it is filled is always in the page, empty or not.
+  const live = () => user.read(() => document.querySelector('#go-on-how').checkVisibility());
   const expanded = () => user.read(() => document.querySelector('[data-key=go-on]').ariaExpanded);
 
   // Before it is pressed, it says that it needs the agent, and it can be pressed.
   await ends('Back', '*Go on with this grilling (needs your agent)');
-  assert.deepEqual([await sees('#go-on-how'), await expanded()], [false, 'false']);
+  assert.deepEqual([await sees('#go-on-how .popover'), await expanded(), await live()], [false, 'false', true]);
 
   // Pressed, it says beside it why it can't go on yet and what to type, and nothing is sent.
   await user.click('[data-key=go-on]', { times: 2 });
-  await appears('#go-on-how');
-  assert.match(await text('#go-on-how'), /^No agent is connected To go on, type this to your agent/);
+  await appears('#go-on-how .popover');
+  assert.match(await text('#go-on-how'), /^No agent is connectedTo go on, type this to your agent/);
   assert.equal(await text('#go-on-how code'), `/grill-board ${grilling}`);
   assert.deepEqual([await focused(), await expanded()], ['go-on', 'true']);
-  const [button, how] = await user.read(() => ['[data-key=go-on]', '#go-on-how'].map(s => document.querySelector(s).getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+  const [button, how] = await user.read(() => ['[data-key=go-on]', '#go-on-how .popover'].map(s => document.querySelector(s).getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
   assert.ok(how.bottom <= button.top && how.right >= button.right - 1 && how.left < button.right, JSON.stringify({ button, how }));
   await sleep(300);
   assert.deepEqual([page.board.finished, page.board.reopening], [true, null]);
@@ -3672,21 +3674,21 @@ test('in a browser, a finished grilling with no agent says how to go on beside i
   await user.press('Tab');
   assert.deepEqual([await inHow(), await text(':focus')], [true, 'Copy']);
   await user.press('Escape');
-  await goes('#go-on-how');
+  await goes('#go-on-how .popover');
   assert.deepEqual([await focused(), await expanded()], ['go-on', 'false']);
   await user.press('Enter');
-  await appears('#go-on-how');
+  await appears('#go-on-how .popover');
   assert.equal(await focused(), 'go-on');
   await user.press('Enter');
-  await goes('#go-on-how');
+  await goes('#go-on-how .popover');
   await user.press('Enter');
-  await appears('#go-on-how');
+  await appears('#go-on-how .popover');
   await user.press('Tab');
 
   // The agent comes back: the command goes with no reload, the focus goes to the button, and it works.
   await ok(['open', grilling]);
   let waiting = ok(['wait', grilling]);
-  await goes('#go-on-how');
+  await goes('#go-on-how .popover');
   await ends('Back', '*Go on with this grilling');
   assert.deepEqual([await focused(), await expanded()], ['go-on', null]);
   await user.click('[data-key=go-on]', { times: 2 });
@@ -3694,7 +3696,7 @@ test('in a browser, a finished grilling with no agent says how to go on beside i
   assert.equal(again.reopen, true);
   await ok(['publish', grilling], { send: again.send });
   await ends('Pause or finish', '*Send all, off');
-  assert.equal(await sees('#go-on-how'), false);
+  assert.equal(await sees('#go-on-how .popover'), false);
   // Only once.
   assert.equal(await ok(['wait', grilling, '1']), null);
 });

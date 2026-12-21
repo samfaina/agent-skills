@@ -788,14 +788,14 @@ function leavePanel() {
 
 // What to type to the agent: to go on with the grilling, or for one that was split off.
 const resumeCommand = () => commandToType('resume', board.grilling);
-function commandToType(hint, grilling, before = []) {
+function commandToType(hint, grilling) {
   const command = h('code', {}, `/grill-board ${grilling}`);
   const copy = h('button', { class: 'link', onclick: async () => {
     // If the browser doesn't let it be copied, it is left selected.
     getSelection().selectAllChildren(command);
     if (await navigator.clipboard.writeText(command.textContent).then(() => true, () => false)) copy.textContent = t('copied');
   } }, t('copy'));
-  return h('div', { class: 'resume' }, h('p', {}, before, t(hint)), h('div', {}, command, copy));
+  return h('div', { class: 'resume' }, h('p', {}, t(hint)), h('div', {}, command, copy));
 }
 
 // With no agent, what happened, what becomes of the user's work and how to go
@@ -823,8 +823,8 @@ function showLost() {
 // click of a double click does nothing. One that isn't ready says why, in its name or its
 // title, unless it is only while something is being sent. It isn't disabled for the
 // browser, which would take the focus off it.
-const endButton = (key, name, act, { main = false, ready = true, why = null } = {}) =>
-  h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), onclick: e => { if (ready && e.detail < 2) act(); } }, name);
+const endButton = (key, name, act, { main = false, ready = true, why = null, ...more } = {}) =>
+  h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), ...more, onclick: e => { if (ready && e.detail < 2) act(); } }, name);
 
 // What the user can do with the whole grilling now, with the main one last.
 function footerButtons() {
@@ -842,21 +842,18 @@ function footerButtons() {
 // sends nothing, and says beside it how to bring one back instead of doing nothing.
 function goOnButton() {
   if (board.connected) return endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: !sending && !board.reopening, why: t('goingOn') });
-  const button = endButton('go-on', t('goOnWithAgent'), () => showHowToGoOn(!howToGoOn), { main: true });
-  button.setAttribute('aria-expanded', String(howToGoOn));
-  button.setAttribute('aria-controls', 'go-on-how');
-  return button;
+  return endButton('go-on', t('goOnWithAgent'), () => setHowToGoOn(!howToGoOn), { main: true, 'aria-expanded': String(howToGoOn), 'aria-controls': 'go-on-how' });
 }
-function showHowToGoOn(on) {
+function setHowToGoOn(on) {
   howToGoOn = on;
   showSend();
 }
 // It goes once an agent is back, and the focus that was in it goes to the button.
-function showGoOnHow() {
+function fillHowToGoOn() {
   if (howToGoOn === Boolean($('go-on-how').firstChild)) return;
   const focused = $('go-on-how').contains(document.activeElement);
-  // Screen readers say it as it is filled.
-  if (howToGoOn) fill('go-on-how', commandToType('resume', board.grilling, [h('strong', {}, t('noAgent')), ' ']));
+  // Screen readers say it as it is filled, so the part of the page that holds it is always there.
+  if (howToGoOn) fill('go-on-how', h('div', { class: 'popover' }, h('p', {}, h('strong', {}, t('noAgent'))), resumeCommand()));
   else $('go-on-how').replaceChildren();
   if (focused) ($('footer').querySelector('[data-key=go-on]') ?? firstEnd()).focus();
 }
@@ -909,7 +906,7 @@ function showSend() {
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     h('div', { class: 'ends' }, footerButtons()));
   if ($('unwritten').open) showUnwritten();
-  showGoOnHow();
+  fillHowToGoOn();
   // As it goes, it leaves the focus on what opens it or, with nothing left in it, on the first button.
   if (!reviewing && $('review').contains(document.activeElement)) ($('footer').querySelector('[data-key=review]') ?? firstEnd()).focus();
   $('review').hidden = !reviewing;
@@ -1213,11 +1210,11 @@ function update(next) {
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (howToGoOn) showHowToGoOn(false); else if (reviewing) { reviewing = false; showSend(); } else if (over) see(null); else if (looking) look(false);
+  if (howToGoOn) setHowToGoOn(false); else if (reviewing) { reviewing = false; showSend(); } else if (over) see(null); else if (looking) look(false);
 });
 document.addEventListener('click', e => {
   if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes, #term')) { reviewing = false; showSend(); }
-  if (howToGoOn && e.target.isConnected && !e.target.closest('#go-on-how, [data-key=go-on]')) showHowToGoOn(false);
+  if (howToGoOn && e.target.isConnected && !e.target.closest('#go-on-how, [data-key=go-on]')) setHowToGoOn(false);
 });
 
 // Another tab of this board changed what is prepared.
