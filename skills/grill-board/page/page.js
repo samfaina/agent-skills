@@ -167,13 +167,16 @@ const INSTEAD = {
   decisions: (keyed, gone) => keyed.find(e => aboutWhat(e.dataset.key) === aboutWhat(gone)),
   review: () => $('review').querySelector('.undo'),
 };
-// Fills a part of the page again without losing the focus inside it.
+// Fills a part of the page again without losing the focus inside it, or moving what scrolls.
+let refocusing = false;
 function fill(id, ...children) {
   const focused = $(id).contains(document.activeElement) && document.activeElement.dataset.key;
   $(id).replaceChildren(...children.flat().filter(Boolean));
   if (!focused) return;
   const keyed = [...$(id).querySelectorAll('[data-key]')];
+  refocusing = true;
   (keyed.find(e => e.dataset.key === focused) ?? INSTEAD[id]?.(keyed, focused))?.focus({ preventScroll: true });
+  refocusing = false;
 }
 
 // ── The list ── Rounds in order and, apart, what can't be asked yet and what was
@@ -224,7 +227,8 @@ $('toggle').addEventListener('click', () => { listHidden = !listHidden; showTogg
 const link = q => h('button', { class: 'link', 'data-key': `to-${q.id}`, onclick: () => select(q.id) }, `Q${q.number} ${q.title}`);
 const spaced = (nodes, gap) => nodes.flatMap((node, i) => i ? [gap, node] : [node]);
 
-function origin(q) {
+// What a question comes from, what it helps open and the decisions that depend on it.
+function relations(q) {
   const from = q.dependsOn.map(question), to = opensWith(q.id);
   const decision = d => d.decision ? h('strong', {}, `: ${words(d, d.decision)}`) : d.split ? `: ${t('split')}` : q.state !== 'foreseen' && `: ${t('undecided')}`;
   return h('div', { class: 'origin' },
@@ -257,7 +261,7 @@ function showQuestion() {
   fill('ask',
     h('div', { class: 'head' }, h('p', { class: 'number' }, `Q${q.number}`, pill(q), q.importance !== 'normal' && t(`${q.importance}Hint`)), h('h2', { tabindex: -1, 'data-key': 'question' }, q.title)),
     q.body && h('p', { class: 'body' }, q.body));
-  fill('answers', origin(q),
+  fill('answers', relations(q),
     q.state === 'foreseen' ? h('p', { class: 'body' }, `${t('missing')} `, spaced(waitsFor(q).map(link), ' · '))
       : [q.state === 'open' && q.sent && !given && !isAboutPrototype(q.sent) && h('p', { class: 'given' }, icon(q.progress, t(q.progress)), words(q, q.sent)),
         q.state === 'deferred' && h('p', { class: 'given deferred' }, icon(q.progress ?? 'deferred', t(q.progress ?? 'deferred')), t('deferred')),
@@ -285,26 +289,34 @@ function showQuestion() {
 
 // The question stays pinned at the top of what scrolls while it fits in half of it, and of a
 // longer one only its first line and title, so it never covers the options. Whatever the user
-// goes to is kept out from under it, and the edge shows once something passes under it.
+// goes to is kept out from under it, with some room to spare.
+const ROOM = 8;
+const pinnedPart = () => $('ask').classList.contains('long') ? $('ask').querySelector('.head') : $('ask');
+// How far the pinned part sticks out of the top of what scrolls: part of its padding goes up there.
+const tucked = pinned => parseFloat(getComputedStyle(pinned).top);
 function pin() {
-  const area = $('asking'), ask = $('ask'), head = ask.querySelector('.head');
-  if (!head) return;
-  const long = [...ask.children].reduce((height, part) => height + part.offsetHeight, 0) > area.clientHeight / 2, pinned = long ? head : ask;
-  ask.classList.toggle('long', long);
-  area.style.setProperty('--pinned', `${pinned.offsetHeight + parseFloat(getComputedStyle(pinned).top) + 8}px`);
-  ask.classList.toggle('under', area.scrollTop > 0);
+  const area = $('asking'), ask = $('ask');
+  if (!ask.querySelector('.head')) return;
+  ask.classList.toggle('long', [...ask.children].reduce((height, part) => height + part.offsetHeight, 0) > area.clientHeight / 2);
+  const pinned = pinnedPart();
+  area.style.setProperty('--pinned', `${pinned.offsetHeight + tucked(pinned) + ROOM}px`);
+  showEdge();
 }
-$('asking').addEventListener('scroll', () => $('ask').classList.toggle('under', $('asking').scrollTop > 0), { passive: true });
+// The edge under the question shows once it is pinned, as what follows starts to pass under it.
+function showEdge() {
+  const pinned = pinnedPart();
+  if (pinned) $('ask').classList.toggle('under', pinned.getBoundingClientRect().top - $('asking').getBoundingClientRect().top <= tucked(pinned) + 0.5);
+}
+$('asking').addEventListener('scroll', showEdge, { passive: true });
+for (const box of [$('asking'), $('asking').firstElementChild]) new ResizeObserver(pin).observe(box);
 // Going up to an option taller than the room under the question, the browser would show its
 // end. Its start comes out from under the question first, and the browser then leaves it there.
+// The focus the page gives back as it redraws moves nothing.
 $('answers').addEventListener('focusin', ({ target }) => {
-  const area = $('asking'), under = area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), { top } = target.getBoundingClientRect();
-  if (top < under) area.scrollTop -= under - top;
+  if (refocusing) return;
+  const area = $('asking'), clear = area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), { top } = target.getBoundingClientRect();
+  if (top < clear) area.scrollTop -= clear - top;
 });
-{
-  const resized = new ResizeObserver(pin);
-  for (const box of [$('asking'), $('asking').firstElementChild]) resized.observe(box);
-}
 
 // What changes in the question while it is being answered.
 function showAnswer() {

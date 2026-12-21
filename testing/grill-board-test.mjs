@@ -4617,26 +4617,26 @@ const questionView = (user, to) => user.read(async y => {
     await new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn)));
   }
   const box = area.getBoundingClientRect(), inside = (e, x, at) => e.contains(document.elementFromPoint(x, at));
-  const inSight = (e, edge) => { const r = e.getBoundingClientRect(), y = edge === 'top' ? r.top + 1 : r.bottom - 1; return r.height > 0 && y > box.top && y < box.bottom && inside(e, r.left + Math.min(r.width / 2, 20), y); };
+  const inSight = (e, edge) => { const r = e.getBoundingClientRect(), line = edge === 'top' ? r.top + 1 : r.bottom - 1; return r.height > 0 && line > box.top && line < box.bottom && inside(e, r.left + Math.min(r.width / 2, 20), line); };
   const whole = e => inSight(e, 'top') && inSight(e, 'bottom');
   let pinned = h2;
   while (pinned !== area && getComputedStyle(pinned).position !== 'sticky') pinned = pinned.parentElement;
   const edge = getComputedStyle(pinned), options = [...main.querySelectorAll('.option')];
   return {
     scrolls: scrolls.length, together: area.contains(options.at(-1)) && !area.contains(document.querySelector('#actions')), scrolled: area.scrollTop, scrollable: area.scrollHeight > area.clientHeight,
-    whole: Object.fromEntries(['.number', 'h2', '.body', '.origin', '#affects'].map(s => [s, whole(main.querySelector(s))])), lastOption: inSight(options.at(-1), 'bottom'), focused: inSight(document.activeElement, 'top'),
+    whole: Object.fromEntries(['.number', 'h2', '.body', '.origin', '#affects'].map(s => [s, whole(main.querySelector(s))])), lastOption: options.length > 0 && inSight(options.at(-1), 'bottom'), focused: inSight(document.activeElement, 'top'),
     edge: pinned !== area && edge.borderBottomStyle !== 'none' && edge.borderBottomColor !== 'rgba(0, 0, 0, 0)', footer: Math.round(document.querySelector('#actions').getBoundingClientRect().top),
   };
 }, to ?? null);
 
 test('in a browser, the question and its options scroll together, with the question pinned at the top', { skip: noBrowser }, async t => {
   const titles = ['On inspection', 'On the carrier scan', 'On delivery', 'On the next day', 'At the end of the week', 'When the bank says', 'When the customer asks', 'After a call', 'After a review', 'Never'];
-  const ten = {
+  const asked = {
     options: titles.map((title, i) => ({ key: 'ABCDEFGHIJ'[i], title, detail: `About ${title.toLowerCase()}, and what it means for the shop and its customers.`, ratings: { Speed: 'good', Risk: 'fair' }, ...(i && { whyNot: `${title} costs more.` }) })),
     topic: 'Money', recommended: 'A', why: 'It ends most complaints.', weakPoint: 'Some parcels arrive broken.',
   };
-  const many = { id: 'many', title: 'When to refund?', body: 'It takes days today.', ...ten };
-  const long = { id: 'long', title: 'How is it checked?', body: Array.from({ length: 40 }, (_, i) => `Step ${i + 1} of what the team does with a parcel.`).join('\n'), ...ten };
+  const many = { id: 'many', title: 'When to refund?', body: 'It takes days today.', ...asked };
+  const long = { id: 'long', title: 'How is it checked?', body: Array.from({ length: 40 }, (_, i) => `Step ${i + 1} of what the team does with a parcel.`).join('\n'), ...asked };
   const { root, ok, url, grilling, page } = await begin({ ...returns, questions: [many, long, { ...lost, dependsOn: ['many'] }] });
   // A decision that hangs on the first question, which is reopened: it says what it affects.
   for (const answer of [{ question: 'many', option: 'A' }, { question: 'lost', option: 'A' }, { question: 'many', reopen: true }]) {
@@ -4646,9 +4646,10 @@ test('in a browser, the question and its options scroll together, with the quest
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   // From the list, even while it is closed.
+  const box = { id: 'box', title: 'Is the box needed?', ...choice('A', 'Yes', 'No'), dependsOn: ['many'] };
   const open = async id => {
     await user.read(key => document.querySelector(`#list [data-key=${key}]`).click(), id);
-    await user.until(title => document.querySelector('main h2').textContent === title, { many, long }[id].title);
+    await user.until(title => document.querySelector('main h2').textContent === title, { many, long, box }[id].title);
   };
 
   for (const [width, height] of [[1000, 600], [1400, 900], [2400, 1300]]) for (const listHidden of [false, true]) {
@@ -4662,7 +4663,9 @@ test('in a browser, the question and its options scroll together, with the quest
     await open('many');
     await user.until(() => document.querySelector('#affects')?.textContent);
     const top = await questionView(user, 0);
-    assert.deepEqual([top.scrolls, top.together, top.scrollable], [1, true, true], at);
+    assert.deepEqual([top.scrolls, top.together, top.scrollable, top.edge], [1, true, true, false], at);
+    // The edge shows only once the question is pinned and something passes under it.
+    assert.equal((await questionView(user, 5)).edge, false, at);
     assert.deepEqual(top.whole, { '.number': true, h2: true, '.body': true, '.origin': true, '#affects': true }, at);
     // At its end, the question is pinned with an edge, and what it comes from and what it affects are gone.
     const end = await questionView(user, 1e6);
@@ -4692,6 +4695,18 @@ test('in a browser, the question and its options scroll together, with the quest
       assert.equal((await questionView(user)).focused, true, `${id} ${at}`);
     }
   }
+
+  // What the agent publishes meanwhile leaves the question where the user scrolled it, with the focus where it was.
+  await open('many');
+  await user.read(() => document.querySelector('[data-option=B]').focus());
+  const left = (await questionView(user, 1e6)).scrolled;
+  await ok(['publish', grilling], { questions: [box] });
+  await user.until(() => document.querySelector('.origin').textContent.includes('Is the box needed?'));
+  assert.deepEqual([(await questionView(user)).scrolled, await user.read(() => document.activeElement.dataset.option)], [left, 'B']);
+  // A foreseen question says what it waits for in the same scroll, below what it comes from.
+  await open('box');
+  const foreseen = await questionView(user);
+  assert.deepEqual([foreseen.scrolls, foreseen.scrolled, foreseen.whole.h2, foreseen.whole['.origin'], foreseen.whole['.body']], [1, 0, true, true, true]);
 });
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {
