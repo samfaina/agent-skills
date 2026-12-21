@@ -2754,7 +2754,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   await user.click('[data-key=when]');
   await shows('#thread', 'Shall I draw it?');
   assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .message')].map(m => m.textContent)), ['YouWhy B?', 'You<b>And</b> if it breaks?', 'YouWho pays?', 'AgentNewThe carrier pays. Shall I draw it?']);
-  await user.until(() => document.querySelector('[data-key=when] .i-replied').ariaLabel === 'The agent has replied');
+  await user.until(() => document.querySelector('[data-key=when] .i-replied')?.ariaLabel === 'The agent has replied');
   assert.equal(await markOf('when'), 'Answered, not sent');
   assert.equal((await ok(['show', grilling])).questions[0].newReply, false);
 
@@ -3793,6 +3793,7 @@ test('in a browser, the user tells a new reply apart from the state of its quest
   const fresh = () => user.read(() => [...document.querySelectorAll('#thread .message')].filter(m => m.querySelector('.new')).map(m => [m.querySelector('.new').textContent, m.querySelector('p').textContent]));
   // The color of the reply mark, which says whether there is something unread.
   const tint = key => user.read(k => getComputedStyle(document.querySelector(`[data-key="${k}"] .i-replied`)).color, key);
+  const muted = () => user.read(() => { const probe = document.body.appendChild(document.createElement('span')); probe.style.color = 'var(--muted)'; const color = getComputedStyle(probe).color; probe.remove(); return color; });
   const shapes = key => user.read(k => [...document.querySelectorAll(`[data-key="${k}"] [role=img] path`)].map(path => path.getAttribute('d')), key);
 
   // A finished round, with replies that come with the next one.
@@ -3825,7 +3826,8 @@ test('in a browser, the user tells a new reply apart from the state of its quest
   await linked('Questions with a new reply: 1');
   // Read, it keeps its mark, in a quiet color, in the list and in the graph.
   await marked('when', 'Decided', 'The agent has replied');
-  assert.notEqual(await tint('when'), unread);
+  assert.equal(await tint('when'), await muted());
+  assert.notEqual(unread, await muted());
   assert.equal(await tint('who'), unread);
   await marked('fold-1', 'Questions with a new reply: 1', 'Round finished');
 
@@ -3837,6 +3839,7 @@ test('in a browser, the user tells a new reply apart from the state of its quest
   await marked('when', 'Decided', 'The agent has replied');
   await user.click('#to-graph');
   await marked('node-when', 'Decided', 'The agent has replied');
+  assert.equal(await tint('node-when'), await muted());
   await user.press('Escape');
   assert.deepEqual(await fresh(), [...both, ['New', 'Or not.']]);
   await user.click('[data-key=new-reply]');
@@ -4131,7 +4134,7 @@ test('in a browser, the user sees what they answered as their answer, in the que
   assert.equal(await text('.option .yourNuance'), 'Your nuance: by hand\nat first');
   assert.deepEqual(await thread(), [['Your answer', 'A · On inspection', 'by hand\nat first'], ['Agent', 'Who does it?']]);
   // Read, it keeps its mark, quiet.
-  await user.until(() => document.querySelector('[data-key=when] .i-replied').ariaLabel === 'The agent has replied');
+  await user.until(() => document.querySelector('[data-key=when] .i-replied')?.ariaLabel === 'The agent has replied');
   await user.click('[data-key=who]');
   assert.deepEqual(await cards(), [['Your answer', true, 'Decided'], ['A', false, null], ['B', false, null]]);
   assert.deepEqual([await text('.yours .words'), await whole('.yours .words')], [own, [true, 14, true]]);

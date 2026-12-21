@@ -134,10 +134,10 @@ const ICONS = {
 ICONS.willDefer = ICONS.deferred;
 ICONS.willSplit = ICONS.split;
 ICONS.willBuild = ICONS.willDiscardPrototype = ICONS.hasPrototype;
-function icon(name, label = '') {
+function icon(name, label = '', kind = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('class', `icon i-${name}`);
+  svg.setAttribute('class', `icon i-${name} ${kind}`.trim());
   // Made again with each update, the one that spins goes on from where it was: each one starts as far into its turn as the page is old.
   if (name === 'working') svg.style.animationDelay = `-${Math.round(performance.now())}ms`;
   if (label) svg.setAttribute('role', 'img'), svg.setAttribute('aria-label', label);
@@ -159,9 +159,7 @@ function stateIcon(q) {
 // read, and a block counts the questions that have something new.
 function replyMark(q) {
   if (!q.thread.some(m => m.from === 'agent')) return false;
-  const mark = icon('replied', t(q.newReply ? 'newReply' : 'replied'));
-  mark.firstChild.classList.toggle('read', !q.newReply);
-  return mark;
+  return icon('replied', t(q.newReply ? 'newReply' : 'replied'), q.newReply ? '' : 'read');
 }
 function repliesIn(questions) {
   const n = withNewReply(questions).length, label = t('newReplies', { n });
