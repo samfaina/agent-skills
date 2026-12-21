@@ -43,6 +43,9 @@ let untold = null, telling = false;
 // assumptions that are on their way to the server, if any. Until they get there,
 // or fail to, they can't be edited.
 let sending = null;
+// Whether the user asked to go on with a finished grilling that no agent listens to,
+// and sees beside the button what to type to bring one back.
+let howToGoOn = false;
 // The blocks of the list the user folded or unfolded, and whether they hid it all.
 const unfolded = new Map();
 let listHidden = false;
@@ -820,21 +823,41 @@ function showLost() {
 // click of a double click does nothing. One that isn't ready says why, in its name or its
 // title, unless it is only while something is being sent. It isn't disabled for the
 // browser, which would take the focus off it.
-const endButton = (key, name, act, { main = false, ready = true, why = null } = {}) =>
-  h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), onclick: e => { if (ready && e.detail < 2) act(); } }, name);
+const endButton = (key, name, act, { main = false, ready = true, why = null, ...more } = {}) =>
+  h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), ...more, onclick: e => { if (ready && e.detail < 2) act(); } }, name);
 
 // What the user can do with the whole grilling now, with the main one last.
 function footerButtons() {
   const n = toSend(), open = inState('open').length, inReview = over === 'end';
   const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null))
     : endButton('to-end', endName(), () => see('end'), { main: !n && !open && !isClosed() });
-  if (board.finished) return [first, endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: board.connected && !sending && !board.reopening, why: board.connected ? t('goingOn') : away() })];
+  if (board.finished) return [first, goOnButton()];
   if (board.finishing) return [first];
   const toPause = inReview && !board.paused && endButton('pause', t('pause'), pause);
   if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { main: true, ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
   if (!inReview) return [first];
   return [first, toPause, endButton('finish', !board.connected ? away() : finishName(open), askToFinish, { main: true, ready: canFinish(), why: beforeFinish() })];
 }
+// Going on needs an agent. Without one, the button says so and can still be pressed: it
+// sends nothing, and says beside it how to bring one back instead of doing nothing.
+function goOnButton() {
+  if (board.connected) return endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: !sending && !board.reopening, why: t('goingOn') });
+  return endButton('go-on', t('goOnWithAgent'), () => setHowToGoOn(!howToGoOn), { main: true, 'aria-expanded': String(howToGoOn), 'aria-controls': 'go-on-how' });
+}
+function setHowToGoOn(on) {
+  howToGoOn = on;
+  showSend();
+}
+// It goes once an agent is back, and the focus that was in it goes to the button.
+function fillHowToGoOn() {
+  if (howToGoOn === Boolean($('go-on-how').firstChild)) return;
+  const focused = $('go-on-how').contains(document.activeElement);
+  // Screen readers say it as it is filled, so the part of the page that holds it is always there.
+  if (howToGoOn) fill('go-on-how', h('div', { class: 'popover' }, h('p', {}, h('strong', {}, t('noAgent'))), resumeCommand()));
+  else $('go-on-how').replaceChildren();
+  if (focused) ($('footer').querySelector('[data-key=go-on]') ?? firstEnd()).focus();
+}
+
 // What finishing leaves: the questions open, which it defers, and the ADRs the user can still answer, which it leaves unwritten.
 function finishName(open) {
   const adrs = adrsToAnswer().length;
@@ -875,6 +898,7 @@ function showSend() {
   showGraph();
   const rows = Object.keys(prepared).map(question).sort((a, b) => a.number - b.number), left = toAnswer().length, replied = withNewReply(board.questions), n = toSend();
   reviewing &&= n > 0;
+  howToGoOn &&= board.finished && !board.connected;
   showLost();
   fill('footer',
     h('span', { class: failed && 'failed', role: failed && 'alert' }, failed ? t('sendFailed') : isClosed() ? t('readOnly') : left ? t('unanswered', { n: left }) : t(adrsToAnswer().length ? 'adrWaits' : 'allAnswered')),
@@ -882,6 +906,7 @@ function showSend() {
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     h('div', { class: 'ends' }, footerButtons()));
   if ($('unwritten').open) showUnwritten();
+  fillHowToGoOn();
   // As it goes, it leaves the focus on what opens it or, with nothing left in it, on the first button.
   if (!reviewing && $('review').contains(document.activeElement)) ($('footer').querySelector('[data-key=review]') ?? firstEnd()).focus();
   $('review').hidden = !reviewing;
@@ -1185,9 +1210,12 @@ function update(next) {
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (reviewing) { reviewing = false; showSend(); } else if (over) see(null); else if (looking) look(false);
+  if (howToGoOn) setHowToGoOn(false); else if (reviewing) { reviewing = false; showSend(); } else if (over) see(null); else if (looking) look(false);
 });
-document.addEventListener('click', e => { if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes, #term')) { reviewing = false; showSend(); } });
+document.addEventListener('click', e => {
+  if (reviewing && e.target.isConnected && !e.target.closest('#review, #footer, #axes, #term')) { reviewing = false; showSend(); }
+  if (howToGoOn && e.target.isConnected && !e.target.closest('#go-on-how, [data-key=go-on]')) setHowToGoOn(false);
+});
 
 // Another tab of this board changed what is prepared.
 addEventListener('storage', e => {

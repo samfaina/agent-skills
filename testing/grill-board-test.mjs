@@ -3316,15 +3316,15 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   await shows('#decisions h2', 'Grilling finished');
   await shows('#decisions', '/to-spec');
   assert.deepEqual([await sees('#lost'), await sees('[data-key=ask-stock]'), await sees('[data-key=approve-scan]')], [false, false, false]);
-  assert.deepEqual(await buttons(), ['Back', 'Go on with this grilling']);
+  assert.deepEqual(await buttons(), ['Back', 'Go on with this grilling (needs your agent)']);
   await user.click('[data-key=leave-end]');
-  assert.deepEqual(await buttons(), ['Grilling finished', 'Go on with this grilling']);
+  assert.deepEqual(await buttons(), ['Grilling finished', 'Go on with this grilling (needs your agent)']);
   await user.click('[data-key=to-end]');
 
-  // Going on opens again what finishing deferred.
-  assert.equal(await off('go-on'), 'true');
+  // Going on opens again what finishing deferred, once an agent is there.
+  assert.equal(await off('go-on'), 'false');
   waiting = ok(['wait', grilling]);
-  await user.until(() => document.querySelector('[data-key=go-on]').ariaDisabled === 'false');
+  await user.until(() => document.querySelector('[data-key=go-on]').textContent === 'Go on with this grilling');
   await user.click('[data-key=go-on]');
   const again = await waiting;
   assert.equal(again.reopen, true);
@@ -3637,6 +3637,68 @@ test('the page says what can be done with the grilling in Spanish too', async ()
   const { page } = await begin({ ...returns, language: 'es' }), { reviewAndFinish, leaveReview, nothingToSend, finishLeaving, finishDeferringLeaving, seeThem, finishAnyway } = page.board.texts;
   assert.deepEqual([reviewAndFinish, leaveReview, nothingToSend], ['Revisar y terminar', 'Volver', 'Todavía no hay nada preparado para enviar']);
   assert.deepEqual([finishLeaving, finishDeferringLeaving, seeThem, finishAnyway], ['Terminar, sin escribir {n} ADR', 'Terminar, aplazar {open} y no escribir {n} ADR', 'Verlos', 'Terminar igualmente']);
+  assert.equal(page.board.texts.goOnWithAgent, 'Seguir con este grilling (necesita a tu agente)');
+});
+
+test('in a browser, a finished grilling with no agent says how to go on beside its button, and goes on once one is back', { skip: noBrowser }, async t => {
+  const board = await begin({ ...returns, questions: [when, who] }), { root, ok, url, grilling, page } = board;
+  await settle(board, [{ question: 'when', option: 'B' }]);
+  await finish(board);
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, appears, goes, text } = eyes(user), ends = (...wanted) => endsAre(user, ...wanted);
+  const focused = () => user.read(() => document.activeElement.dataset.key ?? document.activeElement.id ?? '');
+  const inHow = () => user.read(() => document.querySelector('#go-on-how').contains(document.activeElement));
+  // What screen readers say as it is filled is always in the page, empty or not.
+  const live = () => user.read(() => document.querySelector('#go-on-how').checkVisibility());
+  const expanded = () => user.read(() => document.querySelector('[data-key=go-on]').ariaExpanded);
+
+  // Before it is pressed, it says that it needs the agent, and it can be pressed.
+  await ends('Back', '*Go on with this grilling (needs your agent)');
+  assert.deepEqual([await sees('#go-on-how .popover'), await expanded(), await live()], [false, 'false', true]);
+
+  // Pressed, it says beside it why it can't go on yet and what to type, and nothing is sent.
+  await user.click('[data-key=go-on]', { times: 2 });
+  await appears('#go-on-how .popover');
+  assert.match(await text('#go-on-how'), /^No agent is connectedTo go on, type this to your agent/);
+  assert.equal(await text('#go-on-how code'), `/grill-board ${grilling}`);
+  assert.deepEqual([await focused(), await expanded()], ['go-on', 'true']);
+  const [button, how] = await user.read(() => ['[data-key=go-on]', '#go-on-how .popover'].map(s => document.querySelector(s).getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom })));
+  assert.ok(how.bottom <= button.top && how.right >= button.right - 1 && how.left < button.right, JSON.stringify({ button, how }));
+  await sleep(300);
+  assert.deepEqual([page.board.finished, page.board.reopening], [true, null]);
+  // The server still takes nothing without an agent.
+  assert.equal((await page.give({ reopen: true })).status, 409);
+
+  // All of it with the keyboard: what copies it comes next, Escape takes it away and the focus back.
+  await user.press('Tab');
+  assert.deepEqual([await inHow(), await text(':focus')], [true, 'Copy']);
+  await user.press('Escape');
+  await goes('#go-on-how .popover');
+  assert.deepEqual([await focused(), await expanded()], ['go-on', 'false']);
+  await user.press('Enter');
+  await appears('#go-on-how .popover');
+  assert.equal(await focused(), 'go-on');
+  await user.press('Enter');
+  await goes('#go-on-how .popover');
+  await user.press('Enter');
+  await appears('#go-on-how .popover');
+  await user.press('Tab');
+
+  // The agent comes back: the command goes with no reload, the focus goes to the button, and it works.
+  await ok(['open', grilling]);
+  let waiting = ok(['wait', grilling]);
+  await goes('#go-on-how .popover');
+  await ends('Back', '*Go on with this grilling');
+  assert.deepEqual([await focused(), await expanded()], ['go-on', null]);
+  await user.click('[data-key=go-on]', { times: 2 });
+  const again = await waiting;
+  assert.equal(again.reopen, true);
+  await ok(['publish', grilling], { send: again.send });
+  await ends('Pause or finish', '*Send all, off');
+  assert.equal(await sees('#go-on-how .popover'), false);
+  // Only once.
+  assert.equal(await ok(['wait', grilling, '1']), null);
 });
 
 test('in a browser, the user takes a question to a grilling of its own, and the new one shows what it starts from', { skip: noBrowser }, async t => {
