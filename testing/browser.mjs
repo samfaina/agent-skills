@@ -82,8 +82,8 @@ export async function browse(program, profile, address) {
     }
   }
   // Held, the key goes down again each time without coming up, as the system repeats it.
-  async function press(key, times = 1, { ctrl = false, meta = false, held = false, gap = 0 } = {}) {
-    const modifiers = (ctrl ? 2 : 0) + (meta ? 4 : 0);
+  async function press(key, times = 1, { ctrl = false, meta = false, shift = false, held = false, gap = 0 } = {}) {
+    const modifiers = (ctrl ? 2 : 0) + (meta ? 4 : 0) + (shift ? 8 : 0);
     // Enter writes a line only if it comes with its text.
     const down = key === 'Enter' && !modifiers ? { type: 'keyDown', text: '\r' } : { type: 'rawKeyDown' };
     for (let i = 1; i <= times; i++) {

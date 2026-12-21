@@ -53,6 +53,8 @@ Questions are listed by round. Behind them are the **foreseen** ones, which wait
 
 Each question comes with options, the one the agent recommends, its main reason and its weak point, and why it didn't pick each of the others. A pill marks the questions that are **key**, a matter of **taste** or **minor**. Except in questions of taste, the options are rated on a few axes, such as cost or risk. To change them for every question, use **Axes**, in the header of the board. The new axes are beside it, with their state, until the agent has rated the options on them. Once you send them, they can't be changed until the agent has rated the options on them.
 
+The question and its options scroll together, and the question stays pinned at the top as you go through them: all of it while it fits in half the space, or its first line and title when it is longer. What it comes from, what it helps open and the decisions that depend on it scroll away with the options.
+
 For each question you can:
 
 - **pick an option**, answer in your own words, or do both: with an option picked, what you write qualifies it, and the two are one answer;
