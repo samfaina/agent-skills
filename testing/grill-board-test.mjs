@@ -1,5 +1,5 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
-// requests over HTTP and the agent's commands, with a scripted agent. Twenty-nine tests
+// requests over HTTP and the agent's commands, with a scripted agent. Thirty tests
 // drive the page itself, in a headless browser if there is one. Each test gets
 // a home folder of its own. No network, no model, no packages.
 //
@@ -3301,10 +3301,14 @@ test('in a browser, the user pauses, turns an assumption into a question, finish
   await shows('.adrs', scan.title);
   await shows('.still-open', askAbroad.title);
   assert.doesNotMatch(await text('#decisions'), /Key ones/);
-  assert.equal(await text('[data-key=finish]'), 'Finish and defer: 2');
+  assert.equal(await text('[data-key=finish]'), 'Finish and defer: 2, ADRs unwritten: 1');
+  // The ADR they haven't approved doesn't stop them.
   waiting = ok(['wait', grilling]);
   await user.click('[data-key=finish]');
+  await user.click('[data-key=finish-anyway]');
   const last = await waiting;
+  assert.equal(await sees('#unwritten'), false);
+  await user.until(() => document.activeElement.dataset.key === 'leave-end');
   assert.deepEqual([last.finish, last.defers.map(d => d.question)], [true, ['lost', 'abroad']]);
   await shows('#status', 'Finishing the grilling');
   await user.until(() => document.querySelector('#comment').readOnly);
@@ -3538,9 +3542,99 @@ test('in a browser, a double click never finishes the grilling, and all of it ca
   assert.equal(await focused(), 'to-end');
 });
 
+test("in a browser, the review warns about the ADRs the user hasn't answered, and finishing without them asks first", { skip: noBrowser }, async t => {
+  const agent = machine(), { root, ok } = agent;
+  repo(agent);
+  const { grilling, url } = await ok(['start'], { ...inRepo, questions: [when, who, name] });
+  const page = await openPage(url), board = { ok, grilling, page }, names = { ...scan, id: 'names', title: 'One <b>name</b>', from: ['name'] };
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'name', option: 'A' }], { adrs: [scan, names] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { sees, appears, goes, text } = eyes(user), ends = (...wanted) => endsAre(user, ...wanted);
+  const says = (...wanted) => user.until(w => JSON.stringify([...document.querySelectorAll('.ending .warning')].map(p => p.textContent)) === JSON.stringify(w), wanted);
+
+  // The summary warns about them as it warns about the key questions, and Finish says it too.
+  await user.click('[data-key=to-end]');
+  await says("ADRs that wait for your answer: 2. If you finish now, they aren't written.See them");
+  await ends('Back', 'Pause', '*Finish and defer: 1, ADRs unwritten: 2');
+
+  // One answered in the review no longer counts, at once, and taken back it counts again.
+  await user.click('[data-key=approve-scan]');
+  await says("ADRs that wait for your answer: 1. If you finish now, they aren't written.See them", 'Prepared and not sent: 1. Send it or undo it before you finish.');
+  await ends('Back', 'Pause', '*Send all');
+  await user.click('[data-key=undo-scan]');
+  await says("ADRs that wait for your answer: 2. If you finish now, they aren't written.See them");
+  await ends('Back', 'Pause', '*Finish and defer: 1, ADRs unwritten: 2');
+
+  // One on hold until its question is decided again is said apart, and isn't counted as one to answer now.
+  await settle(board, [{ question: 'name', reopen: true }]);
+  await says("ADRs that wait for your answer: 1. If you finish now, they aren't written.See them", "ADRs on hold until their question is decided again: 1. They can't be approved now, and if you finish they aren't written either.See them");
+  await ends('Back', 'Pause', '*Finish and defer: 2, ADRs unwritten: 1');
+
+  // The warning takes the user to them in the review.
+  const focused = () => user.read(() => document.activeElement.dataset.key ?? document.activeElement.id);
+  const inView = () => user.until(() => { const { top } = document.querySelector('#unapproved').getBoundingClientRect(); return top >= 0 && top < innerHeight / 2; });
+  await user.read(() => document.querySelector('#decisions').scrollTo(0, 0));
+  await user.click('[data-key=see-adrsUnanswered]');
+  await inView();
+  assert.equal(await focused(), 'unapproved');
+
+  // Finishing with them asks first: how many, which ones, with the focus on what takes the user to them.
+  await user.click('[data-key=finish]');
+  await appears('#unwritten');
+  assert.equal(await focused(), 'see-them');
+  assert.equal(await text('#unwritten h2'), 'ADRs left unwritten: 1');
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#unwritten li')].map(li => li.textContent)), [scan.title]);
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#unwritten button')].map(b => b.textContent)), ['Finish anyway', 'See them']);
+  // Escape goes back to the review without finishing, with the focus on Finish.
+  await user.press('Escape');
+  await goes('#unwritten');
+  assert.deepEqual([await focused(), await sees('#decisions')], ['finish', true]);
+  // A double click opens it and does nothing more, and neither does a key pressed again.
+  await user.click('[data-key=finish]', { times: 2 });
+  await appears('#unwritten');
+  await user.press('Escape');
+  await goes('#unwritten');
+  await user.press('Enter', 3);
+  await sleep(300);
+  assert.deepEqual([page.board.finished, page.board.finishing], [false, null]);
+  assert.equal(await sees('#unwritten'), false);
+  assert.equal(await focused(), 'unapproved');
+  await user.read(() => document.querySelector('#decisions').scrollTo(0, 0));
+  await user.click('[data-key=finish]');
+  await user.click('[data-key=see-them]');
+  await goes('#unwritten');
+  await inView();
+  assert.equal(await focused(), 'unapproved');
+
+  // While it is open it changes with the board, and it goes once finishing has to wait.
+  await user.click('[data-key=finish]');
+  await appears('#unwritten');
+  await ok(['publish', grilling], { adrs: [{ ...scan, id: 'third', title: 'A third one' }] });
+  await user.until(() => document.querySelector('#unwritten h2').textContent === 'ADRs left unwritten: 2');
+  assert.equal(await focused(), 'see-them');
+  await page.give({ adrs: [discard('third')] });
+  await goes('#unwritten');
+  assert.equal(await focused(), 'finish');
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
+
+  // Once they are answered, Finish finishes at once, with the one on hold said apart and left unwritten.
+  await user.click('[data-key=approve-scan]');
+  await user.click('[data-key=send]');
+  const { send } = await ok(['wait', grilling]);
+  await ok(['publish', grilling], { send, adrs: [{ id: 'scan', file: 'docs/adr/0001-scan.md' }] });
+  await says("ADRs on hold until their question is decided again: 1. They can't be approved now, and if you finish they aren't written either.See them");
+  await ends('Back', 'Pause', '*Finish and defer: 2');
+  const waiting = ok(['wait', grilling]);
+  await user.click('[data-key=finish]');
+  assert.equal((await waiting).finish, true);
+  assert.equal(await sees('#unwritten'), false);
+});
+
 test('the page says what can be done with the grilling in Spanish too', async () => {
-  const { page } = await begin({ ...returns, language: 'es' }), { reviewAndFinish, leaveReview, nothingToSend } = page.board.texts;
+  const { page } = await begin({ ...returns, language: 'es' }), { reviewAndFinish, leaveReview, nothingToSend, finishLeaving, finishDeferringLeaving, seeThem, finishAnyway } = page.board.texts;
   assert.deepEqual([reviewAndFinish, leaveReview, nothingToSend], ['Revisar y terminar', 'Volver', 'Todavía no hay nada preparado para enviar']);
+  assert.deepEqual([finishLeaving, finishDeferringLeaving, seeThem, finishAnyway], ['Terminar, sin escribir {n} ADR', 'Terminar, aplazar {open} y no escribir {n} ADR', 'Verlos', 'Terminar igualmente']);
 });
 
 test('in a browser, the user takes a question to a grilling of its own, and the new one shows what it starts from', { skip: noBrowser }, async t => {
@@ -4788,6 +4882,7 @@ test("the page's fixed texts are in the grilling's language", async () => {
   assert.match(await refused(['start'], { ...returns, language: 'fr', texts: { ...french, sendAll: '' } }), /sendAll/);
   // The page fills in what is between braces.
   assert.match(await refused(['start'], { ...returns, language: 'fr', texts: { ...french, round: 'Tour' } }), /round.*\{n\}/);
+  assert.match(await refused(['start'], { ...returns, language: 'fr', texts: { ...french, finishDeferringLeaving: 'Finir {open}' } }), /finishDeferringLeaving \(with \{n\}\)/);
   assert.match(await refused(['start'], { ...returns, language: 'not a language' }), /language/);
 });
 
