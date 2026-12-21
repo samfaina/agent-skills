@@ -3734,21 +3734,23 @@ test('in a browser, the user takes a question to a grilling of its own, and the 
   // What was never asked has a place of its own in the list.
   await user.click('[data-key=fold-split]');
   await user.click('[data-block=split] [data-key=claim]');
-  await shows('.apart', `It went with Q3 ${lost.title}`);
+  await shows('.apart', `Grilled with Q3 ${lost.title}`);
 
   // The agent asked about the one that also depends on another, and it goes too.
   await user.click('[data-key=mails]');
   await shows('#thread', askMails.text);
   // The page fills its buttons again once it has told that the reply was read.
   await page.until(() => !page.question('mails').newReply);
-  assert.deepEqual(await user.accessible('[data-key=join-lost]'), { role: 'button', name: 'Take it with Q3', description: 'Take it to the same grilling as Q3, which it depends on' });
+  assert.deepEqual(await user.accessible('[data-key=join-lost]'), { role: 'button', name: 'Grill with Q3', description: 'Take it to the same grilling as Q3, which it depends on' });
   await user.click('[data-key=join-lost]');
-  await shows('#next', 'To be taken with Q3');
+  await shows('#next', 'To be grilled with Q3');
   await user.click('[data-key=send]');
   const next = await waiting;
   assert.deepEqual(next.splits.map(s => [s.question, s.with]), [['mails', 'lost']]);
   await ok(['publish', grilling], { send: next.send, splits: [apart] });
-  await shows('.apart', 'It went with Q3');
+  await shows('.apart', 'Grilled with Q3');
+  await user.click('.apart [data-key=to-lost]');
+  await shows('.apart', `Grilled with it: Q4 ${claim.title}`);
 
   // Finished, the next step is the spec, and what was split off is in sight.
   await user.click('[data-key=to-end]');
