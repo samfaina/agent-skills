@@ -60,10 +60,12 @@ To give the options more room, the button beside the title hides the body of the
 For each question you can:
 
 - **pick an option**, answer in your own words, or do both: with an option picked, what you write qualifies it, and the two are one answer;
-- **comment** in its thread: ask for an explanation or a drawing. A comment never decides a question;
+- **comment** in its thread: ask for an explanation, or for a drawing with **Sketch**. A comment never decides a question;
 - **defer** it, to go on without deciding it;
 - **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
-- ask for a [prototype](#prototypes), or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling).
+- ask for a [prototype](#prototypes) with **Prototype**, or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling) with **Split off**.
+
+Each of these buttons says what it does in full when you hover over it, and a screen reader reads it with its name.
 
 The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 
@@ -89,7 +91,7 @@ Nothing is left in your repo. If you want to keep what was found, ask for it, an
 
 ## Prototypes
 
-When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board.
+When seeing something would settle a question better than reading about it, you can ask for a prototype, or the agent can propose one. It builds none until you ask for it on the board, with **Prototype** under the question, or under what the agent proposes.
 
 When you ask for one, what you write in the box of the question is no longer your answer but your directions for the prototype: what you want to see in it. You can write them before or after asking, or leave them out. If you undo the request before sending it, the text is your answer again, with the option you had picked. Picking an option undoes it too, and the text is then a nuance to that option. Once sent, the directions are in the thread. The question stays open, and as soon as the agent has handled the request its box is back, empty, for your answer.
 
@@ -103,7 +105,7 @@ The decisions view groups what you decided by topic, with the glossary and the A
 
 ## Taking a question to its own grilling
 
-Some questions open a subject apart, or need someone else. Take one to a grilling of its own, and the questions that depend only on it go along. The board then gives you the command that starts it, which you run in **another session**, whenever you want. That grilling starts from what was stored about the question, compared with the repo as it is then: what is still true, what changed, and what the repo doesn't say.
+Some questions open a subject apart, or need someone else. Take one to a grilling of its own, and the questions that depend only on it go along. One that also depends on others stays, and the agent asks you about it: **Grill with Q…** on it sends it to that same grilling. The board then gives you the command that starts it, which you run in **another session**, whenever you want. That grilling starts from what was stored about the question, compared with the repo as it is then: what is still true, what changed, and what the repo doesn't say.
 
 ## Pausing and finishing
 
