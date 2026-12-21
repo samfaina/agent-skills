@@ -354,9 +354,10 @@ function showBody() {
 }
 // What the user saw of the first option in sight stays in sight, never under what is pinned of the
 // question: hidden, what follows comes up into the room it leaves; shown, the body takes as much room as that leaves it.
+// What is in sight starts right under the question, and what stays in sight gets the room to spare too.
 function toggleBody() {
   const area = $('asking'), clear = () => area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), end = () => area.getBoundingClientRect().bottom;
-  const under = clear(), seen = [...$('answers').children].filter(child => !child.matches('.origin')).flatMap(child => child.matches('.options') ? [...child.children] : [child])
+  const under = clear() - ROOM, seen = [...$('answers').children].filter(child => !child.matches('.origin')).flatMap(child => child.matches('.options') ? [...child.children] : [child])
     .find(one => one.getBoundingClientRect().bottom > under && one.getBoundingClientRect().top < end());
   // How much of it was under the question, from its top, and how much of it was in sight below that.
   const was = seen?.getBoundingClientRect(), covered = was && Math.max(was.top, under) - was.top, inSight = was && Math.min(was.bottom, end()) - was.top - covered;
@@ -377,7 +378,7 @@ function showAnswer() {
     $('own-is').textContent = build ? t('directions') : option ? t('nuance', { option }) : t('ownWords');
     $('own').classList.toggle('chosen', Boolean(text));
     $('own').readOnly = Boolean(sending?.answers.includes(q.id));
-    fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'send-only', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: toNext }, t(nextToAnswer() ? 'doneNext' : 'done')));
+    fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'main', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: toNext }, t(nextToAnswer() ? 'doneNext' : 'done')));
   }
   fill('proto', prototypeLine(q));
   fill('takes', taken(q));
@@ -406,7 +407,7 @@ function moveButtons(q) {
   if (q.sent || isClosed()) return null;
   const all = movesOf(q), given = prepared[q.id], ready = all.find(({ move }) => given && same(move, given));
   if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), h('span', {}, words(q, given)), cross(`undo-${ready.key}`, () => prepare(q.id, null)));
-  return all.length ? h('span', { class: 'move' }, all.map(({ key, label, hint, move }) => h('button', { class: 'link', 'data-key': key, title: hint, onclick: () => prepare(q.id, move) }, label))) : null;
+  return all.length ? h('span', { class: 'move' }, all.map(({ key, label, hint, move }) => h('button', { class: 'action', 'data-key': key, title: hint, onclick: () => prepare(q.id, move) }, label))) : null;
 }
 
 // What goes with a question that is about to be split off.
@@ -437,7 +438,7 @@ function affected(q) {
 // reader doesn't read it again as what the button does.
 function nextButton() {
   const next = nextToAnswer(), named = next && t('nextHint', { title: next.title });
-  return next ? h('button', { class: 'to-next', 'data-key': 'next', title: named, 'aria-label': named, 'aria-description': '', onclick: () => select(next.id) }, t('next'), icon('next')) : null;
+  return next ? h('button', { class: 'link to-next', 'data-key': 'next', title: named, 'aria-label': named, 'aria-description': '', onclick: () => select(next.id) }, t('next'), icon('next')) : null;
 }
 
 // ── The prototype ── Under the question, the way to ask for one, to see it and to
@@ -450,7 +451,7 @@ function buildingLine(q) {
   const name = q.sent?.build && q.progress === 'working' ? 'building' : q.state === 'open' && lastVersion(q.prototype) && q.thread.some(m => m.on && m.progress === 'working') ? 'changing' : null;
   return name && h('p', { class: 'building' }, icon('working'), t(name));
 }
-const discardButton = q => h('button', { class: 'link', 'data-key': 'discard-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('discardPrototype'));
+const discardButton = q => h('button', { class: 'action', 'data-key': 'discard-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('discardPrototype'));
 
 // What the user prepared about it, with the cross that takes it back, or null.
 function preparedOn(q) {
@@ -462,9 +463,9 @@ function preparedOn(q) {
 }
 
 function prototypeLine(q) {
-  const version = lastVersion(q.prototype), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
+  const version = lastVersion(q.prototype), see = version && h('button', { class: 'link', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
   const given = preparedOn(q);
-  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', title: t(q.proposal ? 'prototypeProposedHint' : 'prototypeHint'), onclick: () => prepareRequest(q.id) }, t('prototype'));
+  const ask = () => h('button', { class: 'action', 'data-key': 'build', title: t(q.proposal ? 'prototypeProposedHint' : 'prototypeHint'), onclick: () => prepareRequest(q.id) }, t('prototype'));
   return [buildingLine(q), see, given, !given && answerable(q) && (hasNone(q.prototype) ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
     : !version && h('p', {}, t('askedFor'), discardButton(q)))].filter(Boolean);
 }
@@ -496,7 +497,7 @@ function showPrototype(again = false) {
     h('span', {}, name));
   fill('prototype-actions', buildingLine(q), given,
     q.sent && h('p', {}, icon(q.progress), `${words(q, q.sent)}. `, t(q.progress)), q.decision && h('p', {}, icon('decided'), words(q, q.decision)),
-    !given && answerable(q) && [h('button', { class: 'send-only', 'data-key': 'accept', onclick: () => prepare(q.id, { accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), discardButton(q)],
+    !given && answerable(q) && [h('button', { class: 'main', 'data-key': 'accept', onclick: () => prepare(q.id, { accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), discardButton(q)],
     h('button', { class: 'link', 'data-key': 'close-prototype', onclick: () => look(false) }, t('back')));
   const shows = `${q.number}/${version.version}?variant=${encodeURIComponent(variant.key)}`;
   if (framed === shows && !again) return;
@@ -540,7 +541,7 @@ function editAxes() {
   const box = h('textarea', { rows: 6, required: true, 'aria-label': t('axes') });
   box.value = (preparedAxes ?? board.axes).join('\n');
   fill('axes', h('form', { method: 'dialog', onsubmit: () => prepareAxes(box.value.split('\n')) }, h('h2', {}, t('axes')), h('p', {}, t('axesHint')), box,
-    h('div', {}, h('button', { class: 'link', type: 'button', onclick: () => $('axes').close() }, t('cancel')), h('button', { class: 'send' }, t('useAxes')))));
+    h('div', {}, h('button', { class: 'action', type: 'button', onclick: () => $('axes').close() }, t('cancel')), h('button', { class: 'main' }, t('useAxes')))));
   $('axes').setAttribute('aria-label', t('axes'));
   $('axes').showModal();
 }
@@ -608,9 +609,9 @@ function showThread() {
   fill('about', aims(q, locked));
   const n = written(q.id).length, ready = canSend() && n > 0, canAdd = !locked && Boolean(inBox(q.id).text.trim());
   fill('thread-actions',
-    h('button', { class: 'link', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
-    h('button', { class: 'link', 'data-key': 'draw', title: t('sketchHint'), 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('sketchIt'), added: true } }) }, t('sketch')),
-    h('button', { class: 'send-only', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : away(), board.connected && n > 1 && ` (${n})`));
+    h('button', { class: 'action', 'data-key': 'add', 'aria-disabled': String(!canAdd), onclick: () => { if (canAdd) addComment(q.id); } }, t('addComment')),
+    h('button', { class: 'action', 'data-key': 'draw', title: t('sketchHint'), 'aria-disabled': String(locked), onclick: () => addComment(q.id, { [crypto.randomUUID()]: { text: t('sketchIt'), added: true } }) }, t('sketch')),
+    h('button', { class: 'main', 'data-key': 'send-only', 'aria-disabled': String(!ready), onclick: () => { if (ready) send(q.id); } }, board.connected ? t('sendOnly') : away(), board.connected && n > 1 && ` (${n})`));
 }
 
 const message = (m, q, isFresh) => h('div', { class: `message by-${m.from}${isFresh ? ' fresh' : ''}`, 'data-message': m.id },
@@ -625,7 +626,7 @@ function picture(svg) {
   const [, , width, height] = svg.match(/\sviewBox=["']([^"']*)/)[1].trim().split(/[\s,]+/).map(Number);
   const image = () => h('img', { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, alt: t('drawing'), style: `aspect-ratio:${width}/${height}` });
   const small = image(), button = h('button', { class: 'drawing', title: t('enlarge'), onclick: () => {
-    fill('drawing', image(), h('form', { method: 'dialog' }, h('button', { class: 'link' }, t('close'))));
+    fill('drawing', image(), h('form', { method: 'dialog' }, h('button', { class: 'action' }, t('close'))));
     $('drawing').setAttribute('aria-label', t('drawing'));
     $('drawing').showModal();
   } }, small);
@@ -747,7 +748,7 @@ const pointer = q => h('button', { class: 'decision', 'data-key': `left-${q.id}`
 function showAssumption(one) {
   return h('article', { class: 'assumption' }, h('h4', {}, one.text), h('p', {}, one.why),
     (one.sent || asks[one.id]) ? h('div', { class: 'moves' }, said(one, t('willAsk'), () => prepareAsk(one.id, null)))
-      : !isClosed() && h('div', { class: 'moves' }, h('button', { class: 'link', 'data-key': `ask-${one.id}`, onclick: () => prepareAsk(one.id, true) }, t('decideIt'))));
+      : !isClosed() && h('div', { class: 'moves' }, h('button', { class: 'action', 'data-key': `ask-${one.id}`, onclick: () => prepareAsk(one.id, true) }, t('decideIt'))));
 }
 
 function decision(q) {
@@ -763,7 +764,7 @@ const said = (one, label, undo) => [icon(one.progress ?? 'prepared', t(one.progr
 const ADR_STATES = { proposed: 'adrProposed', approved: 'adrApproved', written: 'adrWritten', discarded: 'adrDiscarded' };
 function showAdr(a) {
   const verdict = a.sent ?? verdicts[a.id], { version } = a;
-  const answer = (name, given) => h('button', { class: name === 'approve' ? 'send-only' : 'link', 'data-key': `${name}-${a.id}`, onclick: () => prepareVerdict(a.id, { version, ...given }) }, t(name));
+  const answer = (name, given) => h('button', { class: 'action', 'data-key': `${name}-${a.id}`, onclick: () => prepareVerdict(a.id, { version, ...given }) }, t(name));
   return h('article', { class: `adr ${a.state}` },
     h('p', { class: 'state' }, t(ADR_STATES[a.state])), h('h4', {}, a.title),
     // Once written, it is in its file.
@@ -780,7 +781,7 @@ function showTerm(one) {
     avoid.length > 0 && h('p', { class: 'avoid' }, t('avoid'), avoid.map(word => h('s', {}, word))),
     source(one.from), file(one),
     h('div', { class: 'moves' }, changed && said(one, t(one.sent ? one.progress : 'corrected'), () => prepareCorrection(one.id, null)),
-      !one.sent && !isClosed() && h('button', { class: 'link', 'data-key': `correct-${one.id}`, onclick: () => editTerm(one.id) }, t('correct'))));
+      !one.sent && !isClosed() && h('button', { class: 'action', 'data-key': `correct-${one.id}`, onclick: () => editTerm(one.id) }, t('correct'))));
 }
 
 function editTerm(id) {
@@ -794,7 +795,7 @@ function editTerm(id) {
   };
   const field = (label, control) => h('label', {}, t(label), control);
   fill('term', h('form', { method: 'dialog', onsubmit: use }, h('h2', {}, t('correctionOf', { term: term(id).name })), field('termName', input), field('termDefinition', box), field('termAvoid', avoided),
-    h('div', {}, h('button', { class: 'link', type: 'button', onclick: () => $('term').close() }, t('cancel')), h('button', { class: 'send' }, t('useTerm')))));
+    h('div', {}, h('button', { class: 'action', type: 'button', onclick: () => $('term').close() }, t('cancel')), h('button', { class: 'main' }, t('useTerm')))));
   $('term').setAttribute('aria-label', t('correct'));
   $('term').showModal();
 }
@@ -906,7 +907,7 @@ function leavePanel() {
 const resumeCommand = () => commandToType('resume', board.grilling);
 function commandToType(hint, grilling) {
   const command = h('code', {}, `/grill-board ${grilling}`);
-  const copy = h('button', { class: 'link', onclick: async () => {
+  const copy = h('button', { class: 'action', onclick: async () => {
     // If the browser doesn't let it be copied, it is left selected.
     getSelection().selectAllChildren(command);
     if (await navigator.clipboard.writeText(command.textContent).then(() => true, () => false)) copy.textContent = t('copied');
@@ -935,30 +936,30 @@ function showLost() {
 // ── The footer and what is about to be sent ── Before finishing, the user also
 // sees what is prepared, so all of it changes together.
 
-// A button at the end of the footer. One comes in the place of another, so the second
-// click of a double click does nothing. One that isn't ready says why, in its name or its
-// title, unless it is only while something is being sent. It isn't disabled for the
-// browser, which would take the focus off it.
-const endButton = (key, name, act, { main = false, ready = true, why = null, ...more } = {}) =>
-  h('button', { class: main ? 'send' : 'other', 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), ...more, onclick: e => { if (ready && e.detail < 2) act(); } }, name);
+// A button at the end of the footer: the main one, an action, or a link to the review or
+// back from it. One comes in the place of another, so the second click of a double click
+// does nothing. One that isn't ready says why, in its name or its title, unless it is only
+// while something is being sent. It isn't disabled for the browser, which would take the focus off it.
+const endButton = (key, name, act, { look = 'action', ready = true, why = null, ...more } = {}) =>
+  h('button', { class: look, 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), ...more, onclick: e => { if (ready && e.detail < 2) act(); } }, name);
 
 // What the user can do with the whole grilling now, with the main one last.
 function footerButtons() {
   const n = toSend(), open = inState('open').length, inReview = over === 'end';
-  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null))
-    : endButton('to-end', endName(), () => see('end'), { main: !n && !open && !isClosed() });
+  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null), { look: 'link' })
+    : endButton('to-end', endName(), () => see('end'), { look: !n && !open && !isClosed() ? 'main' : 'link' });
   if (board.finished) return [first, goOnButton()];
   if (board.finishing) return [first];
   const toPause = inReview && !board.paused && endButton('pause', t('pause'), pause);
-  if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { main: true, ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
+  if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { look: 'main', ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
   if (!inReview) return [first];
-  return [first, toPause, endButton('finish', !board.connected ? away() : finishName(open), askToFinish, { main: true, ready: canFinish(), why: beforeFinish() })];
+  return [first, toPause, endButton('finish', !board.connected ? away() : finishName(open), askToFinish, { look: 'main', ready: canFinish(), why: beforeFinish() })];
 }
 // Going on needs an agent. Without one, the button says so and can still be pressed: it
 // sends nothing, and says beside it how to bring one back instead of doing nothing.
 function goOnButton() {
-  if (board.connected) return endButton('go-on', t('goOn'), () => end({ reopen: true }), { main: true, ready: !sending && !board.reopening, why: t('goingOn') });
-  return endButton('go-on', t('goOnWithAgent'), () => setHowToGoOn(!howToGoOn), { main: true, 'aria-expanded': String(howToGoOn), 'aria-controls': 'go-on-how' });
+  if (board.connected) return endButton('go-on', t('goOn'), () => end({ reopen: true }), { look: 'main', ready: !sending && !board.reopening, why: t('goingOn') });
+  return endButton('go-on', t('goOnWithAgent'), () => setHowToGoOn(!howToGoOn), { look: 'main', 'aria-expanded': String(howToGoOn), 'aria-controls': 'go-on-how' });
 }
 function setHowToGoOn(on) {
   howToGoOn = on;
@@ -996,8 +997,8 @@ function showUnwritten() {
   const titles = some => h('ul', {}, some.map(a => h('li', {}, a.title)));
   // The second click of a double click lands on the backdrop, or on what finishes if the dialog is there.
   fill('unwritten', h('form', { method: 'dialog' }, h('h2', {}, name), h('p', {}, t('unwrittenHint')), titles(adrs), held.length > 0 && [h('p', {}, t('unwrittenOnHold')), titles(held)],
-    h('div', {}, h('button', { class: 'other', value: 'finish', 'data-key': 'finish-anyway', onclick: e => { if (e.detail > 1) e.preventDefault(); } }, t('finishAnyway')),
-      h('button', { class: 'send', value: 'see', 'data-key': 'see-them', autofocus: true }, t('seeThem')))));
+    h('div', {}, h('button', { class: 'action', value: 'finish', 'data-key': 'finish-anyway', onclick: e => { if (e.detail > 1) e.preventDefault(); } }, t('finishAnyway')),
+      h('button', { class: 'main', value: 'see', 'data-key': 'see-them', autofocus: true }, t('seeThem')))));
   $('unwritten').setAttribute('aria-label', name);
 }
 // Closed with Escape, or by the board, it goes back to the review, on Finish, which stays while
