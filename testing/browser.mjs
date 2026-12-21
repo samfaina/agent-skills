@@ -111,6 +111,8 @@ export async function browse(program, profile, address) {
     compose: text => call('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }),
     // The setting of the system to see less movement.
     reduceMotion: () => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }),
+    // The theme the system asks for: 'light' or 'dark'.
+    scheme: value => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] }),
     resize: (width, height) => call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
     async close() {
       const exited = new Promise(resolve => child.exitCode === null ? child.on('exit', resolve) : resolve());

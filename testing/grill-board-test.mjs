@@ -2571,7 +2571,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
 
   await shows('#status', 'Waiting for your answers');
   await user.click('[data-option=B]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await user.until(() => !document.querySelector('#own'));
   assert.equal(await focused(), 'send');
   await focus('next');
@@ -2605,7 +2605,7 @@ test('in a browser, the user answers, sends and types while the agent works', { 
 
   // What is sent meanwhile waits, and can't be edited, not even on its way to the server.
   await user.read(() => { const { fetch } = window; window.fetch = async (...request) => { await new Promise(go => setTimeout(go, 1000)); return fetch(...request); }; });
-  await user.click('.send');
+  await user.click('#footer .main');
   await user.click('#own');
   await user.type(' and a phone');
   await user.click('[data-option=A]');
@@ -2693,7 +2693,7 @@ test('in a browser, what was prepared is still there after closing the tab, afte
   const back = await visit('new', (await ok(['open', grilling])).url);
   await ready(back, 6);
   assert.deepEqual(await back.read(() => [document.querySelector('.pending p').textContent, document.querySelector('#comment').value]), ['From the other', 'From this one']);
-  await back.click('.send');
+  await back.click('#footer .main');
   const send = await ok(['wait', grilling]);
   assert.deepEqual(send.answers.map(a => [a.question, a.option, a.text]), [['when', 'A', undefined], ['who', 'A', 'Anyone with the email']]);
   assert.deepEqual(send.comments.map(c => [c.question, c.text]), [['when', 'From the other'], ['when', 'From this one'], ['who', 'And guests?'], ['who', 'And if th']]);
@@ -2778,7 +2778,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
 
   // The question is decided while the user writes in its thread, which stays on screen.
   await user.click('[data-key=when]');
-  await user.click('.send');
+  await user.click('#footer .main');
   const third = await ok(['wait', grilling]);
   assert.deepEqual([third.answers.map(a => a.option), third.comments.map(c => c.text)], [['A'], ['Is it only for accounts?']]);
   await user.click('#comment');
@@ -2798,7 +2798,7 @@ test('in a browser, the user defers a question, and reopens a decision seeing wh
   const marked = (id, mark) => user.until((key, m) => document.querySelector(`[data-key="${key}"] [role=img]`)?.ariaLabel === m, id, mark);
   const sees = selector => user.read(s => Boolean(document.querySelector(s)?.checkVisibility()), selector);
   async function handle(published = {}) {
-    await user.click('.send');
+    await user.click('#footer .main');
     const send = await ok(['wait', grilling]);
     await ok(['publish', grilling], { send: send.send, ...published });
     return send;
@@ -2847,7 +2847,7 @@ test('in a browser, the user defers a question, and reopens a decision seeing wh
   assert.equal(await sees('#affects'), false);
   await shows('#footer', 'Unanswered: 1');
   await user.click('[data-key=move]');
-  await user.click('.send');
+  await user.click('#footer .main');
   const { send } = await ok(['wait', grilling]);
   await shows('#actions', 'To be reopened');
   assert.deepEqual([await sees('[data-key=move]'), await sees('#affects')], [false, true]);
@@ -2884,7 +2884,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
     await user.click(`[data-key=${id}]`);
     await user.click('[data-option=B]');
   }
-  await user.click('.send');
+  await user.click('#footer .main');
   const first = await ok(['wait', grilling]);
   await ok(['publish', grilling], { send: first.send, terms: [writtenRefund], adrs: [scan, { ...scan, id: 'names', title: 'One <b>name</b>', from: ['name', 'who'] }], replies: [{ question: 'who', text: 'Noted' }] });
 
@@ -2905,7 +2905,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   await user.click('#to-decisions');
   await user.click('[data-key=correct-refund]');
   assert.deepEqual(await user.read(() => [...document.querySelectorAll('#term input, #term textarea')].map(e => e.value)), [refund.name, refund.definition, 'Payback, Return']);
-  await user.click('#term .send');
+  await user.click('#term .main');
   await shows('#footer', 'Unanswered: 1');
   assert.equal(await sees('[data-key=review]'), false);
   await user.click('[data-key=correct-refund]');
@@ -2914,7 +2914,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   // An update in the middle of it changes nothing of what they write.
   await ok(['publish', grilling], { questions: [{ id: 'guests', title: 'What about guests?', dependsOn: ['lost'] }] });
   await shows('#list', 'What about guests?');
-  await user.click('#term .send');
+  await user.click('#term .main');
   await shows('#footer', 'Ready to send: 1');
   await shows('.term', 'Money <i>back</i>');
   await shows('.term', 'Corrected, not sent');
@@ -2941,7 +2941,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   await user.read(() => { window.old = true; setTimeout(() => location.reload()); });
   await user.until(() => !window.old && document.querySelector('#footer')?.textContent.includes('Ready to send: 3'));
   await user.click('#to-decisions');
-  await user.click('.send');
+  await user.click('#footer .main');
   const second = await ok(['wait', grilling]);
   assert.deepEqual([second.corrections.map(c => [c.term, c.name, c.avoid]), second.approves.map(a => a.adr), second.discards.map(a => a.adr)], [[['refund', 'Money <i>back</i>', refund.avoid]], ['scan'], ['names']]);
   await user.until(() => document.querySelector('.term [role=img]')?.ariaLabel === 'The agent is on it');
@@ -2955,7 +2955,7 @@ test('in a browser, the user reviews the decisions, corrects a term and approves
   // With its question in the air, an ADR can't be approved.
   await user.click('[data-key=decision-name]');
   await user.click('[data-key=move]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   await user.click('#to-decisions');
   await shows('#decisions', 'Still to decide first:');
@@ -2994,14 +2994,14 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   await user.click('[data-key=in-page]');
   assert.equal((await until(async () => (await draftsAt(url)).answers.form?.inPage !== undefined && draftsAt(url), 'the server to keep it')).answers.form.inPage, true);
   await user.click('[data-key=in-page]');
-  await user.click('.send');
+  await user.click('#footer .main');
   const first = await ok(['wait', grilling]);
   assert.deepEqual(first.prototypes.map(p => [p.question, p.build, p.inPage]), [['form', true, undefined]]);
   await shows('#proto', 'The agent is building the prototype');
   assert.equal(await eyes(user).spins('#proto .building'), true);
   await user.click('[data-key=when]');
   await user.click('[data-option=B]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await user.until(() => document.querySelector('[data-key=when] [role=img]')?.ariaLabel.startsWith('Queued'));
   await user.click('[data-key=form]');
 
@@ -3092,7 +3092,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   await user.click('[data-key=see-prototype]');
   await user.click('[data-key=variant-C]');
   await user.click('[data-key=accept]');
-  await user.click('.send');
+  await user.click('#footer .main');
   const fourth = await ok(['wait', grilling]);
   assert.deepEqual(fourth.answers.map(a => [a.accept, a.version, a.answer]), [['C', 2, 'A chat']]);
   await ok(['publish', grilling], { send: fourth.send });
@@ -3113,7 +3113,7 @@ test('in a browser, the user asks for a prototype, switches variants, asks for c
   // Reopened with other options, a variant isn't taken for the option that has its key now.
   await user.click('[data-key=close-prototype]');
   await user.click('[data-key=move]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await ok(['publish', grilling], { send: fifth.send, replies: [{ question: 'form', text: 'Yes' }] });
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, questions: [{ id: 'form', ...choice('A', 'One page', 'Step by step', 'By phone') }] });
   await user.click('[data-option=C]:enabled');
@@ -3138,7 +3138,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   const gone = () => user.until(() => document.querySelector('#lost')?.checkVisibility());
   const back = () => user.until(() => document.querySelector('#lost')?.checkVisibility() === false);
   const stateIn = id => user.read(key => document.querySelector(`[data-key="${key}"] [role=img]`)?.getAttribute('aria-label'), id);
-  const sendButton = () => user.read(() => { const { textContent, ariaDisabled } = document.querySelector('.send'); return [textContent, ariaDisabled]; });
+  const sendButton = () => user.read(() => { const { textContent, ariaDisabled } = document.querySelector('#footer .main'); return [textContent, ariaDisabled]; });
 
   // The agent goes while the user types.
   const waiting = await listen(run, grilling);
@@ -3167,7 +3167,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   await user.click('[data-key=when]');
   await user.click('[data-option=B]');
   await shows('#lost', 'Prepared and not sent: 2');
-  await user.click('.send');
+  await user.click('#footer .main');
   await sleep(300);
   assert.equal((await ok(['show', grilling])).questions.some(q => q.sent), false);
 
@@ -3175,7 +3175,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   const again = ok(['wait', grilling]);
   await back();
   assert.deepEqual(await sendButton(), ['Send all', 'false']);
-  await user.click('.send');
+  await user.click('#footer .main');
   const first = await again;
   assert.deepEqual(first.answers.map(a => a.answer), ['Anyone', 'On the carrier scan']);
   await shows('#status', 'The agent is working');
@@ -3205,7 +3205,7 @@ test('in a browser, the user sees that the agent or the server is gone, prepares
   await user.click('[data-key=lost]');
   await user.click('[data-option=A]:enabled');
   await shows('#footer', 'Ready to send: 2');
-  await user.click('.send');
+  await user.click('#footer .main');
   const { answers, send } = await last;
   assert.deepEqual(answers.map(a => [a.question, a.option]).sort(), [['lost', 'A'], ['name', 'B']]);
   await ok(['publish', grilling], { send });
@@ -3891,7 +3891,7 @@ const eyes = user => ({
   spins: selector => user.read(s => Boolean(document.querySelector(`${s} svg`)?.getAnimations().some(a => a.effect.getTiming().iterations === Infinity)), selector),
 });
 // The buttons at the end of the footer come to be these, with a star on the main one and "off" on one that can't be used yet.
-const endsAre = (user, ...wanted) => user.until(w => JSON.stringify([...document.querySelectorAll('#footer .ends button')].map(b => `${b.classList.contains('send') ? '*' : ''}${b.textContent}${b.ariaDisabled === 'true' ? ', off' : ''}`)) === JSON.stringify(w), wanted);
+const endsAre = (user, ...wanted) => user.until(w => JSON.stringify([...document.querySelectorAll('#footer .ends button')].map(b => `${b.classList.contains('main') ? '*' : ''}${b.textContent}${b.ariaDisabled === 'true' ? ', off' : ''}`)) === JSON.stringify(w), wanted);
 const stopServer = async url => process.kill((await (await fetch(new URL('/agent/grilling', url))).json()).pid);
 
 test('in a browser, the user qualifies an option in their own words, and sees what the text is', { skip: noBrowser }, async t => {
@@ -3971,7 +3971,7 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   const answer = 'On the carrier scan (for now)';
   await user.click('[data-key=review]');
   await shows('#review', answer);
-  await user.click('.send');
+  await user.click('#footer .main');
   const { send, answers } = await ok(['wait', grilling]);
   assert.deepEqual(answers.map(a => [a.question, a.option, a.text, a.answer]).sort(), [['form', undefined, undefined, 'Neither'], ['when', 'B', 'for now', answer]]);
   await user.click('[data-key=when]');
@@ -3986,7 +3986,7 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   await shows('[data-key=node-when]', answer);
   await user.click('[data-key=node-when]');
   await user.click('[data-key=move]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   await shows('.previous', `Before, you decided: ${answer}`);
   assert.deepEqual([await label(), await own()], [mine, '']);
@@ -4074,7 +4074,7 @@ test('in a browser, what the user writes is for the prototype while they ask for
   assert.equal(await label(back), mine);
   await back.click('[data-key=build]');
 
-  await back.click('.send');
+  await back.click('#footer .main');
   const { send, answers, prototypes } = await ok(['wait', grilling]);
   assert.deepEqual([answers, prototypes.map(p => [p.question, p.directions])], [[], [['form', 'with three products and a total'], ['when', undefined]]]);
   // In the thread it says what it is, and the box is empty once the question can be answered.
@@ -4235,7 +4235,7 @@ test('in a browser, the user says that an answer is done and goes to the next qu
   assert.deepEqual(page.board.questions.map(q => q.sent), [null, null, null, null]);
 });
 
-test('in a browser, the way to the next question is a short button that names it only in its tooltip, apart from Done, next, and the actions under a question fit on one line, in English and Spanish', { skip: noBrowser }, async t => {
+test('in a browser, the way to the next question is a short link that names it only in its tooltip, apart from Done, next, and the actions under a question fit on one line, in English and Spanish', { skip: noBrowser }, async t => {
   const said = {
     en: { next: 'Next', named: 'Next:', doneNext: 'Done, next', willSplit: 'To be taken to a grilling of its own' },
     es: { next: 'Siguiente', named: 'Siguiente:', doneNext: 'Listo, siguiente', willSplit: 'Se llevará a su propio grilling' },
@@ -4252,8 +4252,8 @@ test('in a browser, the way to the next question is a short button that names it
       await user.read(key => document.querySelector(`#list [data-key=${key}]`).click(), id);
       await titled(questions.find(q => q.id === id).title);
     };
-    // How a button looks: its border and its colours.
-    const look = selector => user.read(s => { const { borderTopStyle, borderTopColor, color, backgroundColor } = getComputedStyle(document.querySelector(s)); return { border: `${borderTopStyle} ${borderTopColor}`, color, backgroundColor }; }, selector);
+    // How a button looks: the line under its words and its colours.
+    const look = selector => user.read(s => { const { textDecorationLine, color, backgroundColor } = getComputedStyle(document.querySelector(s)); return { underline: textDecorationLine, color, backgroundColor }; }, selector);
 
     // It says only where it goes, and the question it goes to is in its tooltip and its name.
     await open('who');
@@ -4263,14 +4263,15 @@ test('in a browser, the way to the next question is a short button that names it
     assert.equal(await text('[data-key=next]'), words.next);
     assert.deepEqual(await user.accessible('[data-key=next]'), { role: 'button', name: next, description: undefined });
 
-    // It goes to the same question as Done, next, which looks otherwise.
+    // It goes to the same question as Done, next, which looks otherwise: a link beside the main button.
     await user.click('[data-key=next]');
     await titled(title);
     await open('who');
     await user.click('[data-option=A]');
     assert.equal(await text('[data-key=done]'), words.doneNext);
     const [done, onward] = [await look('[data-key=done]'), await look('[data-key=next]')];
-    assert.notEqual(done.border, onward.border);
+    assert.deepEqual([done.underline, onward.underline], ['none', 'underline']);
+    assert.notEqual(done.backgroundColor, onward.backgroundColor);
     assert.notEqual(done.color, onward.color);
     await user.click('[data-key=done]');
     await titled(title);
@@ -4446,7 +4447,7 @@ test('in a browser, the board goes on to the next question only for an option pi
   await user.read(() => { document.querySelector('[data-option=A]').click(); document.querySelector('[data-key=box]').click(); });
   await stays(4);
   // Nor does reopening what was decided.
-  await user.click('.send');
+  await user.click('#footer .main');
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   await user.click('[data-key=when]');
   await user.until(() => document.querySelector('#next [data-key=move]')?.textContent === 'Reopen');
@@ -4630,7 +4631,7 @@ test('in a browser, the settings of the whole board are in its header, in every 
   await user.click('[data-key=edit-axes]');
   await appears('#axes');
   await user.read(() => { document.querySelector('#axes textarea').value = 'Cost\nSpeed'; });
-  await user.click('#axes .send');
+  await user.click('#axes .main');
   await goes('#axes');
   assert.deepEqual(await settings(), ['Axes', 'Answered, not sent: To be rated on: Cost, Speed', 'Next on pick']);
   assert.equal(await focused(), 'edit-axes');
@@ -4646,7 +4647,7 @@ test('in a browser, the settings of the whole board are in its header, in every 
   await user.click('[data-key=row-axes]');
   await appears('#axes');
   await user.read(() => { document.querySelector('#axes textarea').value = 'Cost\nSpeed\nRisk'; });
-  await user.click('#axes .send');
+  await user.click('#axes .main');
   await goes('#axes');
   await user.until(() => document.activeElement.dataset.key === 'row-axes');
   assert.deepEqual((await page.prepared()).axes, ['Cost', 'Speed', 'Risk']);
@@ -4934,11 +4935,11 @@ test('in a browser, the actions on a question are named with a short verb, and e
     t.after(() => user.close());
     const shows = (selector, part) => user.until((s, p) => document.querySelector(s)?.textContent.includes(p), selector, part);
     const button = async selector => ({ ...await user.accessible(selector), look: await user.read(s => document.querySelector(s).className, selector) });
-    const named = ([name, description], look = 'link') => ({ role: 'button', name, description, look });
+    const named = ([name, description]) => ({ role: 'button', name, description, look: 'action' });
 
-    // The agent proposes a prototype: its proposal stays above the button, which takes the verb of the action and keeps its look.
+    // The agent proposes a prototype: its proposal stays above the button, which takes the verb of the action and is an action like the others.
     await shows('#proto', proposal);
-    assert.deepEqual(await button('[data-key=build]'), named(words.proposed, 'send-only'));
+    assert.deepEqual(await button('[data-key=build]'), named(words.proposed));
     assert.equal(await user.read(() => document.querySelector('#proto').textContent), `${words.proposes} ${proposal}${words.proposed[0]}`);
     assert.deepEqual(await button('[data-key=split]'), named(words.split));
     assert.deepEqual(await button('[data-key=draw]'), named(words.sketch));
@@ -4965,7 +4966,7 @@ test('in a browser, the actions on a question are named with a short verb, and e
     await user.click('[data-key=form]');
     await user.click('[data-key=build]');
     await shows('#proto', words.willBuild);
-    await user.click('.send');
+    await user.click('#footer .main');
     const sent = await ok(['wait', grilling]);
     assert.deepEqual([sent.splits.map(s => s.question), sent.prototypes.map(p => [p.question, p.build])], [['when'], [['form', true]]]);
   }
@@ -5022,7 +5023,7 @@ test('in a browser, all that is prepared and not sent is taken back with a cross
   await user.click('[data-key=correct-refund]');
   await user.read(() => document.querySelector('#term input').select());
   await user.type('Money back');
-  await user.click('#term .send');
+  await user.click('#term .main');
   await shows('.term', 'Corrected, not sent');
   await isCross('undo-refund', 'Corrected, not sent');
   await kept({ corrections: { refund: { name: 'Money back' } } });
@@ -5043,7 +5044,7 @@ test('in a browser, all that is prepared and not sent is taken back with a cross
   await user.click('#to-decisions');
   await user.click('[data-key=approve-scan]');
   await shows('#footer', 'Ready to send: 3');
-  await user.click('.send');
+  await user.click('#footer .main');
   const sent = await ok(['wait', grilling]);
   assert.deepEqual([sent.defers.map(d => d.question), sent.approves.map(a => a.adr), sent.asks.map(a => a.assumption), sent.answers, sent.splits, sent.prototypes, sent.corrections, sent.discards],
     [['who'], ['scan'], ['abroad'], [], [], [], [], []]);
@@ -5092,6 +5093,170 @@ test('in a browser, the cross that takes back what is prepared is named in the l
   assert.equal(await user.read(() => document.querySelector('[data-key=undo-move]').title), 'Deshacer');
 });
 
+// The kind of each control in words, by its id, its key or, with neither, what it says, from the spec: the main button moves the
+// grilling on, an action changes something or prepares it for the send, and a link only takes the user somewhere or shows something.
+const KINDS = {
+  main: ['done', 'send-only', 'accept', 'send', 'finish', 'see-them', 'Use these', 'Use this'],
+  action: ['edit-axes', 'move', 'split', 'build', 'draw', 'add', 'discard-prototype', 'approve-scan', 'discard-scan', 'correct-refund', 'ask-abroad', 'pause', 'finish-anyway', 'Cancel', 'Copy'],
+  link: ['next', 'see-prototype', 'see-version', 'close-prototype', 'back', 'leave-graph', 'to-end', 'leave-end', 'see-adrs', 'new-reply', 'review', 'Close'],
+};
+// Another question and the views in the header are links too.
+const kindOf = key => /^to-(?!end$)/.test(key) ? 'link' : Object.keys(KINDS).find(kind => KINDS[kind].includes(key));
+// What every control in words looks like in an area, in the light theme and in the dark one. List items, options, cards,
+// nodes, the choices of a variant and the crosses have looks of their own.
+function controlsIn(user) {
+  const read = area => user.read(a => [...document.querySelectorAll(`${a} :is(button, a)`)]
+    .filter(e => e.textContent.trim() && e.checkVisibility({ visibilityProperty: true }) && !e.closest('#list, .options, #canvas, .row, .decision, .variants, #about'))
+    .map(e => {
+      const s = getComputedStyle(e);
+      return { key: e.id || e.dataset.key || e.textContent.trim(), off: e.ariaDisabled === 'true' || e.disabled, title: e.title,
+        look: { underline: s.textDecorationLine, background: s.backgroundColor, border: `${s.borderTopStyle} ${s.borderTopWidth}`, shadow: s.boxShadow, color: s.color, weight: s.fontWeight } };
+    }), area);
+  return async area => {
+    const [light, dark] = [await user.scheme('light').then(() => read(area)), await user.scheme('dark').then(() => read(area))];
+    await user.scheme('light');
+    return light.map((one, i) => ({ area, ...one, look: { light: one.look, dark: dark[i].look } }));
+  };
+}
+
+test('in a browser, every control in words is a main button, an action or a link, and each kind looks the same in every area and in both themes', { skip: noBrowser }, async t => {
+  const agent = machine(), { root, ok } = agent;
+  repo(agent);
+  const { grilling, url } = await ok(['start'], { ...inRepo, questions: [form, when, who] });
+  const page = await openPage(url), board = { ok, grilling, page };
+  await ok(['publish', grilling], { assumptions: [abroad] });
+  await settle(board, [{ question: 'when', option: 'B' }, { question: 'form', build: true }], {
+    prototypes: [{ question: 'form', file: draw(agent, 'First'), variants, note: 'Both, with one order.' }], terms: [writtenRefund], adrs: [scan],
+    replies: [{ question: 'who', text: 'Here it is:', drawing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="200" height="100"/></svg>' }] });
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const { appears, goes, shows } = eyes(user), controls = controlsIn(user), seen = [];
+  // With the mouse away from all of them.
+  const survey = async (...areas) => { await user.point('#title'); for (const area of areas) seen.push(...await controls(area)); };
+  const open = async q => {
+    await user.click(`#list [data-key=${q.id}]`);
+    await user.until(title => document.querySelector('main h2').textContent === title, q.title);
+  };
+
+  // Under a question, in its thread, in the header and in the footer, with nothing prepared yet.
+  await open(form);
+  await shows('#proto', 'See the prototype v1');
+  await appears('[data-key=see-version]');
+  await survey('body > header', '#actions', 'aside', '#footer');
+  // Send all, which can't be used yet, still says why.
+  assert.deepEqual(seen.filter(one => one.off).map(one => [one.key, one.title]), [['add', ''], ['send-only', ''], ['send', 'Nothing is prepared to send yet']]);
+  // Asked for under the question or in the thread, a prototype and a drawing are the same kind of thing, and look the same.
+  await open(who);
+  await appears('#thread img');
+  await survey('#actions');
+  const [build, sketch] = ['build', 'draw'].map(key => seen.find(one => one.key === key).look);
+  assert.deepEqual(build, sketch);
+  await user.click('#thread .drawing');
+  await appears('#drawing');
+  await survey('#drawing');
+  await user.press('Escape');
+  await goes('#drawing');
+  // With an answer and a comment.
+  await user.click('[data-option=A]');
+  await user.click('#comment');
+  await user.type('And guests?');
+  await appears('[data-key=done]');
+  await survey('#actions', 'aside', '#footer');
+
+  // Hovered, or focused with the keyboard, each kind shows it, with enough contrast in both themes.
+  const state = key => user.read(k => {
+    // The contrast of two colours, and the colour under an element.
+    const channels = c => { const n = c.match(/[\d.]+/g).map(Number); return c.startsWith('color(') ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3); };
+    const light = c => { const [r, g, b] = channels(c).map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const ground = e => { for (; e; e = e.parentElement) { const bg = getComputedStyle(e).backgroundColor; if (!/^rgba\(.*, 0\)$/.test(bg)) return bg; } return 'rgb(255, 255, 255)'; };
+    const e = document.querySelector(`[data-key="${k}"]`), s = getComputedStyle(e);
+    return { look: [s.textDecorationLine, s.textDecorationColor, s.backgroundColor, s.boxShadow, s.color].join(' | '), text: ratio(s.color, ground(e)),
+      focused: e.matches(':focus-visible'), outline: s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 2 ? ratio(s.outlineColor, ground(e.parentElement)) : 0 };
+  }, key);
+  for (const scheme of ['light', 'dark']) {
+    await user.scheme(scheme);
+    for (const key of ['send-only', 'draw', 'next']) {
+      const still = await state(key);
+      assert.ok(still.text >= 4.5, `${key} in ${scheme}: ${still.text}`);
+      await user.point(`[data-key=${key}]`);
+      const hovered = await state(key);
+      assert.notEqual(hovered.look, still.look, `${key} hovered in ${scheme}`);
+      assert.ok(hovered.text >= 4.5, `${key} hovered in ${scheme}: ${hovered.text}`);
+      await user.point('main h2');
+      await user.read(k => document.querySelector(`[data-key="${k}"]`).focus(), key);
+      await user.press('Tab');
+      await user.press('Tab', 1, { shift: true });
+      const focused = await state(key);
+      assert.ok(focused.focused && focused.outline >= 3, `${key} focused in ${scheme}: ${JSON.stringify(focused)}`);
+    }
+  }
+  await user.scheme('light');
+
+  // In the prototype, in the decisions, in the graph and in the dialogs.
+  await open(form);
+  await user.click('[data-key=see-prototype]');
+  await appears('#prototype');
+  await survey('#prototype');
+  await user.click('[data-key=close-prototype]');
+  await user.click('#to-decisions');
+  await shows('#decisions', scan.title);
+  await survey('#decisions');
+  await user.click('[data-key=correct-refund]');
+  await appears('#term');
+  await survey('#term');
+  await user.press('Escape');
+  await goes('#term');
+  await user.click('#to-graph');
+  await appears('#graph');
+  await survey('#graph-head');
+  await user.click('[data-key=leave-graph]');
+  await user.click('#edit-axes');
+  await appears('#axes');
+  await survey('#axes');
+  await user.press('Escape');
+  await goes('#axes');
+
+  // In the review, with something to send and then with nothing, and in the dialog that asks before finishing.
+  await user.click('[data-key=to-end]');
+  await shows('#decisions', abroad.text);
+  await survey('#decisions', '#footer');
+  await user.click('#footer .main');
+  await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, replies: [{ question: 'who', text: 'Guests too.' }] });
+  await appears('[data-key=finish]');
+  await survey('#footer');
+  await user.click('[data-key=finish]');
+  await appears('#unwritten');
+  await survey('#unwritten');
+  await user.press('Escape');
+  await goes('#unwritten');
+  // Paused, the warning has the command to copy.
+  await user.click('[data-key=pause]');
+  await appears('#lost');
+  await survey('#lost');
+
+  // Every control in words is one of the three kinds, and each of them was seen somewhere.
+  assert.deepEqual(seen.filter(one => !kindOf(one.key)).map(one => `${one.key} in ${one.area}`), []);
+  assert.deepEqual(Object.values(KINDS).flat().filter(key => !seen.some(one => one.key === key)), []);
+  for (const scheme of ['light', 'dark']) {
+    const looks = ones => [...new Set(ones.map(one => JSON.stringify(one.look[scheme])))];
+    const only = (ones, what) => {
+      const all = looks(ones);
+      assert.equal(all.length, 1, `${what} in ${scheme}:\n${all.map(look => `${look}: ${ones.filter(one => JSON.stringify(one.look[scheme]) === look).map(one => `${one.key} in ${one.area}`).join(', ')}`).join('\n')}`);
+      return JSON.parse(all[0]);
+    };
+    // Each kind looks the same wherever it is, and so does one that can't be used yet, whatever its kind.
+    const [main, action, link] = ['main', 'action', 'link'].map(kind => only(seen.filter(one => !one.off && kindOf(one.key) === kind), kind));
+    const off = only(seen.filter(one => one.off), 'off');
+    assert.equal(new Set([main, action, link, off].map(look => JSON.stringify(look))).size, 4, scheme);
+    // A link is underlined words, with no box. An action is a box, as the main button is, and never underlined.
+    const box = look => look.background !== 'rgba(0, 0, 0, 0)' || look.shadow !== 'none' || !look.border.startsWith('none');
+    assert.deepEqual([link.underline, box(link)], ['underline', false], scheme);
+    assert.deepEqual([action.underline, box(action), main.underline, box(main)], ['none', true, 'none', true], scheme);
+    assert.notEqual(main.background, action.background, scheme);
+  }
+});
+
 test('in a browser, while the agent works a line moves under the header and a spinner on the question it is on, and what is locked looks so', { skip: noBrowser }, async t => {
   const board = await begin(), { root, ok, url, grilling, page } = board;
   const user = await openBrowser(join(root, 'profile'), url);
@@ -5117,7 +5282,7 @@ test('in a browser, while the agent works a line moves under the header and a sp
   await user.click('[data-option=B]');
   await user.point('h1');
   const picked = await look('B');
-  await user.click('.send');
+  await user.click('#footer .main');
   const first = await ok(['wait', grilling]);
   await appears('#progress');
   await page.send([{ question: 'who', option: 'A' }]);
@@ -5198,7 +5363,7 @@ test('in a browser, a panel says what comes next once nothing is left to answer,
 
   // While one question is left, even answered and not sent, the user goes on with it.
   await user.click('[data-option=B]');
-  await user.click('.send');
+  await user.click('#footer .main');
   const first = await ok(['wait', grilling]);
   await shows('#status', 'The agent is working');
   assert.equal(await sees('#preparing'), false);
@@ -5208,7 +5373,7 @@ test('in a browser, a panel says what comes next once nothing is left to answer,
   assert.equal(await sees('#preparing'), false);
 
   // With it sent too, the panel takes its place. What waits for a deferred question isn't coming.
-  await user.click('.send');
+  await user.click('#footer .main');
   await appears('#preparing');
   assert.deepEqual([await sees('main'), await sees('#list'), await sees('aside'), await sees('footer')], [false, true, true, true]);
   assert.equal(await text('#preparing h2'), 'The agent is preparing the next round');
@@ -5250,7 +5415,7 @@ test('in a browser, a panel says what comes next once nothing is left to answer,
   await user.click('[data-key=lost]');
   await user.click('[data-option=A]:enabled');
   await user.click('[data-key=who]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await appears('#preparing');
   const second = await ok(['wait', grilling]);
   await ok(['publish', grilling], { replies: [{ question: 'who', text: 'I will.' }] });
@@ -5263,7 +5428,7 @@ test('in a browser, a panel says what comes next once nothing is left to answer,
 
   // With none foreseen that can open, it promises no other round.
   await user.click('[data-option=A]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await appears('#preparing');
   const third = await ok(['wait', grilling]);
   await shows('#preparing h2', 'The agent is going over your answers');
@@ -5347,7 +5512,7 @@ test('in a browser, the panel waits for all that was sent, and nobody is taken o
 
   // A comment sent from the panel is still to be handled after the answers, and can bring the next question.
   await user.click('[data-option=B]');
-  await user.click('.send');
+  await user.click('#footer .main');
   await appears('#preparing');
   const first = await take();
   await user.click('#comment');

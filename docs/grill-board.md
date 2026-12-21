@@ -67,7 +67,15 @@ For each question you can:
 
 Each of these buttons says what it does in full when you hover over it, and a screen reader reads it with its name.
 
-The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are. To go to the next question without answering this one, **Next →**, at the end of the line under the question, takes you to the same question. The list already shows which one it is, so its title is only in the button's tooltip, and a screen reader reads it with its name. With none left there is no **Next →**.
+What does something and what only takes you somewhere look different, and each kind looks the same wherever it is on the board: under the question, in the thread, beside a prototype, in the review, in the decisions, in the dependencies and in the dialogs.
+
+- The **main button**, filled, moves the grilling on at that moment, such as **Done, next**, **Send all** or **Finish**. There is at most one in each part of the page.
+- An **action**, a quieter box, changes something or prepares it for the send, such as **Defer**, **Split off**, **Prototype**, **Sketch**, **Approve** or **Axes**.
+- A **link**, underlined, only takes you somewhere or shows something: another question, the decisions or the dependencies, a version of a prototype, a new reply.
+
+A button you can't use yet is greyed out the same way whatever its kind, and still says why where it did. The questions in the list, the options, the cards of the decisions, the dependencies and the review, the choice of a variant and the crosses keep looks of their own.
+
+The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are. To go to the next question without answering this one, **Next →**, at the end of the line under the question, takes you to the same question. It is a link, since it only takes you there. The list already shows which one it is, so its title is only in its tooltip, and a screen reader reads it with its name. With none left there is no **Next →**.
 
 To save that click, turn on **Next on pick**, in the header beside **Axes**: it goes to the next question when you pick an option. Once you pick an option in a question you had prepared nothing for, the board shows it as chosen for a moment and goes on to the same question as **Done, next**. Nothing else moves you: not changing an answer or taking it back, deferring, or anything you do with a prototype. If you start doing something else in that moment, such as writing a nuance or a comment, you stay. It is off until you turn it on, and then it holds in every grilling on this computer. Both settings are in the header whatever is on screen, until you finish the grilling, and hovering over either one says what it does in full.
 

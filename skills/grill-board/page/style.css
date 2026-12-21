@@ -7,7 +7,7 @@
   --bg:light-dark(#fff,#0f1216);--side:light-dark(#f4f5f7,#0b0d10);--hover:light-dark(#e9ecf0,#1b2027);
   --line:light-dark(#dfe2e7,#22272e);--line-strong:light-dark(#bcc2cb,#3a424d);
   --text:light-dark(#1b1f26,#d9dce1);--muted:light-dark(#5c6470,#979ea8);
-  --accent:light-dark(#8a5300,#ffb000);--accent-soft:light-dark(#fff4dc,#241d0d);--send:#ffb000;
+  --accent:light-dark(#8a5300,#ffb000);--accent-soft:light-dark(#fff4dc,#241d0d);--send:#ffb000;--send-hover:light-dark(#e39d00,#ffc94d);
   --ok:light-dark(#22703a,#8fd694);--bad:light-dark(#a32a22,#ff8a85);--bad-soft:light-dark(#fdecea,#2b1514);
   --key:light-dark(#a13f00,#ffa666);--key-soft:light-dark(#ffeadb,#33200f);--taste:light-dark(#1b5a80,#8cc6e4);--taste-soft:light-dark(#e0eff8,#132733);
   --good:light-dark(#3f9a5b,#8fd694);--fair:light-dark(#dd9500,#ffb000);--poor:light-dark(#d2473d,#ff6b6b);
@@ -20,9 +20,16 @@ h1,h2,p{margin:0}strong,b{font-weight:500}em{font-style:normal}
 h1{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:start;cursor:pointer}
 button:disabled{cursor:default}
+/* The three kinds of control in words, each with one look wherever it is. The main button moves the grilling on, and there is
+   at most one in each area. An action changes something or prepares it for the send: a box, quieter than the main one. A link
+   only takes the user somewhere or shows something, as underlined words. One that can't be used yet looks the same whatever its kind. */
+.main,.action{padding:3px 11px;border-radius:4px;font-weight:500;text-align:center}
+.main{background:var(--send);color:#1a1200}.main:not([aria-disabled=true],:disabled):hover{background:var(--send-hover)}
+.action{box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}.action:not([aria-disabled=true],:disabled):hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--muted)}
+:is(.main,.action):is([aria-disabled=true],:disabled){background:var(--hover);box-shadow:none;color:var(--muted);cursor:default}
 body.list-hidden{grid-template-columns:0px minmax(0,1fr) var(--thread)}
-:is(button,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}:is(#decisions,#ask h2,#unapproved):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.link{text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}.link:hover{color:var(--accent)}
+:is(button,a,textarea,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}:is(#decisions,#ask h2,#unapproved):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.link{color:var(--text);font-weight:400;text-decoration:underline;text-decoration-color:var(--line-strong);text-underline-offset:3px}.link:hover{color:var(--accent);text-decoration-color:currentColor}
 .icon{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .i-prepared,.i-queued,.i-working,.i-saved{color:var(--accent);stroke-width:2}.i-working{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.i-decided{color:var(--ok)}.i-willDefer,.i-willReopen,.i-willSplit,.i-willBuild,.i-willDiscardPrototype,.i-comment,.i-replied,.i-waits{color:var(--accent)}.i-waits{fill:currentColor}.i-replied{fill:var(--accent-soft)}.i-replied.read{color:var(--muted);fill:none}.i-undo{color:var(--bad);stroke-width:2.2}
 .replies{display:flex;gap:5px;align-items:center;font-variant-numeric:tabular-nums}
@@ -30,11 +37,11 @@ body.list-hidden{grid-template-columns:0px minmax(0,1fr) var(--thread)}
 .p-key{background:var(--key-soft);color:var(--key)}.p-taste{background:var(--taste-soft);color:var(--taste)}.p-minor{border-color:var(--line-strong);color:var(--muted);font-weight:400}
 
 header{position:relative;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:28px;padding:0 22px;border-bottom:1px solid var(--line)}
-#toggle{flex:none;padding:6px;margin-inline:-6px -16px;border-radius:4px;color:var(--muted)}#toggle:hover{background:var(--hover)}.to-view{flex:none;display:flex;gap:8px;align-items:center;padding:4px 10px;border-radius:4px;font-size:15px}.to-view[hidden]{display:none}.to-view:hover{background:var(--hover)}.to-view[aria-expanded=true]{background:var(--accent-soft);color:var(--accent)}:is(#to-brief,#to-decisions){margin-inline-end:-16px}#to-decisions small{color:var(--muted);font-variant-numeric:tabular-nums}h1{margin-inline-end:auto}
+#toggle{flex:none;padding:6px;margin-inline:-6px -16px;border-radius:4px;color:var(--muted)}#toggle:hover{background:var(--hover)}.to-view{flex:none;display:flex;gap:8px;align-items:center;font-size:15px}.to-view[hidden]{display:none}.to-view[aria-expanded=true]{color:var(--accent)}:is(#to-brief,#to-decisions){margin-inline-end:-8px}#to-decisions small{color:var(--muted);font-variant-numeric:tabular-nums}h1{margin-inline-end:auto}
 #agent{flex:0 1 auto;display:flex;gap:10px;min-width:0;max-width:55%;font-size:14px;color:var(--muted)}:is(#status,#doing){min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#status:has(+#doing:not(:empty)){flex:none}:is(#doing,.clock):empty{display:none}.clock{font-variant-numeric:tabular-nums}
 /* The settings of the board. Their names stay whole, and the axes that are coming give way first. */
 #settings{flex:0 1 auto;display:flex;align-items:center;gap:6px 16px;min-width:0;font-size:14px;color:var(--muted)}#settings[hidden],#edit-axes[hidden]{display:none}
-#settings>:is(button,label){flex:none;white-space:nowrap}#edit-axes{padding:4px 8px;margin-inline-end:-10px;border-radius:4px}#edit-axes:hover{background:var(--hover);color:var(--text)}
+#settings>:is(button,label){flex:none;white-space:nowrap}
 #settings label{display:flex;gap:6px;align-items:center;cursor:pointer}
 #axes-new{display:flex;gap:6px;align-items:center;min-width:0;max-width:300px}#axes-new:empty{display:none}#axes-new>:last-child{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 header:has(#progress:not([hidden])) #status{color:var(--text);font-weight:500}
@@ -111,9 +118,9 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .reasons:has(.why){padding-top:8px;border-top:1px solid var(--line-strong)}.why strong{display:block;color:var(--accent)}
 .actions{flex:none;overflow:hidden;scrollbar-gutter:stable;border-top:1px solid var(--line);padding:14px 0 16px;font-size:14px;color:var(--muted)}
 .actions .column>*+*{margin-top:11px}#next{display:flex;justify-content:space-between;align-items:center;gap:20px}:is(#next,#takes,#proto):empty{display:none}
-.move{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.move .link{white-space:nowrap}.move .link+.link{margin-inline-start:10px}
-/* The way to the next question: short, plain and apart from Done, next, which is outlined */
-.to-next{flex:none;display:flex;gap:6px;align-items:center;margin-inline:auto -8px;padding:2px 8px;border-radius:4px;color:var(--text);white-space:nowrap}.to-next:hover{background:var(--hover)}[dir=rtl] .i-next{transform:scaleX(-1)}
+.move{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.move>button{white-space:nowrap}
+/* The way to the next question: short, a link apart from Done, next, which is the main button */
+.to-next{flex:none;display:flex;gap:6px;align-items:center;margin-inline-start:auto;white-space:nowrap}[dir=rtl] .i-next{transform:scaleX(-1)}
 .apart{display:grid;gap:12px;margin-top:12px}.apart .resume{max-width:480px;color:var(--muted)}
 :is(textarea,input){display:block;width:100%;min-height:42px;max-height:170px;field-sizing:content;resize:none;font:inherit;font-size:15px;color:var(--text);background:var(--bg);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px}
 [type=checkbox]{width:auto;min-height:0;margin:0;accent-color:var(--send)}
@@ -139,7 +146,7 @@ iframe{display:block;width:100%;height:100%;border:0;background:#fff;color-schem
 
 /* The thread. The box stays in place, and only what was said scrolls. */
 aside{display:flex;flex-direction:column;gap:12px;min-height:0;padding:18px 0;background:var(--side);border-inline-start:1px solid var(--line)}
-aside>*{padding-inline:22px}aside h2{display:flex;gap:10px;font-size:15px;font-weight:600}#thread-title .link{min-width:0;font-weight:400;color:var(--muted)}#thread-title .link:hover{color:var(--accent)}
+aside>*{padding-inline:22px}aside h2{display:flex;gap:10px;font-size:15px;font-weight:600}#thread-title .link{min-width:0}
 #thread{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;display:grid;align-content:start;gap:14px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}#thread>p{color:var(--muted)}
 .message{padding-inline-start:12px;border-inline-start:2px solid var(--line-strong)}.message p{white-space:pre-line}.message b{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:var(--muted)}
 /* What was unread when the user came or has come since, until they go to another question */
@@ -149,8 +156,6 @@ aside>*{padding-inline:22px}aside h2{display:flex;gap:10px;font-size:15px;font-w
 /* Drawn over white, in both themes */
 img{display:block;width:100%;background:#fff}.message .failed{color:var(--bad)}
 #compose{display:grid;gap:10px}#thread-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px 16px;font-size:14px}#thread-actions>:nth-child(2){margin-inline-end:auto}
-#thread-actions [aria-disabled=true]{color:var(--muted);opacity:.6;cursor:default;text-decoration:none}
-.send-only{padding:4px 12px;border:1px solid var(--accent);border-radius:4px;color:var(--accent);font-weight:500}.send-only:not([aria-disabled=true]):hover{background:var(--accent-soft)}.send-only[aria-disabled=true]{border-color:var(--line-strong)}
 #drawing{width:min(1100px,92vw);max-height:92vh}#drawing img{max-height:76vh;object-fit:contain}#drawing form{margin-top:12px}
 
 /* The decisions, or what there is to see before finishing, in the place of the question and its thread */
@@ -190,10 +195,8 @@ dialog label{display:grid;gap:4px;font-size:14px;color:var(--muted)}
 /* The footer and the review */
 footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 22px;border-top:1px solid var(--line);font-size:15px}
 footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}footer>.failed{color:var(--bad)}
-.send,.other{padding:5px 13px;border-radius:4px;font-weight:500}.send{background:var(--send);color:#1a1200}.send[aria-disabled=true]{background:var(--hover);color:var(--muted);cursor:default}
-.other{box-shadow:inset 0 0 0 1px var(--line-strong)}.other:hover{background:var(--hover)}
-/* All the same size, whatever each one says */
-.ends{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.ends button{text-align:center}
+/* All the same size, whatever each one says, and a link in the middle of its room */
+.ends{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.ends>*{padding:5px 13px;text-align:center}
 #review,.popover{position:fixed;inset-inline-end:22px;bottom:62px;width:470px;max-width:calc(100vw - 44px);padding:16px 20px;background:var(--bg);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}#review{max-height:70vh;overflow:auto}
 #review h2{font-size:16px;font-weight:600}
 #go-on-how strong{color:var(--bad);font-weight:600}
@@ -201,7 +204,7 @@ footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}foo
 .row>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;font-size:14px;color:var(--muted)}.row>:first-child:hover strong{color:var(--accent)}
 .row strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
 dialog{width:470px;padding:20px 22px;background:var(--bg);color:var(--text);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}dialog::backdrop{background:#0005}
-dialog form{display:grid;gap:12px}dialog h2{font-size:16px;font-weight:600}dialog p{font-size:14px;color:var(--muted)}dialog form>.link{justify-self:end}dialog form>div{display:flex;justify-content:flex-end;align-items:center;gap:20px}
+dialog form{display:grid;gap:12px}dialog h2{font-size:16px;font-weight:600}dialog p{font-size:14px;color:var(--muted)}dialog form>button{justify-self:end}dialog form>div{display:flex;justify-content:flex-end;align-items:center;gap:20px}
 #unwritten ul{margin:0;padding-inline-start:20px;font-size:14px;overflow-wrap:anywhere}
 .undo{padding:6px;border-radius:4px}.undo:hover{background:var(--hover)}
 /* Beside the state it takes back, a cross makes its line no taller than its words. */
