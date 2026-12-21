@@ -125,6 +125,7 @@ const ICONS = {
   waits: 'M11.6 8a3.6 3.6 0 11-7.2 0 3.6 3.6 0 017.2 0',
   undo: 'M4 4l8 8M12 4l-8 8',
   fold: 'M6 3.5L10.5 8 6 12.5',
+  next: 'M2.5 8h11M9.5 4l4 4-4 4',
   list: 'M2 3h12v10H2zM6.5 3v10',
   hasPrototype: 'M2 3h12v10H2zM2 6h12',
   paused: 'M5.5 3.5v9M10.5 3.5v9',
@@ -369,7 +370,7 @@ function showAnswer() {
   showPrototype();
 }
 
-const moves = q => [moveButtons(q), nextLink()];
+const moves = q => [moveButtons(q), nextButton()];
 // What the user can do with a question besides answering it, by the key of its
 // button: defer it or reopen it, take it to a grilling of its own, or to that of
 // one it depends on. Each says what it does in full in its tooltip.
@@ -415,9 +416,12 @@ function affected(q) {
   return [`${t('affects')} `, ...spaced(q.affects.map(question).map(d => h('span', {}, link(d), h('strong', {}, `: ${words(d, d.decision)}`))), ' · ')];
 }
 
-function nextLink() {
-  const next = nextToAnswer();
-  return next ? h('button', { class: 'link', 'data-key': 'next', onclick: () => select(next.id) }, t('next', { title: next.title })) : null;
+// The way to the next question without an answer, the same one as Done, next. The list
+// already shows which one it is, so only its tooltip and its name say it, and a screen
+// reader doesn't read it again as what the button does.
+function nextButton() {
+  const next = nextToAnswer(), named = next && t('next', { title: next.title });
+  return next ? h('button', { class: 'to-next', 'data-key': 'next', title: named, 'aria-label': named, 'aria-description': '', onclick: () => select(next.id) }, t('toNext'), icon('next')) : null;
 }
 
 // ── The prototype ── Under the question, the way to ask for one, to see it and to

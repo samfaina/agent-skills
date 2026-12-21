@@ -83,6 +83,7 @@
   "aboutQuestion": "The question",
   "aboutAll": "The whole prototype",
   "next": "Next: {title}",
+  "toNext": "Next",
   "decided": "Decided",
   "deferred": "Deferred",
   "defer": "Defer",

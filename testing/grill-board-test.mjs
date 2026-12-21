@@ -4177,7 +4177,7 @@ test('in a browser, the user says that an answer is done and goes to the next qu
   await at(2);
 
   // Forward first, past the one that was skipped, with the next box ready to write in.
-  await shows('[data-key=next]', 'Is a photo enough?');
+  await user.until(t => document.querySelector('[data-key=next]')?.ariaLabel.endsWith(t), 'Is a photo enough?');
   await user.press('Enter', 1, { ctrl: true });
   await at(3);
   assert.equal(await focused(), 'own');
@@ -4190,7 +4190,7 @@ test('in a browser, the user says that an answer is done and goes to the next qu
   await at(4);
   assert.equal(await focused(), 'own');
   await user.type('Only its label');
-  await shows('[data-key=next]', 'When is the money returned?');
+  await user.until(t => document.querySelector('[data-key=next]')?.ariaLabel.endsWith(t), 'When is the money returned?');
   await user.press('Enter', 1, { meta: true });
   await at(1);
 
@@ -4213,6 +4213,64 @@ test('in a browser, the user says that an answer is done and goes to the next qu
   assert.ok(under <= footer, `it ends at ${under}, and the footer starts at ${footer}`);
   // Nothing was sent by it.
   assert.deepEqual(page.board.questions.map(q => q.sent), [null, null, null, null]);
+});
+
+test('in a browser, the way to the next question is a short button that names it only in its tooltip, apart from Done, next, and the actions under a question fit on one line, in English and Spanish', { skip: noBrowser }, async t => {
+  const said = { en: { next: 'Next', named: 'Next:', doneNext: 'Done, next' }, es: { next: 'Siguiente', named: 'Siguiente:', doneNext: 'Listo, siguiente' } };
+  for (const [language, words] of Object.entries(said)) {
+    const questions = [...withLost.questions, { id: 'box', title: 'Is the box needed?', ...choice('A', 'Yes', 'No') }];
+    const board = await begin({ ...withLost, language, questions }), { root, url } = board;
+    await splitLost(board);
+    const user = await openBrowser(join(root, `profile-${language}`), url);
+    t.after(() => user.close());
+    const { text } = eyes(user);
+    const titled = title => user.until(s => document.querySelector('main h2')?.textContent === s, title);
+    const open = async id => {
+      await user.read(key => document.querySelector(`#list [data-key=${key}]`).click(), id);
+      await titled(questions.find(q => q.id === id).title);
+    };
+    // How a button looks: its border and its colours.
+    const look = selector => user.read(s => { const { borderTopStyle, borderTopColor, color, backgroundColor } = getComputedStyle(document.querySelector(s)); return { border: `${borderTopStyle} ${borderTopColor}`, color, backgroundColor }; }, selector);
+
+    // It says only where it goes, and the question it goes to is in its tooltip and its name.
+    await open('who');
+    const next = await user.read(() => document.querySelector('[data-key=next]').title);
+    assert.match(next, new RegExp(`^${words.named} `));
+    const title = next.slice(words.named.length + 1);
+    assert.equal(await text('[data-key=next]'), words.next);
+    assert.deepEqual(await user.accessible('[data-key=next]'), { role: 'button', name: next, description: undefined });
+
+    // It goes to the same question as Done, next, which looks otherwise.
+    await user.click('[data-key=next]');
+    await titled(title);
+    await open('who');
+    await user.click('[data-option=A]');
+    assert.equal(await text('[data-key=done]'), words.doneNext);
+    const [done, onward] = [await look('[data-key=done]'), await look('[data-key=next]')];
+    assert.notEqual(done.border, onward.border);
+    assert.notEqual(done.color, onward.color);
+    await user.click('[data-key=done]');
+    await titled(title);
+
+    // What can be done with a question is on one line under it, and none of it on two, at every width the board supports, with the list open.
+    for (const [width, height] of [[1000, 600], [1400, 900], [2400, 1300]]) for (const id of ['who', 'mails', 'when']) {
+      await user.resize(width, height);
+      await user.until(w => innerWidth === w, width);
+      // The columns take their width as they slide.
+      await sleep(400);
+      await open(id);
+      const lines = await user.read(() => {
+        const range = document.createRange(), tops = new Set(), buttons = [...document.querySelectorAll('#next button')];
+        for (const node of buttons.flatMap(b => [...b.childNodes]).filter(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
+          range.selectNodeContents(node);
+          for (const { top } of range.getClientRects()) tops.add(Math.round(top));
+        }
+        return { buttons: buttons.map(b => b.textContent), tops: tops.size };
+      });
+      assert.equal(lines.tops, 1, `${lines.buttons.join(' · ')} in ${language}, on ${id} at ${width} by ${height}`);
+    }
+    await user.resize(1400, 900);
+  }
 });
 
 test('what the user chose for the board holds in every grilling, whatever its repo', async () => {

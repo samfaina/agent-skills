@@ -110,8 +110,10 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .reasons{display:grid;gap:6px;margin-top:8px;font-size:15px;line-height:1.5;white-space:pre-line}.reasons strong{font-size:14px;color:var(--muted)}
 .reasons:has(.why){padding-top:8px;border-top:1px solid var(--line-strong)}.why strong{display:block;color:var(--accent)}
 .actions{flex:none;overflow:hidden;scrollbar-gutter:stable;border-top:1px solid var(--line);padding:14px 0 16px;font-size:14px;color:var(--muted)}
-.actions .column>*+*{margin-top:11px}#next{display:flex;justify-content:space-between;align-items:center;gap:20px}#next>.link{margin-inline-start:auto;text-align:end}:is(#next,#takes,#proto):empty{display:none}
-.move{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.move .link+.link{margin-inline-start:10px}
+.actions .column>*+*{margin-top:11px}#next{display:flex;justify-content:space-between;align-items:center;gap:20px}:is(#next,#takes,#proto):empty{display:none}
+.move{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.move .link{white-space:nowrap}.move .link+.link{margin-inline-start:10px}
+/* The way to the next question: short, plain and apart from Done, next, which is outlined */
+.to-next{flex:none;display:flex;gap:6px;align-items:center;margin-inline:auto -8px;padding:2px 8px;border-radius:4px;color:var(--text);white-space:nowrap}.to-next:hover{background:var(--hover)}[dir=rtl] .i-next{transform:scaleX(-1)}
 .apart{display:grid;gap:12px;margin-top:12px}.apart .resume{max-width:480px;color:var(--muted)}
 :is(textarea,input){display:block;width:100%;min-height:42px;max-height:170px;field-sizing:content;resize:none;font:inherit;font-size:15px;color:var(--text);background:var(--bg);border:1px solid var(--line-strong);border-radius:4px;padding:8px 10px}
 [type=checkbox]{width:auto;min-height:0;margin:0;accent-color:var(--send)}
