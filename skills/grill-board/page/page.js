@@ -49,7 +49,7 @@ let listHidden = false;
 
 // ── Pieces ──
 const $ = id => document.getElementById(id);
-const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/, (gap, name) => values[name] ?? gap);
+const t = (key, values = {}) => board.texts[key].replace(/\{(\w+)\}/g, (gap, name) => values[name] ?? gap);
 const question = id => board.questions.find(q => q.id === id);
 // Once the user finishes, the board is only read.
 const isClosed = () => board.finished || Boolean(board.finishing);
@@ -85,7 +85,11 @@ const isAllSent = () => !isClosed() && !board.questions.some(answerable) && (boa
 const canBeDecided = q => q.sent ? isAnswer(q.sent) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(canBeDecided));
 const isWriting = () => Boolean(inBox(selected).text) || document.activeElement === $('comment');
 const withNewReply = questions => inOrder(questions.filter(q => q.newReply));
-const adrsToAnswer = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.onHold && !a.sent && !verdicts[a.id]);
+// The ADRs the user hasn't answered, which finishing leaves unwritten: the ones they can
+// approve now, and the ones on hold until their question is decided again.
+const unanswered = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.sent && !verdicts[a.id]);
+const adrsToAnswer = () => unanswered().filter(a => !a.onHold);
+const adrsOnHold = () => unanswered().filter(a => a.onHold);
 // Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.split ? 'willSplit' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
 const words = (q, answer) => answer.with ? t('willJoin', { question: `Q${question(answer.with).number}` }) : moveIn(answer) ? t(moveIn(answer)) : inWords(q, answer);
@@ -586,6 +590,7 @@ const inState = state => board.questions.filter(q => q.state === state);
 const endName = () => t(board.finished ? 'isFinished' : board.finishing ? 'finishing' : inState('open').length && !board.paused ? 'pauseOrFinish' : 'reviewAndFinish');
 // What has to come before finishing, or null.
 const beforeFinish = () => toSend() ? t('unsentFirst', { n: toSend() }) : onItsWay() ? t('handledFirst') : null;
+const canFinish = () => canSend() && !beforeFinish();
 
 // What finishing does and what has to come before it. Once finished, what comes
 // next. What the user can do with the grilling is in the footer.
@@ -593,18 +598,29 @@ function ending() {
   const open = inState('open').length, key = inState('open').filter(q => q.importance === 'key').length, first = beforeFinish();
   if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t(inState('split').length ? 'finishedSplit' : 'finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
   if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), t(board.finishing)));
+  const adrs = (key, name, { length: n }) => n > 0 && h('p', { class: 'warning' }, h('span', {}, t(name, { n })), seeThem(key));
   return h('div', { class: 'ending' },
     h('p', {}, open ? t(board.paused ? 'openPaused' : 'openNow', { n: open }) : t('nothingOpen')),
     key > 0 && h('p', { class: 'warning' }, t('keyOpen', { n: key })),
+    adrs('see-adrs', 'adrsUnanswered', adrsToAnswer()), adrs('see-held', 'adrsOnHold', adrsOnHold()),
     first && h('p', { class: 'warning' }, first));
+}
+// What takes the user to the ADRs they haven't approved, further down in the review.
+const seeThem = key => h('button', { class: 'link', 'data-key': key, onclick: toUnapproved }, t('seeThem'));
+function toUnapproved() {
+  $('unapproved')?.scrollIntoView({ block: 'start' });
+  $('unapproved')?.focus({ preventScroll: true });
 }
 
 function leftovers() {
   const left = (name, title, questions) => questions.length > 0 && card(name, t(title), questions.length, questions.map(pointer)), adrs = board.adrs.filter(a => a.state === 'proposed');
+  const unapproved = adrs.length > 0 && card('adrs', t('unapproved'), adrs.length, !isClosed() && h('p', {}, t('unapprovedHint')), adrs.map(showAdr));
+  // The summary and what asks before finishing take the user here.
+  if (unapproved) Object.assign(unapproved, { id: 'unapproved', tabIndex: -1 }).dataset.key = 'unapproved';
   return [
     left('still-open', 'stillOpen', inState('open')),
     board.assumptions.length > 0 && card('assumptions', t('assumptions'), board.assumptions.length, board.assumptions.map(showAssumption)),
-    adrs.length > 0 && card('adrs', t('unapproved'), adrs.length, !isClosed() && h('p', {}, t('unapprovedHint')), adrs.map(showAdr)),
+    unapproved,
     left('', 'neverAsked', inState('foreseen')), left('', 'deferred', inState('deferred')), left('', 'splitOff', inState('split'))];
 }
 const pointer = q => h('button', { class: 'decision', 'data-key': `left-${q.id}`, onclick: () => select(q.id) }, h('span', {}, h('small', {}, `Q${q.number}`), q.title), pill(q));
@@ -817,8 +833,42 @@ function footerButtons() {
   const toPause = inReview && !board.paused && endButton('pause', t('pause'), pause);
   if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { main: true, ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
   if (!inReview) return [first];
-  return [first, toPause, endButton('finish', !board.connected ? away() : open ? t('finishDeferring', { n: open }) : t('finish'), () => end({ finish: true }), { main: true, ready: canSend() && !beforeFinish(), why: beforeFinish() })];
+  return [first, toPause, endButton('finish', !board.connected ? away() : finishName(open), askToFinish, { main: true, ready: canFinish(), why: beforeFinish() })];
 }
+// What finishing leaves: the questions open, which it defers, and the ADRs the user can still answer, which it leaves unwritten.
+function finishName(open) {
+  const adrs = adrsToAnswer().length;
+  return adrs ? t(open ? 'finishDeferringLeaving' : 'finishLeaving', { open, n: adrs }) : open ? t('finishDeferring', { n: open }) : t('finish');
+}
+
+// With ADRs the user can still answer, finishing asks first, with the focus on what takes
+// them to the ADRs, so that a key pressed again doesn't finish. It warns, and doesn't block.
+function askToFinish() {
+  if (!adrsToAnswer().length) return end({ finish: true });
+  showUnwritten();
+  $('unwritten').returnValue = '';
+  $('unwritten').showModal();
+}
+// It changes with the board while it is open, and goes once there is nothing to ask or finishing has to wait.
+// It counts all that finishing leaves unwritten, with the ones on hold apart.
+function showUnwritten() {
+  const adrs = adrsToAnswer(), held = adrsOnHold(), name = t('unwritten', { n: adrs.length + held.length });
+  if (!adrs.length || !canFinish()) return $('unwritten').close();
+  const titles = some => h('ul', {}, some.map(a => h('li', {}, a.title)));
+  // The second click of a double click lands on the backdrop, or on what finishes if the dialog is there.
+  fill('unwritten', h('form', { method: 'dialog' }, h('h2', {}, name), h('p', {}, t('unwrittenHint')), titles(adrs), held.length > 0 && [h('p', {}, t('unwrittenOnHold')), titles(held)],
+    h('div', {}, h('button', { class: 'other', value: 'finish', 'data-key': 'finish-anyway', onclick: e => { if (e.detail > 1) e.preventDefault(); } }, t('finishAnyway')),
+      h('button', { class: 'send', value: 'see', 'data-key': 'see-them', autofocus: true }, t('seeThem')))));
+  $('unwritten').setAttribute('aria-label', name);
+}
+// Closed with Escape, or by the board, it goes back to the review, on Finish, which stays while
+// something is on its way. Finishing anyway leaves it there, as if Finish itself finished,
+// so that the focus goes where it would, unless finishing can't be done any more.
+$('unwritten').addEventListener('close', () => {
+  if ($('unwritten').returnValue === 'see') return toUnapproved();
+  ($('footer').querySelector('[data-key=finish]') ?? firstEnd()).focus();
+  if ($('unwritten').returnValue === 'finish' && canFinish()) end({ finish: true });
+});
 
 function showSend() {
   showDecisions();
@@ -831,6 +881,7 @@ function showSend() {
     replied.length > 0 && h('button', { class: 'link replies', 'data-key': 'new-reply', onclick: () => select(replied[0].id) }, icon('replied'), t('newReplies', { n: replied.length })),
     n > 0 && h('button', { class: 'link', 'data-key': 'review', 'aria-expanded': String(reviewing), onclick: () => { reviewing = !reviewing; showSend(); } }, t('toSend', { n })),
     h('div', { class: 'ends' }, footerButtons()));
+  if ($('unwritten').open) showUnwritten();
   // As it goes, it leaves the focus on what opens it or, with nothing left in it, on the first button.
   if (!reviewing && $('review').contains(document.activeElement)) ($('footer').querySelector('[data-key=review]') ?? firstEnd()).focus();
   $('review').hidden = !reviewing;

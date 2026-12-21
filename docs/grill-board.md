@@ -107,7 +107,7 @@ Only you pause or finish. **Pause or finish** in the footer, called **Review and
 
 - **Back**, to return to the questions. Escape does the same.
 - **Pause**, to go on another day, unless it is already paused. Nothing changes, and `/grill-board <name>` resumes it.
-- **Finish**, when you are done. Questions still open become deferred: the button says how many, and the review warns you if any of them is key. You can open a finished grilling again later.
+- **Finish**, when you are done. Questions still open become deferred: the button says how many, and the review warns you if any of them is key. ADRs you haven't approved or discarded aren't written: the button says how many, the review warns you with a link to them, and **Finish** asks you first, offering **See them** or **Finish anyway**. An ADR on hold, waiting for its question to be decided again, is said apart. You can open a finished grilling again later, and answer them then.
 
 While you have something prepared, **Send all** takes the place of **Finish**: send it or undo it first. Then the agent has to handle what you sent before you can finish, and the review says so.
 
