@@ -9,6 +9,7 @@
   "comesFrom": "Viene de",
   "independent": "No depende de otra pregunta",
   "leadsTo": "Al decidirla avanza",
+  "toggleBody": "Mostrar u ocultar el cuerpo de la pregunta",
   "key": "Clave",
   "keyHint": "Cambiarla después sale caro y no hay una respuesta clara",
   "taste": "Preferencia",

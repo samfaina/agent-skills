@@ -86,7 +86,12 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 #ask.under:not(.long),#ask.under>.head{border-bottom-color:var(--line-strong);box-shadow:0 10px 12px -12px #0006}
 .number,.origin{font-size:14px;color:var(--muted)}.number .pill{margin-inline:8px 6px}.origin strong{color:var(--text)}
 :is(main,#preparing) h2{font-size:26px;line-height:1.25;font-weight:600;text-wrap:balance}
-.body{white-space:pre-line;margin-top:12px}.origin{margin-top:12px}#answers>.origin{margin:0 0 16px}#affects{margin-top:6px}#affects:empty{display:none}
+.body{white-space:pre-line;margin-top:12px}.origin{margin-top:12px}#answers>.origin{margin:0 0 16px}#question-origin:not([hidden])+#affects{margin-top:6px}#affects:empty{display:none}
+/* Beside the title, the button that hides and shows the body of the question and where it comes from */
+#ask .title{display:flex;align-items:flex-start;gap:10px}#ask h2{flex:1;min-width:0}
+.toggle-body{flex:none;margin-top:2px;padding:6px;border-radius:4px;color:var(--muted)}.toggle-body:hover{background:var(--hover);color:var(--text)}
+.toggle-body .i-fold{width:16px;height:16px;color:inherit}.toggle-body[aria-expanded=true] .i-fold{transform:rotate(90deg)}
+#answers>.origin:has(>#question-origin[hidden]+#affects:empty){display:none}
 .given{display:flex;gap:10px;align-items:center;font-size:20px;font-weight:500}.given:is(.deferred,.split){color:var(--muted)}.previous{font-size:14px;color:var(--muted)}
 .options{display:grid;gap:8px}#answers>*+.options{margin-top:12px}
 .option,.yours{display:flex;gap:14px;border:1px solid var(--line);border-radius:6px;padding:12px 16px}

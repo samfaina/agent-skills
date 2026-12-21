@@ -1,6 +1,6 @@
 // Tests skills/grill-board through its one seam, the running board: the page's
 // requests over HTTP and the agent's commands, with a scripted agent.
-// Thirty-four tests drive the page itself, in a headless browser if there is
+// Thirty-five tests drive the page itself, in a headless browser if there is
 // one. Each test gets a home folder of its own. No network, no model, no packages.
 //
 //   node --test testing/grill-board-test.mjs
@@ -4454,6 +4454,11 @@ test('the page says how to go on by itself to the next question in Spanish too',
   assert.equal(page.board.texts.nextOnPickHint, 'Pasar a la siguiente pregunta al elegir una opción');
 });
 
+test('the page says what hides the body of the question in Spanish too', async () => {
+  const { page } = await begin({ ...returns, language: 'es' });
+  assert.equal(page.board.texts.toggleBody, 'Mostrar u ocultar el cuerpo de la pregunta');
+});
+
 // The settings of the board that are in sight, in order, each with what it says and the state of what it has waiting, or null if there are none.
 const settingsIn = user => user.read(() => document.querySelector('body > header #settings')?.checkVisibility()
   ? [...document.querySelectorAll('#settings > *')].filter(one => one.checkVisibility()).map(one => [one.querySelector('[role=img]')?.ariaLabel, one.textContent].filter(Boolean).join(': ')) : null);
@@ -4707,6 +4712,111 @@ test('in a browser, the question and its options scroll together, with the quest
   await open('box');
   const foreseen = await questionView(user);
   assert.deepEqual([foreseen.scrolls, foreseen.scrolled, foreseen.whole.h2, foreseen.whole['.origin'], foreseen.whole['.body']], [1, 0, true, true, true]);
+});
+
+// What of the question is shown, the state of the button that hides its body, whether it is
+// beside the title and whether it has the focus.
+const bodyView = user => user.read(() => {
+  const button = document.querySelector('main [data-key=body]'), h2 = document.querySelector('main h2'), b = button.getBoundingClientRect(), title = h2.getBoundingClientRect();
+  const shown = text => [...document.querySelectorAll('main p, main h2')].some(e => e.checkVisibility() && e.textContent.startsWith(text));
+  return {
+    expanded: button.ariaExpanded, beside: b.left >= title.right - 1 && b.top >= title.top - 1 && b.top < title.top + 32, focused: document.activeElement === button,
+    shown: Object.fromEntries(['Q', h2.textContent, 'It takes days', 'Step 1 of', 'Comes from', "It doesn't depend", 'Deciding it helps open', 'These decisions depend on it'].map(text => [text, shown(text)])),
+  };
+});
+// The options with some part in sight, not under what is pinned of the question, by key.
+const optionsSeen = user => user.read(() => {
+  const box = document.querySelector('#asking').getBoundingClientRect();
+  return [...document.querySelectorAll('.option')].filter(o => {
+    const r = o.getBoundingClientRect();
+    for (let y = Math.max(r.top, box.top) + 1; y < Math.min(r.bottom, box.bottom) - 1; y += 4) if (o.contains(document.elementFromPoint(r.left + 20, y))) return true;
+    return false;
+  }).map(o => o.dataset.option);
+});
+
+test('in a browser, a button beside the title hides and shows the body of the question and where it comes from', { skip: noBrowser }, async t => {
+  const titles = ['On inspection', 'On the carrier scan', 'On delivery', 'On the next day', 'At the end of the week', 'When the bank says', 'When the customer asks', 'After a call', 'After a review', 'Never'];
+  const asked = {
+    options: titles.map((title, i) => ({ key: 'ABCDEFGHIJ'[i], title, detail: `About ${title.toLowerCase()}, and what it means for the shop and its customers.`, ratings: { Speed: 'good', Risk: 'fair' }, ...(i && { whyNot: `${title} costs more.` }) })),
+    topic: 'Money', recommended: 'A', why: 'It ends most complaints.', weakPoint: 'Some parcels arrive broken.',
+  };
+  const many = { id: 'many', title: 'When to refund?', body: 'It takes days today.', ...asked };
+  const long = { id: 'long', title: 'How is it checked?', body: Array.from({ length: 40 }, (_, i) => `Step ${i + 1} of what the team does with a parcel.`).join('\n'), ...asked };
+  const { root, ok, url, grilling, page } = await begin({ ...returns, questions: [many, long, { ...lost, dependsOn: ['many'] }] });
+  // The first question is reopened, and a decision hangs on it: what it affects isn't part of its body.
+  for (const answer of [{ question: 'many', option: 'A' }, { question: 'lost', option: 'A' }, { question: 'many', reopen: true }]) {
+    await page.send([answer]);
+    await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send, ...(answer.reopen && { replies: [{ question: 'many', text: 'Q3 only fits with A.' }] }) });
+  }
+  const user = await openBrowser(join(root, 'profile'), url);
+  t.after(() => user.close());
+  const open = async id => {
+    await user.read(key => document.querySelector(`#list [data-key=${key}]`).click(), id);
+    await user.until(title => document.querySelector('main h2').textContent === title, { many, long, lost }[id].title);
+  };
+  const press = async () => {
+    await user.read(() => document.querySelector('main [data-key=body]').focus({ preventScroll: true }));
+    await user.press('Enter');
+  };
+
+  // By default the body is shown, and the button beside the title says what it does.
+  await open('many');
+  await user.until(() => document.querySelector('#affects')?.textContent);
+  const all = { Q: true, 'When to refund?': true, 'It takes days': true, 'Step 1 of': false, 'Comes from': false, "It doesn't depend": true, 'Deciding it helps open': true, 'These decisions depend on it': true };
+  assert.deepEqual(await bodyView(user), { expanded: 'true', beside: true, focused: false, shown: all });
+  assert.deepEqual(await user.accessible('main [data-key=body]'), { role: 'button', name: 'Show or hide the body of the question', description: undefined });
+
+  // With the keyboard, from the title: hidden, it keeps the first line, the title and what the question affects, and the focus stays on the button.
+  await user.read(() => document.querySelector('main h2').focus());
+  await user.press('Tab');
+  await user.until(() => document.activeElement.dataset.key === 'body');
+  await user.press('Enter');
+  const folded = { ...all, 'It takes days': false, "It doesn't depend": false, 'Deciding it helps open': false };
+  assert.deepEqual(await bodyView(user), { expanded: 'false', beside: true, focused: true, shown: folded });
+  await user.press(' ');
+  assert.deepEqual(await bodyView(user), { expanded: 'true', beside: true, focused: true, shown: all });
+  await user.press(' ');
+  assert.equal((await bodyView(user)).expanded, 'false');
+
+  // What the agent publishes meanwhile leaves it hidden, with the focus on the button.
+  await ok(['publish', grilling], { questions: [{ id: 'box', title: 'Is the box needed?', ...choice('A', 'Yes', 'No'), dependsOn: ['many'] }] });
+  await user.until(() => document.querySelector('#answers').textContent.includes('Is the box needed?'));
+  assert.deepEqual(await bodyView(user), { expanded: 'false', beside: true, focused: true, shown: folded });
+
+  // Each question opens with its body shown, even the one it was hidden in.
+  await open('lost');
+  assert.deepEqual(await bodyView(user).then(view => [view.expanded, view.shown['Comes from']]), ['true', true]);
+  await press();
+  assert.deepEqual(await bodyView(user).then(view => [view.expanded, view.shown['Comes from']]), ['false', false]);
+  await open('long');
+  assert.deepEqual(await bodyView(user).then(view => [view.expanded, view.shown['Step 1 of']]), ['true', true]);
+  await press();
+  await open('many');
+  assert.deepEqual((await bodyView(user)).shown, all);
+
+  // Hiding it leaves in sight the options the user is looking at, and showing it again the first of them,
+  // wherever the question is scrolled, short or long, at every size.
+  for (const [width, height] of [[1000, 600], [1400, 900], [2400, 1300]]) for (const id of ['many', 'long']) for (const where of ['top', 'middle', 'end']) {
+    const at = `${id} scrolled to its ${where} at ${width} by ${height}`;
+    await user.resize(width, height);
+    await user.until(w => innerWidth === w, width);
+    await open(id);
+    // In the middle, the fifth option is halfway down.
+    await questionView(user, where === 'top' ? 0 : where === 'end' ? 1e6 : await user.read(() => {
+      const area = document.querySelector('#asking'), box = area.getBoundingClientRect();
+      return area.scrollTop + document.querySelector('[data-option=E]').getBoundingClientRect().top - box.top - box.height / 2;
+    }));
+    const seen = await optionsSeen(user);
+    // Only at its top can the question leave no option in sight: a long one, or in a low window.
+    if (!seen.length) { assert.equal(where, 'top', at); continue; }
+    await press();
+    await questionView(user);
+    const hidden = await optionsSeen(user);
+    assert.deepEqual(seen.filter(key => !hidden.includes(key)), [], at);
+    await press();
+    await questionView(user);
+    assert.ok((await optionsSeen(user)).includes(hidden[0]), at);
+  }
 });
 
 test('in a browser, a line under the header is all that moves while the agent works, and what is locked looks so', { skip: noBrowser }, async t => {

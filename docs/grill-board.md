@@ -55,6 +55,8 @@ Each question comes with options, the one the agent recommends, its main reason 
 
 The question and its options scroll together, and the question stays pinned at the top as you go through them: all of it while it fits in half the space, or its first line and title when it is longer. What it comes from, what it helps open and the decisions that depend on it scroll away with the options.
 
+To give the options more room, the button beside the title hides the body of the question and what it comes from and helps open, and leaves its first line and title. A second press shows them again, and the options you were looking at stay in sight. Each question opens with its body shown.
+
 For each question you can:
 
 - **pick an option**, answer in your own words, or do both: with an option picked, what you write qualifies it, and the two are one answer;
