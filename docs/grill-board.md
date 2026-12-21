@@ -65,7 +65,7 @@ For each question you can:
 - **reopen** one you decided or deferred. The agent goes over the decisions that depend on it with you;
 - ask for a [prototype](#prototypes) with **Prototype**, or [take it to a grilling of its own](#taking-a-question-to-its-own-grilling) with **Split off**.
 
-Hovering over **Sketch**, **Prototype** or **Split off** says what it does in full.
+**Sketch**, **Prototype** and **Split off** say what they do in full when you hover over them, and a screen reader reads it with their name.
 
 The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are.
 

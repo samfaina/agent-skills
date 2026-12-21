@@ -4853,20 +4853,22 @@ test('in a browser, the actions on a question are named with a short verb, and s
     await user.until(title => document.querySelector('main h2').textContent === title, when.title);
     assert.deepEqual(await button('[data-key=build]'), named(words.prototype));
 
-    // What each one does hasn't changed, nor the states they lead to.
+    // What each one does hasn't changed, nor the states they lead to. Sketch asks for a drawing in the same terms, and gets one.
     await user.click('[data-key=split]');
     await shows('#next', words.willSplit);
-    await user.click('[data-key=split]');
-    await user.click('[data-key=build]');
-    await shows('#proto', words.willBuild);
-    await user.click('[data-key=undo-prototype]');
     await user.click('[data-key=draw]');
     assert.deepEqual(await user.read(() => [...document.querySelectorAll('#thread .pending')].map(p => p.textContent)), [words.asked]);
     await user.click('[data-key=send-only]');
-    const send = await ok(['wait', grilling]);
-    assert.deepEqual([send.comments.map(c => [c.question, c.text]), send.answers, send.prototypes], [[['when', words.asked]], [], []]);
-    await ok(['publish', grilling], { send: send.send, replies: [{ question: 'when', text: 'Here it is:', drawing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="200" height="100"/></svg>' }] });
+    const sketch = await ok(['wait', grilling]);
+    assert.deepEqual([sketch.comments.map(c => [c.question, c.text]), sketch.answers, sketch.splits, sketch.prototypes], [[['when', words.asked]], [], [], []]);
+    await ok(['publish', grilling], { send: sketch.send, replies: [{ question: 'when', text: 'Here it is:', drawing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="200" height="100"/></svg>' }] });
     await user.until(() => document.querySelector('#thread img')?.complete);
+    await user.click('[data-key=form]');
+    await user.click('[data-key=build]');
+    await shows('#proto', words.willBuild);
+    await user.click('.send');
+    const sent = await ok(['wait', grilling]);
+    assert.deepEqual([sent.splits.map(s => s.question), sent.prototypes.map(p => [p.question, p.build])], [['when'], [['form', true]]]);
   }
 });
 

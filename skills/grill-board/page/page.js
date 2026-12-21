@@ -374,17 +374,17 @@ const moves = q => [moveButtons(q), nextLink()];
 function movesOf(q) {
   const move = q.state === 'open' ? 'defer' : 'reopen';
   return [
-    ['open', 'deferred', 'decided'].includes(q.state) && ['move', t(move), { [move]: true }],
-    isLeft(q.state) && ['split', t('splitIt'), { split: true }, t('splitItHint')],
-    ...q.joins.map(root => [`join-${root}`, t('join', { question: `Q${question(root).number}` }), { split: true, with: root }]),
+    ['open', 'deferred', 'decided'].includes(q.state) && { key: 'move', label: t(move), move: { [move]: true } },
+    isLeft(q.state) && { key: 'split', label: t('splitIt'), hint: t('splitItHint'), move: { split: true } },
+    ...q.joins.map(root => ({ key: `join-${root}`, label: t('join', { question: `Q${question(root).number}` }), move: { split: true, with: root } })),
   ].filter(Boolean);
 }
 // The one that is prepared takes the place of the rest, with the way to take it back.
 function moveButtons(q) {
   if (q.sent || isClosed()) return null;
-  const all = movesOf(q), given = prepared[q.id], ready = all.find(([, , move]) => given && same(move, given));
-  if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), words(q, given), h('button', { class: 'link', 'data-key': ready[0], onclick: () => prepare(q.id, null) }, t('undo')));
-  return all.length ? h('span', { class: 'move' }, all.map(([key, label, move, hint]) => h('button', { class: 'link', 'data-key': key, title: hint, onclick: () => prepare(q.id, move) }, label))) : null;
+  const all = movesOf(q), given = prepared[q.id], ready = all.find(({ move }) => given && same(move, given));
+  if (ready) return h('span', { class: 'move' }, icon(moveIn(given)), words(q, given), h('button', { class: 'link', 'data-key': ready.key, onclick: () => prepare(q.id, null) }, t('undo')));
+  return all.length ? h('span', { class: 'move' }, all.map(({ key, label, hint, move }) => h('button', { class: 'link', 'data-key': key, title: hint, onclick: () => prepare(q.id, move) }, label))) : null;
 }
 
 // What goes with a question that is about to be split off.
@@ -439,7 +439,7 @@ function preparedOn(q) {
 function prototypeLine(q) {
   const version = lastVersion(q.prototype), see = version && h('button', { class: 'send-only', 'data-key': 'see-prototype', onclick: () => look(true) }, t('seePrototype', { n: version.version }));
   const given = preparedOn(q);
-  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', title: t(q.proposal ? 'buildProposedHint' : 'askPrototypeHint'), onclick: () => prepareRequest(q.id) }, t('askPrototype'));
+  const ask = () => h('button', { class: q.proposal ? 'send-only' : 'link', 'data-key': 'build', title: t(q.proposal ? 'prototypeProposedHint' : 'prototypeHint'), onclick: () => prepareRequest(q.id) }, t('prototype'));
   return [buildingLine(q), see, given, !given && answerable(q) && (hasNone(q.prototype) ? h('p', {}, q.proposal && h('span', {}, h('strong', {}, t('proposes')), ' ', q.proposal), ask())
     : !version && h('p', {}, t('askedFor'), discardButton(q)))].filter(Boolean);
 }
