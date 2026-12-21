@@ -4828,8 +4828,8 @@ test('in a browser, while the agent works a line moves under the header and a sp
   const user = await openBrowser(join(root, 'profile'), url);
   t.after(() => user.close());
   const { sees, appears, goes, text, shows, moving, spins } = eyes(user);
-  // What moves without end, each thing once.
-  const kinds = async () => [...new Set(await moving())].sort();
+  // What moves without end, each kind of thing once.
+  const whatMoves = async () => [...new Set(await moving())].sort();
   const mark = key => user.read(k => { const icon = document.querySelector(`[data-key="${k}"] [role=img]`); return [icon.ariaLabel, icon.querySelector('path').getAttribute('d')]; }, key);
   // How an option looks: its colours, its border and whether it has a padlock on screen.
   const look = key => user.read(k => {
@@ -4858,7 +4858,7 @@ test('in a browser, while the agent works a line moves under the header and a sp
   await appears('[data-option=B]');
 
   // The icon of the one the agent is on spins, in the option it was given too, and the one in the queue is still and drawn apart.
-  assert.deepEqual(await kinds(), ['icon i-working', 'progress']);
+  assert.deepEqual(await whatMoves(), ['icon i-working', 'progress']);
   assert.deepEqual([await spins('[data-key=when]'), await spins('[data-key=who]'), await spins('[data-option=B]')], [true, false, true]);
   const [on, queued] = [await mark('when'), await mark('who')];
   assert.match(on[0], /agent is on it/);
@@ -4871,7 +4871,7 @@ test('in a browser, while the agent works a line moves under the header and a sp
     await user.click(`#to-${view}`);
     await appears(`#${view}`);
     assert.equal(await sees('#progress'), true);
-    assert.deepEqual(await kinds(), ['icon i-working', 'progress']);
+    assert.deepEqual(await whatMoves(), ['icon i-working', 'progress']);
   }
   assert.deepEqual([await mark('node-when'), await mark('node-who')], [on, queued]);
   assert.deepEqual([await spins('[data-key=node-when]'), await spins('[data-key=node-who]')], [true, false]);

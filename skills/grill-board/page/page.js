@@ -137,8 +137,8 @@ function icon(name, label = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('class', `icon i-${name}`);
-  // Made again with each update, the one that spins goes on from where it was.
-  if (name === 'working') svg.style.animationDelay = `-${Date.now() % 900}ms`;
+  // Made again with each update, the one that spins goes on from where it was: each one starts as far into its turn as the page is old.
+  if (name === 'working') svg.style.animationDelay = `-${Math.round(performance.now())}ms`;
   if (label) svg.setAttribute('role', 'img'), svg.setAttribute('aria-label', label);
   else svg.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', ICONS[name]);
