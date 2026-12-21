@@ -168,11 +168,11 @@ Every question has a thread, where the user asks and comments without deciding a
 - **A reply to an answer goes with its `send`, or before it.** The board then puts the answer in the thread, before your reply, so that the user sees what you reply to. In the record it is a message with `answerIn`, the id of that send. It isn't a comment, and asks for no reply. In one you write later, say what it is about.
 - **A comment never decides its question**, not even "go with B". The question stays open: say in the reply which option that is, and that picking it and sending it decides it. Don't work from it meanwhile.
 - When a comment shows that a question is badly put, publish a corrected one that says which one it replaces, and ask in the reply to defer the old one.
-- **Drawings:** when the user asks for one, put it in `drawing`. When words fall short, such as for a flow, a layout or how parts relate, offer one in the reply and draw it once they ask. It is an SVG with `xmlns` and `viewBox`, shown as an image over white: about 400 wide, with text of 14 or more, everything inside the `viewBox`, and no scripts, links or outside files. Use single quotes for its attributes, so that they need no escaping in JSON, and write `&amp;` and `&lt;` in its texts.
+- **Drawings:** when the user asks for one, put it in `drawing`. **Sketch**, under the thread, asks for one with the comment "Sketch it for me", in the language of the board. When words fall short, such as for a flow, a layout or how parts relate, offer one in the reply and draw it once they ask. It is an SVG with `xmlns` and `viewBox`, shown as an image over white: about 400 wide, with text of 14 or more, everything inside the `viewBox`, and no scripts, links or outside files. Use single quotes for its attributes, so that they need no escaping in JSON, and write `&amp;` and `&lt;` in its texts.
 
 ### Prototypes
 
-When seeing it would settle a question better than reading about it, propose a prototype. The user can also ask for one on any open question. **Build none until a send asks for it**, in `prototypes` with `build`. A comment that agrees isn't enough: tell them to ask for it under the question.
+When seeing it would settle a question better than reading about it, propose a prototype. The user can also ask for one on any open question. **Build none until a send asks for it**, in `prototypes` with `build`. A comment that agrees isn't enough: tell them to ask for it with **Prototype**, under the question.
 
 ```json
 "prototypes": [{ "question": "return-form", "propose": "Whether it fits on one screen only shows with a real order." }]
