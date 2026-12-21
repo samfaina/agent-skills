@@ -352,9 +352,9 @@ function showBody() {
   for (const hidden of [$('question-body'), $('question-origin')]) if (hidden) hidden.hidden = !bodyShown;
   document.querySelector('[data-key=body]').setAttribute('aria-expanded', String(bodyShown));
 }
-// What the user saw of the first option in sight stays in sight, never under what is pinned of the
-// question: hidden, what follows comes up into the room it leaves; shown, the body takes as much room as that leaves it.
-// What is in sight starts right under the question, and what stays in sight gets the room to spare too.
+// What the user saw of the first option in sight, from right under what is pinned of the question,
+// stays in sight with the room to spare: hidden, what follows comes up into the room it leaves; shown,
+// the body takes as much room as that leaves it.
 function toggleBody() {
   const area = $('asking'), clear = () => area.getBoundingClientRect().top + parseFloat(getComputedStyle(area).scrollPaddingTop), end = () => area.getBoundingClientRect().bottom;
   const under = clear() - ROOM, seen = [...$('answers').children].filter(child => !child.matches('.origin')).flatMap(child => child.matches('.options') ? [...child.children] : [child])
@@ -626,7 +626,7 @@ function picture(svg) {
   const [, , width, height] = svg.match(/\sviewBox=["']([^"']*)/)[1].trim().split(/[\s,]+/).map(Number);
   const image = () => h('img', { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, alt: t('drawing'), style: `aspect-ratio:${width}/${height}` });
   const small = image(), button = h('button', { class: 'drawing', title: t('enlarge'), onclick: () => {
-    fill('drawing', image(), h('form', { method: 'dialog' }, h('button', { class: 'action' }, t('close'))));
+    fill('drawing', image(), h('form', { method: 'dialog' }, h('button', { class: 'link' }, t('close'))));
     $('drawing').setAttribute('aria-label', t('drawing'));
     $('drawing').showModal();
   } }, small);
@@ -940,26 +940,26 @@ function showLost() {
 // back from it. One comes in the place of another, so the second click of a double click
 // does nothing. One that isn't ready says why, in its name or its title, unless it is only
 // while something is being sent. It isn't disabled for the browser, which would take the focus off it.
-const endButton = (key, name, act, { look = 'action', ready = true, why = null, ...more } = {}) =>
-  h('button', { class: look, 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), ...more, onclick: e => { if (ready && e.detail < 2) act(); } }, name);
+const endButton = (key, name, act, { kind = 'action', ready = true, why = null, ...more } = {}) =>
+  h('button', { class: kind, 'data-key': key, title: !ready && why, 'aria-disabled': String(!ready), ...more, onclick: e => { if (ready && e.detail < 2) act(); } }, name);
 
 // What the user can do with the whole grilling now, with the main one last.
 function footerButtons() {
   const n = toSend(), open = inState('open').length, inReview = over === 'end';
-  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null), { look: 'link' })
-    : endButton('to-end', endName(), () => see('end'), { look: !n && !open && !isClosed() ? 'main' : 'link' });
+  const first = inReview ? endButton('leave-end', t('leaveReview'), () => see(null), { kind: 'link' })
+    : endButton('to-end', endName(), () => see('end'), { kind: !n && !open && !isClosed() ? 'main' : 'link' });
   if (board.finished) return [first, goOnButton()];
   if (board.finishing) return [first];
   const toPause = inReview && !board.paused && endButton('pause', t('pause'), pause);
-  if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { look: 'main', ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
+  if (n || (open && !inReview)) return [first, toPause, endButton('send', board.connected ? t('sendAll') : away(), () => send(), { kind: 'main', ready: canSend() && n > 0, why: n ? null : t('nothingToSend') })];
   if (!inReview) return [first];
-  return [first, toPause, endButton('finish', !board.connected ? away() : finishName(open), askToFinish, { look: 'main', ready: canFinish(), why: beforeFinish() })];
+  return [first, toPause, endButton('finish', !board.connected ? away() : finishName(open), askToFinish, { kind: 'main', ready: canFinish(), why: beforeFinish() })];
 }
 // Going on needs an agent. Without one, the button says so and can still be pressed: it
 // sends nothing, and says beside it how to bring one back instead of doing nothing.
 function goOnButton() {
-  if (board.connected) return endButton('go-on', t('goOn'), () => end({ reopen: true }), { look: 'main', ready: !sending && !board.reopening, why: t('goingOn') });
-  return endButton('go-on', t('goOnWithAgent'), () => setHowToGoOn(!howToGoOn), { look: 'main', 'aria-expanded': String(howToGoOn), 'aria-controls': 'go-on-how' });
+  if (board.connected) return endButton('go-on', t('goOn'), () => end({ reopen: true }), { kind: 'main', ready: !sending && !board.reopening, why: t('goingOn') });
+  return endButton('go-on', t('goOnWithAgent'), () => setHowToGoOn(!howToGoOn), { kind: 'main', 'aria-expanded': String(howToGoOn), 'aria-controls': 'go-on-how' });
 }
 function setHowToGoOn(on) {
   howToGoOn = on;

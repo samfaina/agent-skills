@@ -73,7 +73,7 @@ What does something and what only takes you somewhere look different, and each k
 - An **action**, a quieter box, changes something or prepares it for the send, such as **Defer**, **Split off**, **Prototype**, **Sketch**, **Approve** or **Axes**.
 - A **link**, underlined, only takes you somewhere or shows something: another question, the decisions or the dependencies, a version of a prototype, a new reply.
 
-A button you can't use yet is greyed out the same way whatever its kind, and still says why where it did.
+A button you can't use yet is greyed out the same way whatever its kind, and still says why where it did. The questions in the list, the options, the cards of the decisions, the dependencies and the review, the choice of a variant and the crosses keep looks of their own.
 
 The box you write in says whether the text is an answer of your own, a nuance to the option you picked, or what you want to see in a [prototype](#prototypes) you are asking for. It is kept as you type. **Done, next**, or Ctrl+Enter (Cmd+Enter on a Mac) in the box, takes you to the next question without an answer. With none left the button says only **Done**, and you stay where you are. To go to the next question without answering this one, **Next →**, at the end of the line under the question, takes you to the same question. It is a link, since it only takes you there. The list already shows which one it is, so its title is only in its tooltip, and a screen reader reads it with its name. With none left there is no **Next →**.
 

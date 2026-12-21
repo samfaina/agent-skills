@@ -37,7 +37,7 @@ body.list-hidden{grid-template-columns:0px minmax(0,1fr) var(--thread)}
 .p-key{background:var(--key-soft);color:var(--key)}.p-taste{background:var(--taste-soft);color:var(--taste)}.p-minor{border-color:var(--line-strong);color:var(--muted);font-weight:400}
 
 header{position:relative;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:28px;padding:0 22px;border-bottom:1px solid var(--line)}
-#toggle{flex:none;padding:6px;margin-inline:-6px -16px;border-radius:4px;color:var(--muted)}#toggle:hover{background:var(--hover)}.to-view{flex:none;display:flex;gap:8px;align-items:center;font-size:15px}.to-view[hidden]{display:none}.to-view[aria-expanded=true]{color:var(--accent);text-decoration-color:currentColor}:is(#to-brief,#to-decisions){margin-inline-end:-8px}#to-decisions small{color:var(--muted);font-variant-numeric:tabular-nums}h1{margin-inline-end:auto}
+#toggle{flex:none;padding:6px;margin-inline:-6px -16px;border-radius:4px;color:var(--muted)}#toggle:hover{background:var(--hover)}.to-view{flex:none;display:flex;gap:8px;align-items:center;font-size:15px}.to-view[hidden]{display:none}.to-view[aria-expanded=true]{color:var(--accent)}:is(#to-brief,#to-decisions){margin-inline-end:-8px}#to-decisions small{color:var(--muted);font-variant-numeric:tabular-nums}h1{margin-inline-end:auto}
 #agent{flex:0 1 auto;display:flex;gap:10px;min-width:0;max-width:55%;font-size:14px;color:var(--muted)}:is(#status,#doing){min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#status:has(+#doing:not(:empty)){flex:none}:is(#doing,.clock):empty{display:none}.clock{font-variant-numeric:tabular-nums}
 /* The settings of the board. Their names stay whole, and the axes that are coming give way first. */
 #settings{flex:0 1 auto;display:flex;align-items:center;gap:6px 16px;min-width:0;font-size:14px;color:var(--muted)}#settings[hidden],#edit-axes[hidden]{display:none}
@@ -204,7 +204,7 @@ footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}foo
 .row>:first-child{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;font-size:14px;color:var(--muted)}.row>:first-child:hover strong{color:var(--accent)}
 .row strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
 dialog{width:470px;padding:20px 22px;background:var(--bg);color:var(--text);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}dialog::backdrop{background:#0005}
-dialog form{display:grid;gap:12px}dialog h2{font-size:16px;font-weight:600}dialog p{font-size:14px;color:var(--muted)}dialog form>.action{justify-self:end}dialog form>div{display:flex;justify-content:flex-end;align-items:center;gap:20px}
+dialog form{display:grid;gap:12px}dialog h2{font-size:16px;font-weight:600}dialog p{font-size:14px;color:var(--muted)}dialog form>button{justify-self:end}dialog form>div{display:flex;justify-content:flex-end;align-items:center;gap:20px}
 #unwritten ul{margin:0;padding-inline-start:20px;font-size:14px;overflow-wrap:anywhere}
 .undo{padding:6px;border-radius:4px}.undo:hover{background:var(--hover)}
 /* Beside the state it takes back, a cross makes its line no taller than its words. */

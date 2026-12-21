@@ -2770,7 +2770,7 @@ test('in a browser, the user discusses a question in its thread, sends it alone 
   assert.deepEqual(await drawn('#thread img'), [true, 2]);
   await user.click('.drawing');
   assert.deepEqual(await drawn('dialog[open] img'), [true, 2]);
-  await user.click('#drawing .action');
+  await user.click('#drawing .link');
   assert.equal(await user.read(() => window.acted), undefined);
   await user.click('[data-key=who]');
   await shows('#thread', "The drawing can't be shown");
@@ -4235,7 +4235,7 @@ test('in a browser, the user says that an answer is done and goes to the next qu
   assert.deepEqual(page.board.questions.map(q => q.sent), [null, null, null, null]);
 });
 
-test('in a browser, the way to the next question is a short button that names it only in its tooltip, apart from Done, next, and the actions under a question fit on one line, in English and Spanish', { skip: noBrowser }, async t => {
+test('in a browser, the way to the next question is a short link that names it only in its tooltip, apart from Done, next, and the actions under a question fit on one line, in English and Spanish', { skip: noBrowser }, async t => {
   const said = {
     en: { next: 'Next', named: 'Next:', doneNext: 'Done, next', willSplit: 'To be taken to a grilling of its own' },
     es: { next: 'Siguiente', named: 'Siguiente:', doneNext: 'Listo, siguiente', willSplit: 'Se llevará a su propio grilling' },
@@ -5097,17 +5097,11 @@ test('in a browser, the cross that takes back what is prepared is named in the l
 // grilling on, an action changes something or prepares it for the send, and a link only takes the user somewhere or shows something.
 const KINDS = {
   main: ['done', 'send-only', 'accept', 'send', 'finish', 'see-them', 'Use these', 'Use this'],
-  action: ['edit-axes', 'move', 'split', 'build', 'draw', 'add', 'discard-prototype', 'approve-scan', 'discard-scan', 'correct-refund', 'ask-abroad', 'pause', 'finish-anyway', 'Cancel', 'Close', 'Copy'],
-  link: ['next', 'see-prototype', 'see-version', 'close-prototype', 'back', 'leave-graph', 'to-end', 'leave-end', 'see-adrs', 'new-reply', 'review'],
+  action: ['edit-axes', 'move', 'split', 'build', 'draw', 'add', 'discard-prototype', 'approve-scan', 'discard-scan', 'correct-refund', 'ask-abroad', 'pause', 'finish-anyway', 'Cancel', 'Copy'],
+  link: ['next', 'see-prototype', 'see-version', 'close-prototype', 'back', 'leave-graph', 'to-end', 'leave-end', 'see-adrs', 'new-reply', 'review', 'Close'],
 };
 // Another question and the views in the header are links too.
 const kindOf = key => /^to-(?!end$)/.test(key) ? 'link' : Object.keys(KINDS).find(kind => KINDS[kind].includes(key));
-// How the page sees colours: their contrast, and the colour under an element.
-const COLORS = `
-  const channels = c => { const n = c.match(/[\\d.]+/g).map(Number); return c.startsWith('color(') ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3); };
-  const light = c => { const [r, g, b] = channels(c).map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-  const ground = e => { for (; e; e = e.parentElement) { const bg = getComputedStyle(e).backgroundColor; if (!/^rgba\\(.*, 0\\)$/.test(bg)) return bg; } return 'rgb(255, 255, 255)'; };`;
 // What every control in words looks like in an area, in the light theme and in the dark one. List items, options, cards,
 // nodes, the choices of a variant and the crosses have looks of their own.
 function controlsIn(user) {
@@ -5170,12 +5164,16 @@ test('in a browser, every control in words is a main button, an action or a link
   await survey('#actions', 'aside', '#footer');
 
   // Hovered, or focused with the keyboard, each kind shows it, with enough contrast in both themes.
-  const state = key => user.read((k, colors) => {
-    const contrast = new Function(`${colors} return { contrast, ground };`)(), e = document.querySelector(`[data-key="${k}"]`), s = getComputedStyle(e);
-    const { contrast: ratio, ground } = contrast;
+  const state = key => user.read(k => {
+    // The contrast of two colours, and the colour under an element.
+    const channels = c => { const n = c.match(/[\d.]+/g).map(Number); return c.startsWith('color(') ? n.slice(0, 3).map(v => v * 255) : n.slice(0, 3); };
+    const light = c => { const [r, g, b] = channels(c).map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const ground = e => { for (; e; e = e.parentElement) { const bg = getComputedStyle(e).backgroundColor; if (!/^rgba\(.*, 0\)$/.test(bg)) return bg; } return 'rgb(255, 255, 255)'; };
+    const e = document.querySelector(`[data-key="${k}"]`), s = getComputedStyle(e);
     return { look: [s.textDecorationLine, s.textDecorationColor, s.backgroundColor, s.boxShadow, s.color].join(' | '), text: ratio(s.color, ground(e)),
       focused: e.matches(':focus-visible'), outline: s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 2 ? ratio(s.outlineColor, ground(e.parentElement)) : 0 };
-  }, key, COLORS);
+  }, key);
   for (const scheme of ['light', 'dark']) {
     await user.scheme(scheme);
     for (const key of ['send-only', 'draw', 'next']) {
