@@ -177,6 +177,7 @@
   "seeThem": "See them",
   "unwritten": "ADRs left unwritten: {n}",
   "unwrittenHint": "You haven't approved or discarded them. If you finish now, they aren't written, and to answer them you will have to go on with the grilling.",
+  "unwrittenOnHold": "On hold until their question is decided again, so they can't be approved now:",
   "unsentFirst": "Prepared and not sent: {n}. Send it or undo it before you finish.",
   "handledFirst": "To finish, wait until the agent has handled what you sent.",
   "assumptions": "Taken as given by the agent, without asking you",

@@ -127,8 +127,8 @@ function checkTexts(language, texts) {
   onlyFields('texts', texts, Object.keys(english));
   const wrong = Object.entries(english).filter(([key, text]) => key in texts || !shipped)
     .map(([key, text]) => [key, (text.match(/\{\w+\}/g) ?? []).filter(gap => !texts[key]?.includes?.(gap)).join(', ')])
-    .filter(([key, gap]) => !isText(texts[key]) || gap);
-  if (wrong.length) refuse(`The page's texts in "${language}" need a translation of texts/en.json in "texts". Missing or wrong: ${wrong.map(([key, gap]) => key + (gap && ` (with ${gap})`)).join(', ')}.`);
+    .filter(([key, gaps]) => !isText(texts[key]) || gaps);
+  if (wrong.length) refuse(`The page's texts in "${language}" need a translation of texts/en.json in "texts". Missing or wrong: ${wrong.map(([key, gaps]) => key + (gaps && ` (with ${gaps})`)).join(', ')}.`);
 }
 
 // ── What the user sends ── The only way to decide a question, and to defer it,

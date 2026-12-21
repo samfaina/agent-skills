@@ -85,10 +85,11 @@ const isAllSent = () => !isClosed() && !board.questions.some(answerable) && (boa
 const canBeDecided = q => q.sent ? isAnswer(q.sent) : q.state === 'decided' || (q.state === 'foreseen' && q.dependsOn.map(question).every(canBeDecided));
 const isWriting = () => Boolean(inBox(selected).text) || document.activeElement === $('comment');
 const withNewReply = questions => inOrder(questions.filter(q => q.newReply));
-// The ADRs the user hasn't answered: the ones they can approve now or, with `onHold`, the
-// ones that wait for their question to be decided again. Finishing leaves both unwritten.
-const unanswered = (onHold = false) => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && a.onHold === onHold && !a.sent && !verdicts[a.id]);
-const adrsToAnswer = () => unanswered();
+// The ADRs the user hasn't answered, which finishing leaves unwritten: the ones they can
+// approve now, and the ones on hold until their question is decided again.
+const unanswered = () => board.adrs.filter(a => !isClosed() && a.state === 'proposed' && !a.sent && !verdicts[a.id]);
+const adrsToAnswer = () => unanswered().filter(a => !a.onHold);
+const adrsOnHold = () => unanswered().filter(a => a.onHold);
 // Deferring, reopening and splitting off are prepared and sent like an answer, and so is asking for a prototype or discarding it.
 const moveIn = answer => answer?.defer ? 'willDefer' : answer?.reopen ? 'willReopen' : answer?.split ? 'willSplit' : answer?.build ? 'willBuild' : answer?.discard ? 'willDiscardPrototype' : null;
 const words = (q, answer) => answer.with ? t('willJoin', { question: `Q${question(answer.with).number}` }) : moveIn(answer) ? t(moveIn(answer)) : inWords(q, answer);
@@ -597,11 +598,11 @@ function ending() {
   const open = inState('open').length, key = inState('open').filter(q => q.importance === 'key').length, first = beforeFinish();
   if (board.finished) return h('div', { class: 'ending' }, h('p', {}, t(inState('split').length ? 'finishedSplit' : 'finishedWhy')), h('p', {}, t('goOnHint')), !board.connected && resumeCommand());
   if (board.finishing) return h('div', { class: 'ending' }, h('p', {}, icon(board.finishing), t(board.finishing)));
-  const adrs = (name, onHold) => unanswered(onHold).length > 0 && h('p', { class: 'warning' }, h('span', {}, t(name, { n: unanswered(onHold).length })), seeThem(`see-${name}`));
+  const adrs = (key, name, { length: n }) => n > 0 && h('p', { class: 'warning' }, h('span', {}, t(name, { n })), seeThem(key));
   return h('div', { class: 'ending' },
     h('p', {}, open ? t(board.paused ? 'openPaused' : 'openNow', { n: open }) : t('nothingOpen')),
     key > 0 && h('p', { class: 'warning' }, t('keyOpen', { n: key })),
-    adrs('adrsUnanswered', false), adrs('adrsOnHold', true),
+    adrs('see-adrs', 'adrsUnanswered', adrsToAnswer()), adrs('see-held', 'adrsOnHold', adrsOnHold()),
     first && h('p', { class: 'warning' }, first));
 }
 // What takes the user to the ADRs they haven't approved, further down in the review.
@@ -849,25 +850,25 @@ function askToFinish() {
   $('unwritten').showModal();
 }
 // It changes with the board while it is open, and goes once there is nothing to ask or finishing has to wait.
+// It counts all that finishing leaves unwritten, with the ones on hold apart.
 function showUnwritten() {
-  const adrs = adrsToAnswer(), name = t('unwritten', { n: adrs.length });
+  const adrs = adrsToAnswer(), held = adrsOnHold(), name = t('unwritten', { n: adrs.length + held.length });
   if (!adrs.length || !canFinish()) return $('unwritten').close();
+  const titles = some => h('ul', {}, some.map(a => h('li', {}, a.title)));
   // The second click of a double click lands on the backdrop, or on what finishes if the dialog is there.
-  const unlessAgain = act => e => { if (e.detail < 2) act(); };
-  fill('unwritten', h('h2', {}, name), h('p', {}, t('unwrittenHint')), h('ul', {}, adrs.map(a => h('li', {}, a.title))),
-    h('div', {}, h('button', { class: 'other', 'data-key': 'finish-anyway', onclick: unlessAgain(() => leaveUnwritten('finish')) }, t('finishAnyway')),
-      h('button', { class: 'send', 'data-key': 'see-them', autofocus: true, onclick: () => leaveUnwritten('see') }, t('seeThem'))));
+  fill('unwritten', h('form', { method: 'dialog' }, h('h2', {}, name), h('p', {}, t('unwrittenHint')), titles(adrs), held.length > 0 && [h('p', {}, t('unwrittenOnHold')), titles(held)],
+    h('div', {}, h('button', { class: 'other', value: 'finish', 'data-key': 'finish-anyway', onclick: e => { if (e.detail > 1) e.preventDefault(); } }, t('finishAnyway')),
+      h('button', { class: 'send', value: 'see', 'data-key': 'see-them', autofocus: true }, t('seeThem')))));
   $('unwritten').setAttribute('aria-label', name);
 }
-function leaveUnwritten(choice) {
-  $('unwritten').close(choice);
-  if (choice === 'see') return toUnapproved();
-  // As if Finish itself finished, so that the focus goes where it would. Not if it can't any more.
-  $('footer').querySelector('[data-key=finish]')?.focus();
-  if (canFinish()) end({ finish: true });
-}
-// Closed any other way, it goes back to the review, on Finish, which stays while something is on its way.
-$('unwritten').addEventListener('close', () => { if (!$('unwritten').returnValue) ($('footer').querySelector('[data-key=finish]') ?? firstEnd()).focus(); });
+// Closed with Escape, or by the board, it goes back to the review, on Finish, which stays while
+// something is on its way. Finishing anyway leaves it there, as if Finish itself finished,
+// so that the focus goes where it would, unless finishing can't be done any more.
+$('unwritten').addEventListener('close', () => {
+  if ($('unwritten').returnValue === 'see') return toUnapproved();
+  ($('footer').querySelector('[data-key=finish]') ?? firstEnd()).focus();
+  if ($('unwritten').returnValue === 'finish' && canFinish()) end({ finish: true });
+});
 
 function showSend() {
   showDecisions();

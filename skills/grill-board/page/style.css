@@ -187,7 +187,7 @@ footer>:first-child{margin-inline-end:auto;font-size:14px;color:var(--muted)}foo
 .row strong{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
 dialog{width:470px;padding:20px 22px;background:var(--bg);color:var(--text);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0004}dialog::backdrop{background:#0005}
 dialog form{display:grid;gap:12px}dialog h2{font-size:16px;font-weight:600}dialog p{font-size:14px;color:var(--muted)}dialog form>.link{justify-self:end}dialog form>div{display:flex;justify-content:flex-end;align-items:center;gap:20px}
-#unwritten[open]{display:grid;gap:12px}#unwritten ul{margin:0;padding-inline-start:20px;font-size:14px;overflow-wrap:anywhere}#unwritten>div{display:flex;justify-content:flex-end;gap:10px}
+#unwritten ul{margin:0;padding-inline-start:20px;font-size:14px;overflow-wrap:anywhere}
 .undo{padding:6px;border-radius:4px}.undo:hover{background:var(--hover)}
 
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}

@@ -177,6 +177,7 @@
   "seeThem": "Verlos",
   "unwritten": "ADR que quedan sin escribir: {n}",
   "unwrittenHint": "No los has aprobado ni descartado. Si terminas ahora, no se escriben, y para responderlos tendrás que seguir con este grilling.",
+  "unwrittenOnHold": "En espera hasta que su pregunta se vuelva a decidir, así que ahora no se pueden aprobar:",
   "unsentFirst": "Preparado y sin enviar: {n}. Envíalo o deshazlo antes de terminar.",
   "handledFirst": "Para terminar, espera a que el agente haya atendido lo que has enviado.",
   "assumptions": "Lo que el agente ha dado por hecho, sin preguntarte",

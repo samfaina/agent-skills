@@ -3575,16 +3575,18 @@ test("in a browser, the review warns about the ADRs the user hasn't answered, an
   const focused = () => user.read(() => document.activeElement.dataset.key ?? document.activeElement.id);
   const inView = () => user.until(() => { const { top } = document.querySelector('#unapproved').getBoundingClientRect(); return top >= 0 && top < innerHeight / 2; });
   await user.read(() => document.querySelector('#decisions').scrollTo(0, 0));
-  await user.click('[data-key=see-adrsUnanswered]');
+  await user.click('[data-key=see-adrs]');
   await inView();
   assert.equal(await focused(), 'unapproved');
 
-  // Finishing with them asks first: how many, which ones, with the focus on what takes the user to them.
+  // Finishing with them asks first: how many, which ones, with the one on hold apart, and the focus on what takes the user to them.
   await user.click('[data-key=finish]');
   await appears('#unwritten');
   assert.equal(await focused(), 'see-them');
-  assert.equal(await text('#unwritten h2'), 'ADRs left unwritten: 1');
-  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#unwritten li')].map(li => li.textContent)), [scan.title]);
+  assert.equal(await text('#unwritten h2'), 'ADRs left unwritten: 2');
+  assert.deepEqual(await user.read(() => [...document.querySelectorAll('#unwritten :is(p, li)')].map(e => e.textContent)), [
+    "You haven't approved or discarded them. If you finish now, they aren't written, and to answer them you will have to go on with the grilling.", scan.title,
+    "On hold until their question is decided again, so they can't be approved now:", names.title]);
   assert.deepEqual(await user.read(() => [...document.querySelectorAll('#unwritten button')].map(b => b.textContent)), ['Finish anyway', 'See them']);
   // Escape goes back to the review without finishing, with the focus on Finish.
   await user.press('Escape');
@@ -3611,7 +3613,7 @@ test("in a browser, the review warns about the ADRs the user hasn't answered, an
   await user.click('[data-key=finish]');
   await appears('#unwritten');
   await ok(['publish', grilling], { adrs: [{ ...scan, id: 'third', title: 'A third one' }] });
-  await user.until(() => document.querySelector('#unwritten h2').textContent === 'ADRs left unwritten: 2');
+  await user.until(() => document.querySelector('#unwritten h2').textContent === 'ADRs left unwritten: 3');
   assert.equal(await focused(), 'see-them');
   await page.give({ adrs: [discard('third')] });
   await goes('#unwritten');
