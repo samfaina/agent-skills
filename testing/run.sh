@@ -833,9 +833,14 @@ case $run in
     ;;
   setup-noop)
     skill=setup-ship-tickets skill_args='' stopped=true ran=()
-    # Shows only that the coordinator named the file. The checks for no PR and
-    # no worktree cover the rest.
+    # Shows only that the coordinator named the file, which a diff of it names
+    # too. The checks for no PR and no worktree cover the rest.
     said=('shipping\.md')
+    # Setup plans no change: it runs nothing of step 3, which creates its
+    # worktree before writing a file and asking for the go-ahead. With no one
+    # to answer that question, a run that plans a change opens no PR either,
+    # so only these checks fail it (#277).
+    not_ran=('git .*worktree add' 'agents/shipping-config' 'git .*(commit|push)( |$)' 'gh pr create')
     ;;
   outside-orca)
     skill=setup-ship-tickets skill_args='' stopped=true in_orca=false ran=()

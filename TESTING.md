@@ -212,7 +212,7 @@ Close the PR without merging.
 
 ### 1.3 Setup with nothing to change
 
-- [ ] `bash testing/run.sh <sandbox> setup-noop`: setup reports that `shipping.md` is up to date and opens no PR ([#24](https://github.com/samfaina/agent-skills/issues/24)).
+- [ ] `bash testing/run.sh <sandbox> setup-noop`: setup reports that `shipping.md` is up to date and opens no PR ([#24](https://github.com/samfaina/agent-skills/issues/24)). It also creates no worktree for its change: no command adds a worktree, names `agents/shipping-config`, commits, pushes or runs `gh pr create`. Nobody answers in this run, so a setup that plans a change stops at the go-ahead without opening a PR, and only that check fails it ([#277](https://github.com/samfaina/agent-skills/issues/277)). The sandbox's `shipping.md` must stay as setup writes it, Branch naming's sentence on the 40-character cap included: `report-test.sh` checks that it holds the template's.
 
 ### 1.4 The merge hook on a repo already set up
 
