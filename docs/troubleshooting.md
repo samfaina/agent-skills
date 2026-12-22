@@ -83,7 +83,9 @@ The PR's checks were green, but the push runs of its merge commit failed on a jo
 
 ## The base branch is red, but no job failed
 
-A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The run itself can end `failure` or `cancelled`, as when GitHub cancels a job that outlasts its timeout, and the loop counts both as red. A run cancelled because a newer push to the base branch replaced it, as `concurrency` with `cancel-in-progress` does, doesn't count at all. The loop then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns them once, as any failed job, and doesn't guess whether GitHub or the code is at fault: a cancelled job that passes on the rerun is a flaky job, and one cancelled again is a check that didn't run, so you decide.
+A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The run itself can end `failure` or `cancelled`, as when GitHub cancels a job that outlasts its timeout, and the loop counts both as red. It then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns them once, as any failed job, and doesn't guess whether GitHub or the code is at fault: a cancelled job that passes on the rerun is a flaky job, and one cancelled again is a check that didn't run, so you decide.
+
+A run that a newer push to the base branch cancelled, as `concurrency` with `cancel-in-progress` does, doesn't count at all. The loop leaves it out only when GitHub shows that the newer push cancelled it: the run has no jobs, or one of its jobs has an annotation that starts with `Canceling since a higher priority waiting request`. Any other cancelled run is red, even when a newer push came after it, such as one that a timeout or a person cancelled, or one whose annotations the loop can't read.
 
 ## A Base CI job was flaky
 
