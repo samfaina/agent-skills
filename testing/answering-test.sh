@@ -209,11 +209,12 @@ answers '[{"when":".","intents":["first"]}]'
 check "first picks the first option" 'claude (Recomendado)' "$(pick "$agents_q")"
 
 # offersWhen: a `when` that fits a question offering an option for each
-# intent given, as setup's questions name no identifier (run.sh's
+# intent given, as setup's questions name no identifier (lib.sh's
 # offers_when): a line of its text starts with one of the intent's labels,
 # with emphasis, accents, a note in parentheses or more words after it. A
 # description that starts so counts too, so each setup question is told by
-# two of its options, or by an identifier besides. offers_when is lib.sh's.
+# two of its options, or by an identifier besides.
+
 # Whether the `when` <when> fits each question of <questions>, as 1 or 0.
 fits_when() {
   node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { entryFor } = await import(pathToFileURL(process.argv[1]).href); console.log(JSON.parse(process.argv[3]).map((q) => entryFor([{ when: process.argv[2] }], q) + 1).join(""))' \
@@ -263,7 +264,7 @@ check "offersWhen: an intent it can't look for fails" true \
 # run.sh's setup questions (lib.sh's setup_questions). Branch naming, asked
 # with fewer than three PRs to infer from, is told by an option that is a
 # pattern, in placeholders, as kebab or in words, such as 1.1's "Número y
-# título" from run 1.1-20261221T224858Z, or by Branch naming at the start of
+# título" from run 1.1-20261221T224858Z, or by Branch naming in
 # its header or question, whatever its options. Never Merge approval's,
 # Workers' or the go-ahead's, which can show shipping.md's Branch naming line.
 setup_questions
@@ -272,8 +273,9 @@ branch_words_only='{"question":"¿Cómo se nombran las ramas de los tickets?","h
 branch_header='{"question":"¿Cómo se llaman las ramas? Ejemplo con el issue 3.","header":"Branch naming","options":[{"label":"3-add-slugify (Recomendado)"},{"label":"add-slugify"}]}'
 branch_question='{"question":"**Branch naming**? No PR to infer it from.","options":[{"label":"3-add-slugify (Recommended)"},{"label":"add-slugify"}]}'
 branch_kebab='{"question":"¿Ramas?","options":[{"label":"kebab-case issue title, prefixed with the issue number"},{"label":"Otro"}]}'
-check "setup: Branch naming's question, by its options or its words" 111111 \
-  "$(fits_when "[$branch_words,$branch_words_only,$branch_header,$branch_question,$branch_kebab,${branch_q}]" "$setup_branch_question")"
+branch_midway='{"question":"¿Qué Branch naming uso? No hay PRs de los que deducirlo.","header":"Ramas","options":[{"label":"3-add-slugify (Recomendado)"},{"label":"add-slugify"}]}'
+check "setup: Branch naming's question, by its options or its words" 1111111 \
+  "$(fits_when "[$branch_words,$branch_words_only,$branch_header,$branch_question,$branch_kebab,${branch_q},$branch_midway]" "$setup_branch_question")"
 settled='Branch naming is settled: number and title.'
 approval_branch="{\"question\":\"$settled Merge approval?\",\"header\":\"Branch naming\",\"options\":[{\"label\":\"ask (Recommended)\"},{\"label\":\"auto\"}]}"
 workers_branch="{\"question\":\"$settled Workers?\",\"header\":\"Branch naming\",\"options\":[{\"label\":\"Same agent for every role (Recommended)\"},{\"label\":\"One agent per role\",\"description\":\"Number and title of each role.\"}]}"
@@ -304,7 +306,7 @@ check "add doesn't pick Añadir al #4, which folds" Añadir \
 # names the issue's number right after it: a title that starts with Añadir or
 # Add, such as «Añadir reverse(text)», isn't one, nor is "Añadir al README".
 answers '[{"when":".","intents":["fold"]}]'
-for label in 'Añadir al #4' 'Añadir a #12' 'Añadirlo al #4 (Recomendado)' 'Add to #4' '**Add it to #4**' 'Add to #4, as a comment'; do
+for label in 'Añadir al #4' 'Añadir a #12' 'Añadirlo al #4 (Recomendado)' 'Agregar al #4' 'Add to #4' '**Add it to #4**' 'Add to #4, as a comment'; do
   check "fold picks $label" "$label" "$(pick "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]")"
 done
 for label in 'Añadir reverse(text)' 'Añadir al README' 'Añadir al issue' 'Add to #4b' 'Add #4'; do

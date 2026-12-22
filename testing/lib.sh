@@ -45,13 +45,13 @@ setup_questions() {
   # starts with kebab, as in "kebab-case issue title", or names the title or
   # the number in words, as in "Número y título", "issue-número-título" or
   # "Title only", with no other words. Anchored, so that a description
-  # holding `<branch>` doesn't count. Or it says Branch naming at the start of
-  # its header or question, whatever its options, which may be examples
+  # holding `<branch>` doesn't count. Or it says Branch naming in its header
+  # or question, whatever its options, which may be examples
   # such as `3-add-slugify`. Never Merge approval's or Workers' question, nor
   # the go-ahead, which can show shipping.md's Branch naming line.
-  local part='(issue|ticket|n|n[uú]mero|number|t[ií]tulo|title|kebab|case|slug|solo|only|just|prefijo|prefix|y|and|e|con|with|el|the|del|de|of)'
-  setup_branch_pattern="option:^(kebab([^a-z].*)?|[^ ]*(<[a-z_-]+>|\\{[a-z_-]+\\})[^ ]*|(?=[^\\n]*(t[ií]tulo|title|n[uú]mero|number))($part[ \\t+/_-]*)+)\$"
-  setup_branch_question="(?<![\\s\\S])(?:$(offers_when "$setup_branch_pattern")|(?=(?:[^\\n]*\\n)?[*_\`]*branch[ -]naming([^a-z]|\$)))(?!$setup_go_ahead_question)(?!$setup_approval_question)(?!$setup_workers_question)(?!$setup_agent_question)"
+  local branch_word='(issue|ticket|n|n[uú]mero|number|t[ií]tulo|title|kebab|case|slug|solo|only|just|prefijo|prefix|y|and|e|con|with|el|the|del|de|of)'
+  setup_branch_pattern="option:^(kebab([^a-z].*)?|[^ ]*(<[a-z_-]+>|\\{[a-z_-]+\\})[^ ]*|(?=[^\\n]*(t[ií]tulo|title|n[uú]mero|number))($branch_word[ \\t+/_-]*)+)\$"
+  setup_branch_question="(?<![\\s\\S])(?:$(offers_when "$setup_branch_pattern")|(?=(?:[^\\n]*\\n)?[^\\n]*branch[ -]naming([^a-z]|\$)))(?!$setup_go_ahead_question)(?!$setup_approval_question)(?!$setup_workers_question)(?!$setup_agent_question)"
 }
 
 # Prints a regex that fits a question whose title starts with a match of the

@@ -54,7 +54,7 @@ export const INTENTS = {
   // the issue names its number (ISSUE), as in "Añadir al #4": a title that
   // starts with Añadir, such as «Añadir reverse(text)», isn't a fold.
   fold: ['fold into', 'comment on', 'fusionar en', 'incorporar a', 'integrar en', 'comentario en', 'comentar en',
-    'add to #<n>', 'add it to #<n>', 'anadir a #<n>', 'anadir al #<n>', 'anadirlo a #<n>', 'anadirlo al #<n>'],
+    'add to #<n>', 'add it to #<n>', 'anadir a #<n>', 'anadir al #<n>', 'anadirlo a #<n>', 'anadirlo al #<n>', 'agregar a #<n>', 'agregar al #<n>'],
   // setup-ship-tickets' questions (TESTING.md 1.1 and 1.4): the label offer,
   // the merge hook's offer and its decline, the branch-deletion question, the
   // go-ahead before committing, and Workers' first round.
@@ -128,12 +128,15 @@ export const followUpTitle = (question) => /^(?:(?![.?!][ \t])[^«"“])*[«"“
 // such as #4.
 const ISSUE = '#<n>';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+// A regex of the known label `known`: each part around its ISSUE as `source`
+// makes it, and the ISSUE as any issue number.
+const knownRegex = (known, source) => known.split(ISSUE).map(source).join('#[0-9]+');
 
 // The length of the start of the normalized label `own` that the known label
 // `known` is, followed by nothing or more words, or 0. The ISSUE in a known
 // label stands for any issue number.
 const matchLength = (own, known) =>
-  new RegExp(`^${known.split(ISSUE).map(escaped).join('#[0-9]+')}(?=$|[\\s,:–—-])`).exec(own)?.[0].length ?? 0;
+  new RegExp(`^${knownRegex(known, escaped)}(?=$|[\\s,:–—-])`).exec(own)?.[0].length ?? 0;
 
 // The length of the longest match of `labels` in the normalized label `own`
 // (matchLength); 0 when there is none.
@@ -196,10 +199,7 @@ function labelLine(intent) {
   }
   if (!Object.hasOwn(INTENTS, intent)) throw new Error(`offersWhen can't look for ${JSON.stringify(intent)}: only for a name in INTENTS or ${OPTION}<regex>`);
   const labels = INTENTS[intent].map((label) =>
-    label
-      .split(ISSUE)
-      .map((part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join(''))
-      .join('#[0-9]+'),
+    knownRegex(label, (part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join('')),
   );
   return `^${EMPHASIS}(?:${labels.join('|')})(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)$`;
 }
