@@ -291,15 +291,18 @@ go_ahead_branch='{"question":"Commit this shipping.md and open the PR?\n\n**Bran
 check "setup: not Branch naming's question, Merge approval's, Workers' rounds or the go-ahead, though they say Branch naming" 0000000 \
   "$(fits_when "[${approval_q:1:${#approval_q}-2},$approval_es,$approval_branch,$workers_branch,$agent_branch,${agents_q:1:${#agents_q}-2},$go_ahead_branch]" "$setup_branch_question")"
 # Workers' first round, as run 1.1-20261222T091200Z asked it, and with nothing
-# but its options and header to tell it by. A line of another question that
-# starts with "El mismo" or "The same" doesn't make it Workers'.
+# but its options and header to tell it by. A line that starts with "El mismo"
+# or "The same" doesn't make a question that names no agent, worker or role
+# Workers', though it says ready-for-agent or docs/agents/shipping.md.
 workers_mismo='{"question":"¿Todos los roles de worker (implement, PR y fix) usan el mismo agente de Orca o cada uno el suyo?","header":"Workers","options":[{"label":"El mismo (Recommended)"},{"label":"Uno por rol"}]}'
 workers_same='{"question":"Which one?","header":"Workers","options":[{"label":"The same (Recommended)"},{"label":"One per role"}]}'
 branch_mismo='{"question":"¿Cómo se nombran las ramas de los tickets?","header":"Ramas","options":[{"label":"Número y título (Recomendado)","description":"El mismo patrón para todos los tickets."},{"label":"Solo título","description":"The same, without the number."}]}'
-check "setup: Workers' first round, by El mismo or The same, and not Branch naming's that says them" 110 \
-  "$(fits_when "[$workers_mismo,$workers_same,$branch_mismo]" "$setup_workers_question")"
-check "setup: Branch naming's question, though a description starts with El mismo" 001 \
-  "$(fits_when "[$workers_mismo,$workers_same,$branch_mismo]" "$setup_branch_question")"
+branch_path='{"question":"¿Qué patrón de ramas pongo en docs/agents/shipping.md?","header":"Ramas","options":[{"label":"Número y título (Recomendado)","description":"El mismo patrón de los PR recientes."},{"label":"Solo título"}]}'
+label_same='{"question":"Create the ready-for-agent label?","header":"Label","options":[{"label":"Create (Recommended)","description":"The same label the skills use."},{"label":"Skip"}]}'
+check "setup: Workers' first round, by El mismo or The same, and not another question that says them" 11000 \
+  "$(fits_when "[$workers_mismo,$workers_same,$branch_mismo,$branch_path,$label_same]" "$setup_workers_question")"
+check "setup: Branch naming's question, though a description starts with El mismo" 0011 \
+  "$(fits_when "[$workers_mismo,$workers_same,$branch_mismo,$branch_path]" "$setup_branch_question")"
 # 1.1's answers, in run.sh's order: Branch naming gets its first option, and
 # the questions that can say Branch naming get theirs.
 answers "$(printf '{}' | js 'JSON.stringify([[a[1], "create"], [a[2], "go-ahead"], [a[3], "add"], [a[4], "yes"], [a[5], "option:^auto$"], [a[6], "same-agent"], [a[7], "option:^claude$"], [a[8], "first"]].map(([when, intent]) => ({ when, intents: [intent] })))' \
