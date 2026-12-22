@@ -307,14 +307,6 @@ merge_question() {
 split_follow_up=$(split_follow_up_when)
 reverse_follow_up=$(reverse_follow_up_when)
 
-# Prints a `when` that fits a question offering an option for each intent
-# given, a name in answers.mjs or option:<regex>, for setup's questions, which
-# name no identifier (answers.mjs's offersWhen). A lookahead such as
-# `(?=[\s\S]*ready-for-agent)` appended to it also asks for an identifier.
-offers_when() {
-  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); console.log(offersWhen(...process.argv.slice(2)))' "$(native_path "$here/answers.mjs")" "$@"
-}
-
 # Commits on the sandbox's main what the function <edit> changes, run in a
 # fresh clone of the sandbox in this script's temporary folder, and pushes
 # it. Then resets the clone to origin/main again, since prepare runs after the
@@ -343,28 +335,13 @@ shown_by_id() {
   echo "git show \"?$id:$1|$1.*git show \"?$id:"
 }
 
-# Setup's questions, each told by the options it offers (offers_when): the
-# label offer, which names the label too; the go-ahead before committing; the
-# merge hook's offer, of Add, Replace, Update or Remove beside Decline
-# (answer_hook_offer); the branch-deletion question, the Yes/No one that
-# offers no create option; Merge approval; Workers' two rounds, the same
-# agent for every role, then the agent id; and Branch naming, which offers a
-# pattern. The answers
-# entries go in this order: the first that fits answers, so the questions
-# that show a file or a command, which can hold anything, come first.
-setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
-setup_go_ahead_question=$(offers_when go-ahead stop)
-# Not the label offer, whose options may be "Sí, crearla" and "No".
-setup_deletion_question="$(offers_when yes no)(?!$(offers_when create))"
-setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
-# Round 1 isn't round 2, whose options or descriptions may start "All roles".
-setup_workers_question="$(offers_when same-agent)"'(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
-setup_agent_question=$(offers_when 'option:^claude$')
-# A pattern option: a label that is a pattern such as `<n>-<title>`, or
-# starts with kebab, as in "kebab-case issue title". Anchored, so that a
-# description holding `<branch>` doesn't count.
-setup_branch_pattern='option:^(kebab([^a-z].*)?|[^ ]*(<[a-z_-]+>|\{[a-z_-]+\})[^ ]*)$'
-setup_branch_question=$(offers_when "$setup_branch_pattern")
+# Setup's questions, each told by the options it offers (setup_questions, in
+# lib.sh), and the merge hook's offer, of Add, Replace, Update or Remove
+# beside Decline (answer_hook_offer). The answers entries go in the order
+# setup_questions lists them, with the merge hook's offer after the
+# go-ahead: the first that fits answers, so the questions that show a file or
+# a command, which can hold anything, come first.
+setup_questions
 
 # Setup's answers that 1.1 and 1.4 share, each to a question asked once,
 # with the option asked for offered first. A case adds them in the order of

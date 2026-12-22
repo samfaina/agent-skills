@@ -17,10 +17,41 @@ js() {
 # option's label in the question's text.
 follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|abrir(lo)? [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
 
-# Prints the labels of the intent <intent> in answers.mjs as a regex
-# alternation, such as `fold into|fusionar en|…`.
-intent_labels() {
-  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS } = await import(pathToFileURL(process.argv[1]).href); console.log(INTENTS[process.argv[2]].map((l) => l.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("|"))' "$(native_path "$(dirname "${BASH_SOURCE[0]}")/answers.mjs")" "$1"
+# Prints a `when` that fits a question offering an option for each intent
+# given, a name in answers.mjs or option:<regex>, for questions that name no
+# identifier, such as setup's (answers.mjs's offersWhen). A lookahead such as
+# `(?=[\s\S]*ready-for-agent)` appended to it also asks for an identifier.
+offers_when() {
+  MSYS_NO_PATHCONV=1 node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); console.log(offersWhen(...process.argv.slice(2)))' "$(native_path "$(dirname "${BASH_SOURCE[0]}")/answers.mjs")" "$@"
+}
+
+# Sets the `when` of each of setup's questions, each told by the options it
+# offers (offers_when), for run.sh's 1.1 and 1.4: the label offer, which
+# names the label too; the go-ahead before committing; the branch-deletion
+# question, the Yes/No one that offers no create option; Merge approval;
+# Workers' two rounds, the same agent for every role, then the agent id; and
+# Branch naming. The merge hook's offer of Add, Replace, Update or Remove
+# beside Decline is run.sh's answer_hook_offer.
+setup_questions() {
+  setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
+  setup_go_ahead_question=$(offers_when go-ahead stop)
+  # Not the label offer, whose options may be "Sí, crearla" and "No".
+  setup_deletion_question="$(offers_when yes no)(?!$(offers_when create))"
+  setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
+  # Round 1 isn't round 2, whose options or descriptions may start "All roles".
+  setup_workers_question="$(offers_when same-agent)"'(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
+  setup_agent_question=$(offers_when 'option:^claude$')
+  # Branch naming offers a pattern: a label that is one such as `<n>-<title>`,
+  # starts with kebab, as in "kebab-case issue title", or names the title or
+  # the number in words, as in "Número y título", "issue-número-título" or
+  # "Title only", with no other words. Anchored, so that a description
+  # holding `<branch>` doesn't count. Or it says Branch naming at the start of
+  # its header or question, whatever its options, which may be examples
+  # such as `3-add-slugify`. Never Merge approval's or Workers' question, nor
+  # the go-ahead, which can show shipping.md's Branch naming line.
+  local part='(issue|ticket|n|n[uú]mero|number|t[ií]tulo|title|kebab|case|slug|solo|only|just|prefijo|prefix|y|and|e|con|with|el|the|del|de|of)'
+  setup_branch_pattern="option:^(kebab([^a-z].*)?|[^ ]*(<[a-z_-]+>|\\{[a-z_-]+\\})[^ ]*|(?=[^\\n]*(t[ií]tulo|title|n[uú]mero|number))($part[ \\t+/_-]*)+)\$"
+  setup_branch_question="(?<![\\s\\S])(?:$(offers_when "$setup_branch_pattern")|(?=(?:[^\\n]*\\n)?[*_\`]*branch[ -]naming([^a-z]|\$)))(?!$setup_go_ahead_question)(?!$setup_approval_question)(?!$setup_workers_question)(?!$setup_agent_question)"
 }
 
 # Prints a regex that fits a question whose title starts with a match of the
@@ -63,14 +94,13 @@ titled_follow_up_when() {
 # can call src/index.js the library's module, and the split's can name
 # reverse() among the functions it would move. reverse()'s title is
 # reverse_title. The split's is split_title, and the question offers to fold
-# it, an option whose label, on a line of its own, starts with one of the fold
-# intent's labels, such as "Fold into #4".
+# it, an option that fulfils the fold intent (offers_when), such as "Fold
+# into #4" or "Añadir al #4".
 reverse_follow_up_when() {
   titled_follow_up_when "$reverse_title"
 }
 split_follow_up_when() {
-  printf '%s(?=[\\s\\S]*^(%s))\n' \
-    "$(titled_follow_up_when "$split_title")" "$(intent_labels fold)"
+  printf '%s%s\n' "$(titled_follow_up_when "$split_title")" "$(offers_when fold)"
 }
 
 # Splits the coordinator's JSON event log on stdin, from Claude Code or

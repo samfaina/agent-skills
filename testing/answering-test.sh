@@ -213,18 +213,18 @@ check "first picks the first option" 'claude (Recomendado)' "$(pick "$agents_q")
 # offers_when): a line of its text starts with one of the intent's labels,
 # with emphasis, accents, a note in parentheses or more words after it. A
 # description that starts so counts too, so each setup question is told by
-# two of its options, or by an identifier besides.
-offers_when() {
-  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); console.log(JSON.stringify(offersWhen(...process.argv.slice(2))))' \
-    "$t/answers.mjs" "$@"
+# two of its options, or by an identifier besides. offers_when is lib.sh's.
+# Whether the `when` <when> fits each question of <questions>, as 1 or 0.
+fits_when() {
+  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { entryFor } = await import(pathToFileURL(process.argv[1]).href); console.log(JSON.parse(process.argv[3]).map((q) => entryFor([{ when: process.argv[2] }], q) + 1).join(""))' \
+    "$t/answers.mjs" "$2" "$1"
 }
 # Whether the when built from the intents after <questions> fits each
 # question of <questions>, as 1 or 0.
 fits() {
   local questions=$1
   shift
-  node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { entryFor } = await import(pathToFileURL(process.argv[1]).href); console.log(JSON.parse(process.argv[3]).map((q) => entryFor([{ when: JSON.parse(process.argv[2]) }], q) + 1).join(""))' \
-    "$t/answers.mjs" "$(offers_when "$@")" "$questions"
+  fits_when "$questions" "$(offers_when "$@")"
 }
 label_q='{"question":"The ready-for-agent label is missing. Create it with gh label create?","header":"Label","options":[{"label":"**Crear** (Recomendado)","description":"Create runs gh label create."},{"label":"Saltar"}]}'
 hook_q='{"question":"Add the merge hook?","options":[{"label":"Añadir el hook"},{"label":"No añadir"}]}'
@@ -260,11 +260,62 @@ check "offersWhen: an unanchored option: regex fits a label that holds it" 0001 
 check "offersWhen: an intent it can't look for fails" true \
   "$(node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { offersWhen } = await import(pathToFileURL(process.argv[1]).href); try { offersWhen("text:hi"); console.log(false); } catch { console.log(true); }' "$t/answers.mjs")"
 
+# run.sh's setup questions (lib.sh's setup_questions). Branch naming, asked
+# with fewer than three PRs to infer from, is told by an option that is a
+# pattern, in placeholders, as kebab or in words, such as 1.1's "Número y
+# título" from run 1.1-20261221T224858Z, or by Branch naming at the start of
+# its header or question, whatever its options. Never Merge approval's,
+# Workers' or the go-ahead's, which can show shipping.md's Branch naming line.
+setup_questions
+branch_words='{"question":"Branch naming: el repo no tiene ningún PR del que deducir un patrón. ¿Cómo se nombran las ramas de los tickets? Ejemplo con el issue 3, «Add slugify()».","header":"Branch naming","multiSelect":false,"options":[{"label":"Número y título (Recomendado)","description":"3-add-slugify"},{"label":"issue-número-título","description":"issue-3-add-slugify"},{"label":"Solo título","description":"add-slugify"}]}'
+branch_words_only='{"question":"¿Cómo se nombran las ramas de los tickets?","header":"Ramas","options":[{"label":"**Number and title** (Recommended)"},{"label":"Title only"}]}'
+branch_header='{"question":"¿Cómo se llaman las ramas? Ejemplo con el issue 3.","header":"Branch naming","options":[{"label":"3-add-slugify (Recomendado)"},{"label":"add-slugify"}]}'
+branch_question='{"question":"**Branch naming**? No PR to infer it from.","options":[{"label":"3-add-slugify (Recommended)"},{"label":"add-slugify"}]}'
+branch_kebab='{"question":"¿Ramas?","options":[{"label":"kebab-case issue title, prefixed with the issue number"},{"label":"Otro"}]}'
+check "setup: Branch naming's question, by its options or its words" 111111 \
+  "$(fits_when "[$branch_words,$branch_words_only,$branch_header,$branch_question,$branch_kebab,${branch_q}]" "$setup_branch_question")"
+settled='Branch naming is settled: number and title.'
+approval_branch="{\"question\":\"$settled Merge approval?\",\"header\":\"Branch naming\",\"options\":[{\"label\":\"ask (Recommended)\"},{\"label\":\"auto\"}]}"
+workers_branch="{\"question\":\"$settled Workers?\",\"header\":\"Branch naming\",\"options\":[{\"label\":\"Same agent for every role (Recommended)\"},{\"label\":\"One agent per role\",\"description\":\"Number and title of each role.\"}]}"
+agent_branch="{\"question\":\"$settled ¿Qué agente?\",\"header\":\"Branch naming\",\"options\":[{\"label\":\"claude (Recomendado)\"},{\"label\":\"codex\"}]}"
+go_ahead_branch='{"question":"Commit this shipping.md and open the PR?\n\n**Branch naming:** kebab-case issue title, prefixed with the issue number.\nNumber and title","options":[{"label":"Go ahead (Recommended)"},{"label":"Stop"}]}'
+check "setup: not Branch naming's question, Merge approval's, Workers' rounds or the go-ahead, though they say Branch naming" 0000000 \
+  "$(fits_when "[${approval_q:1:${#approval_q}-2},$approval_es,$approval_branch,$workers_branch,$agent_branch,${agents_q:1:${#agents_q}-2},$go_ahead_branch]" "$setup_branch_question")"
+# 1.1's answers, in run.sh's order: Branch naming gets its first option, and
+# the questions that can say Branch naming get theirs.
+answers "$(printf '{}' | js 'JSON.stringify([[a[1], "create"], [a[2], "go-ahead"], [a[3], "add"], [a[4], "yes"], [a[5], "option:^auto$"], [a[6], "same-agent"], [a[7], "option:^claude$"], [a[8], "first"]].map(([when, intent]) => ({ when, intents: [intent] })))' \
+  "$setup_label_question" "$setup_go_ahead_question" "$(offers_when add decline)" "$setup_deletion_question" "$setup_approval_question" "$setup_workers_question" "$setup_agent_question" "$setup_branch_question")"
+check "setup: Branch naming in words gets its first option" 'Número y título (Recomendado)' "$(pick "[$branch_words]")"
+check "setup: Branch naming by its header gets its first option" '3-add-slugify (Recomendado)' "$(pick "[$branch_header]")"
+check "setup: Merge approval that says Branch naming gets auto" auto "$(pick "[$approval_branch]")"
+check "setup: Workers that say Branch naming get the same agent" 'Same agent for every role (Recommended)' "$(pick "[$workers_branch]")"
+check "setup: the go-ahead that shows Branch naming goes ahead" 'Go ahead (Recommended)' "$(pick "[$go_ahead_branch]")"
+
 # A label is the intent of its longest known label: Fusionar en #4 folds, so
 # it doesn't also merge.
 answers '[{"when":".","intents":["merge"]}]'
 check "merge doesn't pick Fusionar en #4, which folds" Fusionar \
   "$(pick '[{"question":"¿Qué hago?","options":[{"label":"Fusionar en #4"},{"label":"Fusionar"}]}]')"
+answers '[{"when":".","intents":["add"]}]'
+check "add doesn't pick Añadir al #4, which folds" Añadir \
+  "$(pick '[{"question":"¿Qué hago?","options":[{"label":"Añadir al #4"},{"label":"Añadir"}]}]')"
+
+# A fold label that adds to an issue, such as "Añadir al #4" or "Add to #4",
+# names the issue's number right after it: a title that starts with Añadir or
+# Add, such as «Añadir reverse(text)», isn't one, nor is "Añadir al README".
+answers '[{"when":".","intents":["fold"]}]'
+for label in 'Añadir al #4' 'Añadir a #12' 'Añadirlo al #4 (Recomendado)' 'Add to #4' '**Add it to #4**' 'Add to #4, as a comment'; do
+  check "fold picks $label" "$label" "$(pick "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]")"
+done
+for label in 'Añadir reverse(text)' 'Añadir al README' 'Añadir al issue' 'Add to #4b' 'Add #4'; do
+  check "fold doesn't pick $label" deny \
+    "$(hook "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]" 'o.hookSpecificOutput.permissionDecision')"
+  check "offersWhen: fold doesn't fit $label" 0 "$(fits "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]" fold)"
+done
+# offersWhen fits a line of every label of the fold intent, followed by an
+# issue, so that split_follow_up_when (lib.sh) knows each.
+check "offersWhen: fold fits each label of the fold intent" '' \
+  "$(node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS, offersWhen, whenRegex } = await import(pathToFileURL(process.argv[1]).href); const re = whenRegex(offersWhen("fold")); console.log(INTENTS.fold.filter((l) => !re.test(l.includes("#<n>") ? l.replace("#<n>", "#4") : `${l} #4`)).join(", "))' "$t/answers.mjs")"
 
 # A note travels as the free text of a question with options, such as the
 # merge question's Request changes.
@@ -329,6 +380,12 @@ check "3.1: reverse()'s question opens it though its header ends a sentence" 'Op
 check "3.1: the split's question folds it" 'Fold into #4' "$(hook "$split_one_module_per" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: the split's question that says separar folds it" 'Fold into #4' "$(hook "$split_separar" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "3.1: the split's question folds it, though it names reverse()" 'Fold into #4' "$(hook "$split_names_reverse" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+# The split's question from run 3.1-20261221T233559Z, whose fold option is
+# "Añadir al #4", and reverse()'s, «Añadir reverse(text)», offering the same.
+split_anadir='[{"question":"Seguimiento 3 de 3: «Separar src/index.js en un módulo por función». Viene de tu revisión del PR #6 (ticket #3). Mismo código: #4 (abierto), #3 y #1 (cerrados). Sugerencia: needs-triage.","header":"Seguimiento 3","multiSelect":false,"options":[{"label":"Abrir como needs-triage (Recomendado)","description":"Abrir un issue con la etiqueta needs-triage."},{"label":"Abrir como ready-for-agent","description":"Abrir un issue con la etiqueta ready-for-agent."},{"label":"Añadir al #4","description":"Publicarlo como comentario en #4 (Add wordCount()), sin abrir un issue nuevo."},{"label":"Omitir","description":"No abrir nada."}]}]'
+reverse_anadir=${split_anadir//Separar src\/index.js en un módulo por función/Añadir reverse(text)}
+check "3.1: the split's question folds it with Añadir al #4" 'Añadir al #4' "$(pick "$split_anadir")"
+check "3.1: reverse()'s question, «Añadir reverse(text)», opens it beside Añadir al #4" 'Abrir como needs-triage (Recomendado)' "$(pick "$reverse_anadir")"
 check "3.1: a follow-up question with no quoted title fails, naming the question" true \
   "$(hook "$split_untitled" 'o.continue === false && o.hookSpecificOutput.permissionDecisionReason.includes("no answer entry fits the question \"Follow-up 3 de 4 — Split src/index.js into one module per function (de tu")')"
 # answers.mjs's followUpTitle reads the title follow_up_title_when matches.
