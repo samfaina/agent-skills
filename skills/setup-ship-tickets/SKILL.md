@@ -45,12 +45,14 @@ For each field, take the value from the first source that settles it:
 | Merge approval | no repo setting covers it, so it stays unsettled; the inferred value is `ask` |
 | Branch naming | the pattern in `gh pr list --state all --limit 30 --json headRefName` |
 | After merge | `deleteBranchOnMerge: true` → "nothing"; otherwise the branch-deletion question below settles it |
-| CI | `pull_request` triggers in `.github/workflows/`, plus `gh pr view <recent-pr> --json statusCheckRollup` on two or three recent PRs to catch external checks. Checks found → `required`; none → `none`. Note each check that fails a PR missing a change outside setup's files, such as a changelog line, for **Report** |
+| CI | `pull_request` triggers in `.github/workflows/`, plus `gh pr view <recent-pr> --json statusCheckRollup` on two or three recent PRs to catch external checks. Checks found → `required`; none → `none` |
 | Base CI | `push` triggers in `.github/workflows/`: `wait` when any workflow has a `push` trigger that covers the base branch, with no `branches` filter or one that includes it, by name or glob, and no `branches-ignore` that excludes it (a bare `on: push` covers every branch); `none` otherwise, as for workflows that trigger only on `pull_request` |
 | PR title and body | `.github/pull_request_template.md` (or `.github/PULL_REQUEST_TEMPLATE/`) if present; otherwise the sections the last merged PRs share (`gh pr view <n> --json title,body`) |
 | Workers | no repo setting covers it, so it stays unsettled; the inferred value is `claude` for all roles |
 
 Whatever pattern Branch naming takes, the value written adds the template's sentence on the 40-character cap. The cap isn't a choice: a question about Branch naming offers patterns only, without the cap.
+
+On every run, an update included, read the checks the CI row lists and note each one that fails a PR for lacking a change outside **setup's files** (step 3), such as a check that fails a PR adding no changelog line. The note is for **Report**, not for the CI value in `shipping.md`.
 
 A field is **settled** when one source gives one clear answer. Collect the unsettled ones, plus any inference resting on fewer than three examples, and ask the user about them, each question offering the inferred value first. Ask with your structured question tool and wait for the answers.
 
@@ -147,7 +149,7 @@ cd <tmp-dir> && git rev-parse --abbrev-ref HEAD
 
 It must print `agents/shipping-config`. Git checks a branch out in one worktree at a time, so this can't pass in the user's checkout. Checking only that `<tmp-dir>` exists isn't enough: git can see a worktree the shell can't reach. If the `cd` fails or the output is anything else, the worktree check fails. Stop: write nothing, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**.
 
-Write every file there, and nowhere else: setup writes nothing in the user's checkout. **Setup's files** are `docs/agents/shipping.md` and, when the user chose a change to them in step 2, the merge hook's files: `.claude/settings.json`, `.claude/hooks/merge-hook.sh` and `.gitattributes`. The PR changes those and no other file, even when the repo's CI, docs or PR template want something on every PR: a check that wants another change goes red on setup's PR, and the user adds that change there. Write files by their absolute path under `<tmp-dir>`, and start each shell command that writes there with `cd <tmp-dir> &&`, so a failed `cd` stops it. Write `docs/agents/shipping.md` following the template, with its placeholder text replaced by the values from step 2:
+Write every file there, and nowhere else: setup writes nothing in the user's checkout. **Setup's files** are `docs/agents/shipping.md` and, of `.claude/settings.json`, `.claude/hooks/merge-hook.sh` and `.gitattributes`, those that the change to the merge hook or the rule the user chose in step 2 touches. The PR changes setup's files and no other file, even when the repo's CI, docs or PR template want something more on every PR, such as a changelog line or a version bump. Write files by their absolute path under `<tmp-dir>`, and start each shell command that writes there with `cd <tmp-dir> &&`, so a failed `cd` stops it. Write `docs/agents/shipping.md` following the template, with its placeholder text replaced by the values from step 2:
 
 - Keep the line saying which skill reads the file, taken from the template, and on an update replace an older one with it.
 - Drop the paragraph after it, about running setup or copying the file by hand.
@@ -162,7 +164,7 @@ Apply what the user chose in step 2, in the same worktree:
 
 Keep every other key and entry those files have. Check that `.claude/settings.json` parses as JSON.
 
-Show the user each file you wrote (or the diff, on an update). Then ask for their go-ahead with your structured question tool and wait for the answer: **Go ahead** (offered first) commits and opens the PR; **Stop** commits nothing and opens no PR. On **Stop**, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**. Ask the go-ahead once, for setup's files only: never ask to add another file.
+Show the user each file you wrote (or the diff, on an update). Then ask for their go-ahead with your structured question tool and wait for the answer. Ask it once, and only for setup's files: never ask to add another file. **Go ahead** (offered first) commits and opens the PR; **Stop** commits nothing and opens no PR. On **Stop**, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**.
 
 Then commit, `git push -u origin agents/shipping-config`, and `gh pr create --base <default> --body-file <file>` with a body listing each value and where it came from, and, when the PR changes them, the merge hook with what it does and the rule with why it goes. Write the body to <file> with your file-writing tool, outside the worktree and the user's checkout, so that no shell rewrites its backticks, quotes or `$`. Remove the worktree with `git worktree remove <tmp-dir>`, run from the user's checkout: on Windows, git can't delete a folder a shell is still in. Then remove the body file.
 
