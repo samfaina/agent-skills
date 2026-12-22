@@ -29,7 +29,7 @@ This step looks at your skills and at Node, and nowhere else. What the user's pr
 
 Inside a repo, ask the user in the terminal before anything else, unless they have already said: should the glossary terms you agree on, and the ADRs they approve, be written in the repo, or stay only in the grilling's record? Recommend writing them. Outside a repo nothing is written, so don't ask.
 
-Load `grilling` and follow it, with the board in place of its format for a round. Have the [facts](#facts) the first round needs looked up, your first look at the repo included, and map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for. Start the board without the questions that still wait for a fact, unless they all do.
+Load `grilling` and follow it, with the board in place of its format for a round. Have the [facts](#facts) the first round needs looked up, what you need to know about the repo included, and map the design tree: the frontier is the first round, and the decisions you already see behind it are **foreseen questions**, which the board lists apart with what each one waits for. Start the board without the questions that still wait for a fact, unless they all do.
 
 Write everything on the board in the language of the user's prompt, or in the one they ask for.
 
@@ -143,11 +143,11 @@ Then wait for the next send, as in step 4. Repeat until the user [finishes](#6-f
 
 **A subagent looks up every fact**, in the repo and on the web, listings and searches included, for any round and for what the user asks in a thread. What the first round needs to know about the repo is a fact like any other, however small the repo: you can't tell its size without looking. What the subagent reads then stays out of your context.
 
-The one thing to look at yourself is a single place you knew without listing or searching for it, such as a file the user named or one a subagent's report pointed to. What a listing or a search of yours turned up isn't one, and neither are several files at once.
+The one thing to look at yourself is a single place you knew without listing or searching for it, such as a file the user named or one a subagent's report pointed to. Several files at once aren't a single place.
 
 In a harness without subagents, look everything up yourself.
 
-Tell it the fact to find, **what is to be decided with it**, and what you know of where it may be. Have it give back only the conclusion, its source (the file or the address) and what it couldn't confirm. Where you use something it couldn't confirm, say that it isn't confirmed.
+Tell the subagent the fact to find, **what is to be decided with it**, and what you know of where it may be. Have it give back only the conclusion, its source (the file or the address) and what it couldn't confirm. Where you use something it couldn't confirm, say that it isn't confirmed.
 
 Handle the send without the fact, [wait for the next one](#4-wait-for-a-send), and publish what was missing when the fact arrives, without `send` and with the `wait` still running:
 
