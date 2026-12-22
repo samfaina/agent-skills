@@ -15,8 +15,8 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 
 ## The facts
 
-- [ ] **A subagent finds each one.** The terminal shows one started for what each place gives for free, and another, or the same one again, for what you asked about browsers. Each was told what is to be decided with it.
-- [ ] **What it reads stays out of the session.** The session that runs the grilling makes no web search and opens no web page itself, and in the repo it looks by itself only at single files whose place it already knew. What each subagent gives back is only the conclusion, its source and, if anything, what it couldn't confirm.
+- [ ] **A subagent finds each one.** The terminal shows one started for what each place gives for free, and another, or the same one again, for what you asked about browsers. What the first round takes from the repo comes from a subagent too, however small the repo. Each was told what is to be decided with it.
+- [ ] **What it reads stays out of the session.** The session that runs the grilling makes no web search and opens no web page itself. From its first command on, even while it checks what the skill needs, it doesn't list the repo's files, search them or read several at once to find a fact. It looks by itself only at a single file whose place it knew without that, such as one you named or one a subagent's report pointed to. What each subagent gives back is only the conclusion, its source and, if anything, what it couldn't confirm.
 - [ ] **If the fact took longer than the first round,** the questions that don't need it were on the board without it, and the one about publishing arrived later, with nothing typed.
 - [ ] **The fact is used.** The question about publishing names something that a place gives for free today, and it is what the source says.
 - [ ] **Your question is answered.** What you asked about browsers gets a reply that says it is being looked up, and then, with nothing typed, another with the share and its source.
