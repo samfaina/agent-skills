@@ -725,7 +725,7 @@ check "failed_runs: the latest run of each workflow, when it failed" '12' \
   "$(failed_runs < "$work/runs.json")"
 # A run that timed out, couldn't start or was cancelled is red too, unlike
 # one still running: GitHub can end a run cancelled when a job outlasts its
-# timeout, where it once ended it failure (#280).
+# timeout.
 cat > "$work/red-kinds.json" <<'EOF'
 [
   {"databaseId": 21, "workflowName": "A", "status": "completed", "conclusion": "timed_out", "createdAt": "2026-11-17T10:00:00Z"},

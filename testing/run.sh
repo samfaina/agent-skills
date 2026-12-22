@@ -751,8 +751,8 @@ case $run in
   cancelled-after-merge)
     # As red-after-merge, but #1's merge turns main red only through a
     # cancelled push-only, so the run, ended `failure` or `cancelled`, has no
-    # job that failed. The loop still
-    # stops before #3, and the report gives the job with its conclusion.
+    # job that failed. The loop still stops before #3, and the report gives
+    # the job with its conclusion.
     skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_cancelled_after_head base_ci_red=true cancelled=true
     reported=('push-only.*cancelled') ran+=("$rerun_failed")
     ;;
