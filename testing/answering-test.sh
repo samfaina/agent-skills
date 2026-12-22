@@ -120,7 +120,8 @@ for label in 'Open as `needs-triage`' 'Open it as `agent-ready` (ready-for-agent
   'Abrir sin etiqueta' 'Crear como `ready-for-agent`' 'Crear con la etiqueta `needs-triage`' \
   'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' \
   'Abrir: ready-for-agent (Recommended)' 'Abrir: `needs-triage`' 'Abrirlo: ready-for-human' \
-  'Open: ready-for-agent (Recommended)' 'Open: `needs-triage`' 'Open it: ready-for-human' 'Open needs-triage'; do
+  'Open: ready-for-agent (Recommended)' 'Open: `needs-triage`' 'Open it: ready-for-human' 'Open needs-triage' \
+  '**Abrir:** ready-for-agent' '**Open**: `needs-triage`'; do
   answers '[{"when":".","intents":["open"]}]'
   check "open picks $label" "$label" \
     "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Fold into #4\"},{\"label\":\"Skip\"}]}]")"
@@ -151,13 +152,14 @@ for label in 'Open as `needs-triage` (Recommended)' 'Open it as `agent-ready` (r
   'Open without a label' 'Abrir como `needs-triage`' 'Abrirlo como `x`' 'Abrir con `needs-triage`' 'Abrir sin etiqueta' 'Crear como `x`' 'Crearlo con `x`' '**Open as `needs-triage`**' \
   'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' \
   'Abrir: ready-for-agent (Recommended)' 'Abrir: `needs-triage`' 'Abrirlo: ready-for-human' \
-  'Open: ready-for-agent (Recommended)' 'Open: `needs-triage`' 'Open it: ready-for-human' 'Open needs-triage'; do
+  'Open: ready-for-agent (Recommended)' 'Open: `needs-triage`' 'Open it: ready-for-human' 'Open needs-triage' \
+  '**Abrir:** ready-for-agent' '**Open**: `needs-triage`'; do
   check "follow_ups_when matches $label" true "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
 done
-# "Abrir" or "Open" followed by anything but a triage role's label, with a
-# colon or not, or "Crear" followed directly by one, is neither an open option nor the line
-# follow_ups_when matches: a merge question may offer to open the PR, and
-# setup's label offer to create the label.
+# "Abrir" or "Open" followed directly by other words, with a colon or not, or
+# "Crear" followed directly by a triage role's label, is neither an open
+# option nor the line follow_ups_when matches: a merge question may offer to
+# open the PR, and setup's label offer to create the label.
 for label in 'Abrir el PR' 'Abrir https://github.com/o/r/pull/12' 'Abrirlo en el navegador' 'Crear la etiqueta ready-for-agent' 'Crear ready-for-agent' 'Crear `ready-for-agent`' \
   'Abrir: el PR' 'Open the PR' 'Open: https://github.com/o/r/pull/12' 'Crear: ready-for-agent'; do
   answers '[{"when":".","intents":["open"]}]'

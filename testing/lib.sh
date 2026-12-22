@@ -15,7 +15,7 @@ js() {
 # intent's labels in answers.mjs, such as "Open as `needs-triage`", "Abrir
 # ready-for-agent" or "Abrir: ready-for-agent". As an answers entry's `when`,
 # it matches the line of that option's label in the question's text.
-follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|(abrir(lo)?|open( it)?):? [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
+follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|(abrir(lo)?|open( it)?)[*_`]*:?[*_`]* [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
 
 # Prints a `when` that fits a question offering an option for each intent
 # given, a name in answers.mjs or option:<regex>, for questions that name no
