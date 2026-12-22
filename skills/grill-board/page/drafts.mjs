@@ -19,6 +19,8 @@ export const merge = (kept, change) => ({
 export const hasNone = prototype => !prototype || prototype.state === 'discarded';
 export const lastVersion = prototype => prototype?.state === 'shown' ? prototype.versions.at(-1) : null;
 export const accepted = (prototype, { accept, version }) => prototype?.versions[version - 1]?.variants.find(v => v.key === accept);
+// The variant of the version on show that an option is, if any: one with its key can be called something else.
+export const variantIn = ({ prototype }, { key, title }) => lastVersion(prototype)?.variants.find(v => v.key === key && v.title === title);
 export const isAboutPrototype = answer => Boolean(answer?.build || answer?.discard);
 // Whether it decides its question. What is kept with a request for a prototype doesn't.
 export const isAnswer = answer => !isAboutPrototype(answer) && Boolean(answer?.option ?? answer?.text ?? answer?.accept);
@@ -26,8 +28,8 @@ export const isAnswer = answer => !isAboutPrototype(answer) && Boolean(answer?.o
 // What the option picked or the variant accepted is called, if the answer has one.
 export const titleIn = ({ options, prototype }, answer) => (answer.accept ? accepted(prototype, answer) : options.find(o => o.key === answer.option))?.title;
 
-// An answer that decides its question, in words: the option picked with what the
-// user wrote to qualify it, the variant accepted, or what they wrote alone.
+// An answer that decides its question, in words: the option picked or the variant
+// accepted, with what the user wrote to qualify it, or what they wrote alone.
 export function inWords(question, answer) {
   const title = titleIn(question, answer);
   return title && answer.text ? `${title} (${answer.text.trim()})` : title ?? answer.text;
@@ -50,6 +52,9 @@ export function fits(answer, { state, prototype, joins }) {
 // The same for a question of the board, which takes none while it has one sent.
 // One that finishing deferred keeps its own for when the grilling is opened again.
 export const canGive = (question, answer) => Boolean(question) && !question.sent && fits(answer, question.deferred === 'finish' ? { ...question, state: 'open' } : question);
+// What stays of an answer that was prepared, now that the question is as it is, or null.
+// A variant of an older version goes, and what the user wrote to qualify it stays.
+export const stillGives = (question, answer) => [answer, answer?.accept && answer.text && { text: answer.text }].find(one => one && canGive(question, one)) ?? null;
 
 // Whether a correction, which has only what the user changed, still changes
 // something in a term. The term takes none while it has one sent.

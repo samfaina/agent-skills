@@ -212,19 +212,19 @@ function sendEnd(record, { finish, reopen, ...rest }) {
 const changedByEnd = (record, { finish, reopen }) => record.questions.filter(q => finish ? stateOf(q) === 'open' : reopen && q.deferred === 'finish');
 
 function readAnswer({ id, options }, { option, text, defer, reopen, split, with: joined, build, inPage, directions, discard, accept, version }) {
-  // An option and a text go together: the text qualifies the option.
-  if ([option ?? text, defer, reopen, split, build, discard, accept].filter(given => given !== undefined).length === 1) {
+  // A text goes with an option or a variant, which it qualifies, or alone.
+  if ([option ?? accept ?? text, option && accept, defer, reopen, split, build, discard].filter(given => given !== undefined).length === 1) {
     if (defer === true) return { defer };
     if (reopen === true) return { reopen };
     if (split === true) return { split, ...(joined !== undefined && { with: joined }) };
     if (build === true && (directions === undefined || isText(directions))) return { build, ...(inPage === true && { inPage }), ...(directions && { directions: directions.trim() }) };
     if (discard === true) return { discard };
-    if (isText(accept)) return { accept, version };
     const own = isText(text) && { text: text.trim() };
+    if (isText(accept) && (own || text === undefined)) return { accept, version, ...own };
     if (options.some(o => o.key === option) && (own || text === undefined)) return { option, ...own };
-    if (option === undefined && own) return own;
+    if (option === undefined && accept === undefined && own) return own;
   }
-  refuse(`Question "${id}" needs one of its options, with or without a text, a variant of its prototype, a text alone, or to be deferred, reopened or split off.`);
+  refuse(`Question "${id}" needs one of its options or a variant of its prototype, with or without a text, a text alone, or to be deferred, reopened or split off.`);
 }
 
 // Whether a send takes up a question again, by itself or with the whole grilling.
@@ -454,7 +454,7 @@ export function takenSend(before, answering) {
   };
   const given = next.answers.map(answer => ({ answer, question: find(record, answer.question) }));
   const answers = given.filter(({ answer }) => isAnswer(answer))
-    .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option, ...(answer.text && { text: answer.text }) }), ...(answer.accept && { accept: answer.accept, version: answer.version }), answer: inWords(question, answer), ...history(answer) }));
+    .map(({ answer, question }) => ({ ...about(question), ...(answer.option && { option: answer.option }), ...(answer.accept && { accept: answer.accept, version: answer.version }), ...((answer.option ?? answer.accept) && answer.text && { text: answer.text }), answer: inWords(question, answer), ...history(answer) }));
   const prototypes = given.filter(({ answer }) => isAboutPrototype(answer)).map(({ answer, question }) => ({ ...about(question), ...answerOf(answer) }));
   const ends = changedByEnd(before, next).map(({ id }) => ({ answer: { question: id, [next.finish ? 'defer' : 'reopen']: true }, question: find(record, id) }));
   const [defers, reopens] = ['defer', 'reopen'].map(kind => [...given, ...ends].filter(({ answer }) => answer[kind]).map(({ answer, question }) => ({ ...about(question), ...history(answer) })));

@@ -105,6 +105,8 @@ When you ask for one, what you write in the box of the question is no longer you
 
 By default it is a page of its own, made to look like your app, which the board shows with your comments beside it. You switch between its variants, ask for as many changes as you want, and accept a variant or discard the prototype. Accepting a variant decides the question.
 
+There are two ways to accept a variant, and they do the same: **Accept**, beside the prototype, or picking the option it shows in the question's list. Either way the board says **To be accepted**, with the cross that takes it back, and what you write in the box qualifies it. An option that the last version doesn't show, such as one added later, is only an option. Switching between the variants answers nothing. If a new version arrives before you send it, the variant is no longer accepted, since you haven't seen the new one, and what you wrote stays in the box.
+
 A subagent builds each prototype and each new version, and looks at it in a browser before you see it. Its code and its pictures never reach the session that runs the grilling, which needs the room for the rest of it and for `/to-spec`. That session gives the subagent what it needs to know and publishes the result. While it is being built, the board says so and you can go on answering, but the agent takes what you send only once the prototype is ready. In a harness without subagents, the agent of the grilling builds it itself.
 
 ## Decisions, terms and ADRs

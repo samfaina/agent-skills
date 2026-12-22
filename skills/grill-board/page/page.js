@@ -1,6 +1,6 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { canAsk, canCorrect, canGive, canJudge, hasNone, inWords, isAboutPrototype, isAnswer, isLeft, lastVersion, merge } from './drafts.mjs';
+import { canAsk, canCorrect, canJudge, hasNone, inWords, isAboutPrototype, isAnswer, isLeft, lastVersion, merge, stillGives, titleIn, variantIn } from './drafts.mjs';
 import { chain, layout } from './graph.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
@@ -20,7 +20,7 @@ const picked = Object.create(null);
 // answers they sent, which keeps it there.
 let panelOn = false, allSent = false, openedByUser = false;
 // What is prepared, by question: { option, text }, with one of the two or both, { defer }, { reopen }, { split, with },
-// and on its prototype { build, inPage }, { discard } or { accept, version }. Asking for one keeps
+// and on its prototype { build, inPage }, { discard } or { accept, version }, which a text can qualify too. Asking for one keeps
 // the option and the text, which is then what the user wants to see in it. The browser and the
 // server keep it until it is sent, so neither closing the tab nor opening the
 // board in another browser loses anything.
@@ -268,7 +268,7 @@ const ratings = o => Object.keys(o.ratings).length > 0 && h('span', { class: 'ra
 
 // The option that an answer picks, if any. A variant accepted is one only if it
 // is still called the same, since the options can change.
-const optionIn = (q, given) => isAnswer(given) && (given.option ?? (given.accept && q.options.find(o => o.key === given.accept && o.title === words(q, given))?.key));
+const optionIn = (q, given) => isAnswer(given) && (given.option ?? (given.accept && q.options.find(o => o.key === given.accept && o.title === titleIn(q, given))?.key));
 
 let filled = null;
 function showQuestion() {
@@ -374,8 +374,8 @@ function showAnswer() {
   const q = question(selected), chosen = optionIn(q, q.decision ?? q.sent ?? prepared[q.id]);
   for (const button of document.querySelectorAll('.option')) button.setAttribute('aria-pressed', button.dataset.option === chosen);
   if ($('own')) {
-    const { option, text, build } = prepared[q.id] ?? {};
-    $('own-is').textContent = build ? t('directions') : option ? t('nuance', { option }) : t('ownWords');
+    const given = prepared[q.id], { text, build, accept } = given ?? {}, option = optionIn(q, given);
+    $('own-is').textContent = build ? t('directions') : option ? t('nuance', { option }) : accept ? t('nuanceVariant', { variant: titleIn(q, given) }) : t('ownWords');
     $('own').classList.toggle('chosen', Boolean(text));
     $('own').readOnly = Boolean(sending?.answers.includes(q.id));
     fill('done', isAnswer(prepared[q.id]) && h('button', { class: 'main', 'data-key': 'done', title: DONE_KEYS, 'aria-keyshortcuts': 'Control+Enter Meta+Enter', onclick: toNext }, t(nextToAnswer() ? 'doneNext' : 'done')));
@@ -453,12 +453,13 @@ function buildingLine(q) {
 }
 const discardButton = q => h('button', { class: 'action', 'data-key': 'discard-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('discardPrototype'));
 
-// What the user prepared about it, with the cross that takes it back, or null.
+// What the user prepared about it, with the cross that takes it back, or null. What they wrote to
+// qualify a variant stays in the box, as it does when they take back an option.
 function preparedOn(q) {
   const given = prepared[q.id];
   if (q.sent || !(isAboutPrototype(given) || given?.accept)) return null;
   return h('p', {}, icon(moveIn(given) ?? 'prepared'), h('span', {}, given.accept ? t('willAccept', { variant: words(q, given) }) : words(q, given)),
-    cross(`undo-${given.build ? 'build' : given.discard ? 'discard-prototype' : 'accept'}`, () => takeBack(q.id)),
+    cross(`undo-${given.build ? 'build' : given.discard ? 'discard-prototype' : 'accept'}`, () => given.accept ? prepareAnswer(q.id, { accept: null }) : takeBack(q.id)),
     given.build && h('label', {}, h('input', { type: 'checkbox', 'data-key': 'in-page', checked: given.inPage, onchange: e => prepareRequest(q.id, { inPage: e.target.checked }) }), t('inPage')));
 }
 
@@ -497,7 +498,7 @@ function showPrototype(again = false) {
     h('span', {}, name));
   fill('prototype-actions', buildingLine(q), given,
     q.sent && h('p', {}, icon(q.progress), `${words(q, q.sent)}. `, t(q.progress)), q.decision && h('p', {}, icon('decided'), words(q, q.decision)),
-    !given && answerable(q) && [h('button', { class: 'main', 'data-key': 'accept', onclick: () => prepare(q.id, { accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), discardButton(q)],
+    !given && answerable(q) && [h('button', { class: 'main', 'data-key': 'accept', onclick: () => prepareAnswer(q.id, { option: null, accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), discardButton(q)],
     h('button', { class: 'link', 'data-key': 'close-prototype', onclick: () => look(false) }, t('back')));
   const shows = `${q.number}/${version.version}?variant=${encodeURIComponent(variant.key)}`;
   if (framed === shows && !again) return;
@@ -1110,10 +1111,10 @@ function prepare(id, answer, typing = false) {
   showSend();
 }
 
-// The option picked and what the user writes are one answer, so changing either
-// leaves the other as it was. Anything else they had prepared goes, except a request
+// The option picked, or the variant accepted, and what the user writes are one answer,
+// so changing either leaves the other as it was. Anything else they had prepared goes, except a request
 // for a prototype as they write, since the text is then for it.
-const ownIn = ({ option, text }) => option || text ? { ...(option && { option }), ...(text && { text }) } : null;
+const ownIn = ({ option, accept, version, text }) => option || accept || text ? { ...(option && { option }), ...(accept && { accept, version }), ...(text && { text }) } : null;
 function prepareAnswer(id, change, typing) {
   if (prepared[id]?.build && !change.option) prepareRequest(id, change, typing);
   else prepare(id, ownIn({ ...prepared[id], ...change }), typing);
@@ -1128,14 +1129,16 @@ function cancelMove() {
   clearTimeout(leaving);
   leaving = null;
 }
-// The user picks an option, or takes it back if it is the one they had. With the setting
+// The user picks an option, or takes it back if it is the one they had. One that the version
+// on show of the prototype has as a variant accepts it, as its button does. With the setting
 // on, the second click of a double click does nothing, and neither does anything done
 // again to the option that was just picked.
 function pickOption(id, option, again) {
-  const { nextOnPick } = board.settings, isPicked = isAnswer(prepared[id]) && prepared[id].option === option, isNew = !prepared[id];
+  const { nextOnPick } = board.settings, q = question(id), isPicked = optionIn(q, prepared[id]) === option, isNew = !prepared[id];
   if (nextOnPick && (again || (leaving && isPicked))) return;
   cancelMove();
-  prepareAnswer(id, { option: isPicked ? null : option });
+  const accepts = !isPicked && variantIn(q, q.options.find(o => o.key === option));
+  prepareAnswer(id, { option: isPicked || accepts ? null : option, ...(accepts ? { accept: option, version: lastVersion(q.prototype).version } : { accept: null }) });
   if (nextOnPick && isNew) leaving = setTimeout(goOn, MOMENT, id, option);
 }
 // Held down, Enter would go on clicking the option.
@@ -1148,7 +1151,7 @@ function notHeld(e) {
 function goOn(id, option) {
   leaving = null;
   const next = nextToAnswer(), { activeElement } = document;
-  if (!next || over || looking || prepared[id]?.option !== option || (activeElement !== document.body && activeElement?.dataset.key !== `option-${option}`)) return;
+  if (!next || over || looking || optionIn(question(id), prepared[id]) !== option || (activeElement !== document.body && activeElement?.dataset.key !== `option-${option}`)) return;
   select(next.id);
   movedOn = true;
   document.querySelector('#ask h2').focus();
@@ -1298,7 +1301,7 @@ function update(next) {
   }
   // The server takes out what was sent by itself.
   if (board.sentAxes || same(preparedAxes, board.axes)) preparedAxes = null;
-  for (const id of Object.keys(prepared)) if (!canGive(question(id), prepared[id])) delete prepared[id];
+  for (const id of Object.keys(prepared)) if (!(prepared[id] = stillGives(question(id), prepared[id]))) delete prepared[id];
   for (const id of Object.keys(comments)) leaveComments(id, commentId => question(id) && !question(id).thread.some(m => m.id === commentId));
   for (const id of Object.keys(corrections)) if (!canCorrect(term(id), corrections[id])) delete corrections[id];
   for (const id of Object.keys(verdicts)) if (!canJudge(adr(id), verdicts[id])) delete verdicts[id];

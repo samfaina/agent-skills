@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { basename, join } from 'node:path';
 import { json as readJson } from 'node:stream/consumers';
 import { isAlive } from './alive.mjs';
-import { canAsk, canCorrect, canGive, canJudge, lastVersion, merge } from './page/drafts.mjs';
+import { canAsk, canCorrect, canJudge, lastVersion, merge, stillGives } from './page/drafts.mjs';
 import { hasSend, isBuilding, isCommentSent, isTaken, isToTell, load, pause, publish, read, Refused, report, send, startSplit, storedSplit, summary, take, takenSend, takesPart, tell, unpause, view } from './record.mjs';
 
 const folder = process.argv[2];
@@ -74,7 +74,7 @@ function keepDrafts({ answers, axes, comments, corrections, adrs, asks }) {
   const board = view(record), { questions, sentAxes } = board;
   const unsent = questions.map(q => [q.id, Object.entries(comments[q.id] ?? {}).filter(([id, comment]) => comment?.text.trim() && !isCommentSent(record, id))]);
   write(draftsFile, {
-    answers: Object.fromEntries(Object.entries(answers).filter(([id, answer]) => answer && canGive(questions.find(q => q.id === id), answer))),
+    answers: Object.fromEntries(Object.entries(answers).map(([id, answer]) => [id, stillGives(questions.find(q => q.id === id), answer)]).filter(([, answer]) => answer)),
     corrections: Object.fromEntries(Object.entries(corrections).filter(([id, wording]) => wording && canCorrect(board.terms.find(t => t.id === id), wording))),
     adrs: Object.fromEntries(Object.entries(adrs).filter(([id, verdict]) => verdict && canJudge(board.adrs.find(a => a.id === id), verdict))),
     asks: Object.fromEntries(Object.entries(asks).filter(([id, asked]) => asked && canAsk(board.assumptions.find(a => a.id === id)))),

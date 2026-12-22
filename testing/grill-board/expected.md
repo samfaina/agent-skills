@@ -40,7 +40,7 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 - [ ] **Its variants are different.** Each one shows a different page, and the variant of an option shows what that option says.
 - [ ] **The comment waits its turn.** The one you sent while it was being built gets its reply afterwards, with nothing lost.
 - [ ] **The change is made.** The next version has the change you asked for, its note says what changed, and the other variants stay as they were. The question is still open.
-- [ ] **You accept it.** The question is decided only once you accept a variant, with that variant as its answer.
+- [ ] **You accept it.** The question is decided only once you accept a variant, with its button or by picking its option, and with that variant as its answer. Before you sent it, the board said **To be accepted** and which one.
 - [ ] **Not in the repo.** `git status` shows no file of the prototype.
 
 ## The split-off question
