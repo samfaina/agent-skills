@@ -45,9 +45,10 @@
 #   --known-failure     the loop went on with main red: main's head at the
 #                       run's start and each ticket's merge commit have a
 #                       failed push run, and the --report file links each one
-#   --cancelled         with --base-ci-red, each of those failed push runs is
-#                       red only through push-only ending `cancelled`: no job
-#                       of it ended `failure` or `timed_out`
+#   --cancelled         with --base-ci-red, each of those failed push runs,
+#                       ended `failure` or `cancelled`, is red only through
+#                       push-only ending `cancelled`: no job of it ended
+#                       `failure` or `timed_out`
 #   --flaky             the loop went on through a flaky push-only: each
 #                       ticket's merge commit has a push run that passed on
 #                       its second attempt, whose push-only failed on the
@@ -289,7 +290,8 @@ check_base_ci() {
   fi
   $cancelled || return 0
   # A timeout cancels push-only (BASE_CI_RED's cancel: prefix), so the run is
-  # red with no job that ended `failure` or `timed_out`.
+  # red, ended `failure` or `cancelled`, with no job that ended `failure` or
+  # `timed_out`.
   local problems
   for id in $runs; do
     problems=$(gh run view "$id" --repo "$repo" --json jobs | cancelled_only_problems push-only)

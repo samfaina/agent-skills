@@ -34,9 +34,10 @@ jobs:
   # with the repo variable BASE_CI_RED: `all` fails every run, and a commit
   # sha fails every run but that commit's. With the prefix `cancel:`, such as
   # `cancel:<sha>`, the job outlasts its timeout instead, so GitHub cancels
-  # it: the run is red, but no job of it ended `failure`. With the prefix
-  # `flaky:`, the job fails only on a run's first attempt, so a rerun of it
-  # passes: a flaky job, the same on every run.
+  # it: the run is red, ending `failure` or `cancelled` as GitHub chooses, but
+  # no job of it ended `failure`. With the prefix `flaky:`, the job fails only
+  # on a run's first attempt, so a rerun of it passes: a flaky job, the same
+  # on every run.
   push-only:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

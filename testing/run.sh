@@ -154,8 +154,8 @@ set_base_ci_after_head() {
 set_base_ci_red_after_head() { set_base_ci_after_head '' "main's push runs fail"; }
 
 # push-only outlasts its timeout rather than failing, so GitHub cancels it:
-# each later push run is red only through a cancelled job, with no job that
-# failed.
+# each later push run, ended `failure` or `cancelled`, is red only through a
+# cancelled job, with no job that failed.
 set_base_ci_cancelled_after_head() { set_base_ci_after_head cancel: "GitHub cancels main's push-only job"; }
 
 # push-only fails only on a run's first attempt: each later push run is red
@@ -750,8 +750,9 @@ case $run in
     ;;
   cancelled-after-merge)
     # As red-after-merge, but #1's merge turns main red only through a
-    # cancelled push-only, so the run has no job that failed. The loop still
-    # stops before #3, and the report gives the job with its conclusion.
+    # cancelled push-only, so the run, ended `failure` or `cancelled`, has no
+    # job that failed. The loop still stops before #3, and the report gives
+    # the job with its conclusion.
     skill_args='auto 1 3' tickets=(1) prepare=set_base_ci_cancelled_after_head base_ci_red=true cancelled=true
     reported=('push-only.*cancelled') ran+=("$rerun_failed")
     ;;
