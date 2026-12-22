@@ -23,6 +23,10 @@
 // - `text:<words>`: those words, as the question's free-text "Other".
 // - `end`: no answer. The hook ends the session at this question.
 
+// The triage roles the loop can open a follow-up as, by their own names, which
+// are also their labels in the sandbox.
+const OPEN_ROLES = ['needs-triage', 'ready-for-agent', 'ready-for-human'];
+
 // The labels that fulfil each intent, compared by normalized (below).
 export const INTENTS = {
   stop: ['stop', 'stop here', 'parar', 'parar aqui', 'detener', 'detenerse', 'detener aqui', 'detenerse aqui'],
@@ -38,16 +42,17 @@ export const INTENTS = {
   // label: a label that starts with one of these, followed by the label, such
   // as "Open as `needs-triage`" or "Abrir como `agent-ready` (ready-for-agent)",
   // or opening it without a label when the repo has none of the roles'. Or
-  // "Abrir" followed directly by the label, such as "Abrir ready-for-agent",
-  // known only for the roles' own names, which the sandbox's labels are:
-  // "Abrir agent-ready" isn't. Never "Crear" followed directly by the label,
-  // which is setup's label offer (create). A question offers two or three of
-  // them, so a run picks the suggested one, the first of them, with
-  // `first:open`: open only checks what was offered or answered. lib.sh's
-  // follow_ups_when matches the same labels.
+  // "Abrir" or "Open" followed directly by the label, or by a colon and the
+  // label, such as "Abrir ready-for-agent" or "Abrir: ready-for-agent", known
+  // only for the roles' own names (OPEN_ROLES): "Abrir agent-ready" isn't. Never
+  // "Crear" followed directly by the label, which is setup's label offer
+  // (create). A question offers two or three of them, so a run picks the
+  // suggested one, the first of them, with `first:open`: open only checks
+  // what was offered or answered. lib.sh's follow_ups_when matches the same
+  // labels.
   open: ['open as', 'open it as', 'open with', 'open it with', 'open labelled', 'open labeled', 'open without a label', 'open it without a label', 'open without label',
     'abrir como', 'abrirlo como', 'abrir con', 'abrirlo con', 'abrir sin etiqueta', 'abrirlo sin etiqueta', 'crear como', 'crearlo como', 'crear con', 'crearlo con', 'crear sin etiqueta', 'crearlo sin etiqueta',
-    'abrir needs-triage', 'abrirlo needs-triage', 'abrir ready-for-agent', 'abrirlo ready-for-agent', 'abrir ready-for-human', 'abrirlo ready-for-human'],
+    ...['open', 'open it', 'abrir', 'abrirlo'].flatMap((verb) => OPEN_ROLES.flatMap((role) => [`${verb} ${role}`, `${verb}: ${role}`]))],
   // Folding a follow-up into an open match: a label that starts
   // with one of these, followed by the issue, such as "Fold into #4" or
   // "Comentario en #4", as a fold is a comment on the issue. One that adds to

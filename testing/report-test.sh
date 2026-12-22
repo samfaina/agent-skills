@@ -105,6 +105,13 @@ check "final: the last message with text before the follow-ups question, with th
   "$(printf '%s\n%s' 'Follow-ups:' '1. reverse()')" "$(transcript final < "$work/follow-ups.log")"
 check "report: still the last message, after the follow-ups question" \
   'Opened https://github.com/o/r/issues/9' "$(transcript report < "$work/follow-ups.log")"
+# The same with a colon between the verb and the label in the open options, in
+# Spanish and in English.
+for verb in Abrir Open; do
+  sed -E "s/(Abrir como|Open as) \`([a-z-]+)\`/$verb: \\2/g" "$work/follow-ups.log" > "$work/colon.log"
+  check "final: the report before a follow-ups question that offers $verb: <label>" \
+    "$(printf '%s\n%s' 'Follow-ups:' '1. reverse()')" "$(transcript final < "$work/colon.log")"
+done
 # The question in a message of its own: final is the message before it.
 grep -v '"text":"Follow-ups:' "$work/follow-ups.log" > "$work/own-message.log"
 check "final: the message before a follow-ups question asked on its own" \

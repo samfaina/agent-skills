@@ -12,10 +12,10 @@ js() {
 # A regex of the option that the loop's question about each follow-up, after
 # the final report, offers and no other question of the loop does: open it as
 # a triage role's label, or without one, in English or Spanish, as the open
-# intent's labels in answers.mjs, such as "Open as `needs-triage`" or "Abrir
-# ready-for-agent". As an answers entry's `when`, it matches the line of that
-# option's label in the question's text.
-follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|abrir(lo)? [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
+# intent's labels in answers.mjs, such as "Open as `needs-triage`", "Abrir
+# ready-for-agent" or "Abrir: ready-for-agent". As an answers entry's `when`,
+# it matches the line of that option's label in the question's text.
+follow_ups_when='^[*_`]*(open( it)? (as|with|labell?ed|without( a)? label)|(abrir|crear)(lo)? (como|con|sin etiqueta)|(abrir(lo)?|open( it)?)[*_`]*:?[*_`]* [*_`]*(needs-triage|ready-for-agent|ready-for-human))([^a-z]|$)'
 
 # Prints a `when` that fits a question offering an option for each intent
 # given, a name in answers.mjs or option:<regex>, for questions that name no
