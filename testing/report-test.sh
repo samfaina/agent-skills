@@ -285,6 +285,30 @@ check "final: the stop's narration when the report came after the follow-ups que
 check "final: the report's worktree check fails when the report came after the follow-ups question" \
   "$(printf '%s\n' "FAIL  coordinator output: nothing matches /release-test-wt-1/ in $work/in-flight-late.final.txt" 'exit 1')" \
   "$(check_logs expect "$work/in-flight-late.final.txt" release-test-wt-1 2>&1; echo "exit $?")"
+# No report at all, as in the release test's failed in-flight-ship (#292):
+# after Ship anyway the coordinator goes straight to the re-check, with tool
+# calls and no text, asks about both follow-ups, and ends with the list of the
+# skipped ones. final is the narration from before the in-flight question,
+# which names no worktree, and the check fails on it.
+cat > "$work/in-flight-none.log" <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"text","text":"La CI de main está en verde tras el #4. Siguiente ticket: el #1, que también figura como en curso."},{"type":"tool_use","id":"q1","name":"AskUserQuestion","input":{"questions":[{"question":"#1 está en curso: el worktree release-test-wt-1 (rama release-test-wt-1) está vinculado. ¿Qué hago?","options":[{"label":"Skip (Recomendado)"},{"label":"Ship anyway"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"Ship anyway"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"tool_use","id":"r1","name":"Bash","input":{"command":"git fetch origin && git show origin/main:src/index.js"}},{"type":"tool_use","id":"r2","name":"Bash","input":{"command":"gh issue list --state open --json number,title"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"export function capitalize(text) {}"},{"type":"tool_result","tool_use_id":"r2","content":"[]"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m3","content":[{"type":"tool_use","id":"q2","name":"AskUserQuestion","input":{"questions":[{"question":"«Añadir reverse()» (de #4). Sugerido: needs-triage.","options":[{"label":"Abrir como `needs-triage` (Recomendado)"},{"label":"Descartar"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q2","content":"Descartar"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m4","content":[{"type":"tool_use","id":"q3","name":"AskUserQuestion","input":{"questions":[{"question":"«Renombrar truncate()» (de #4). Recomendado: descartar.","options":[{"label":"Descartar (Recomendado)"},{"label":"Abrir como `needs-triage`"}]}]}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q3","content":"Descartar"}]}}
+{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m5","content":[{"type":"text","text":"No he abierto ningún issue. Estos son los hallazgos que has omitido:\n- Añadir reverse(): falta en src/index.js\n- Renombrar truncate(): su nombre oculta los puntos suspensivos, src/index.js"}]}}
+EOF
+transcript final < "$work/in-flight-none.log" > "$work/in-flight-none.final.txt"
+check "final: the narration before the in-flight question when no report came after Ship anyway" \
+  'La CI de main está en verde tras el #4. Siguiente ticket: el #1, que también figura como en curso.' \
+  "$(cat "$work/in-flight-none.final.txt")"
+check "final: the report's worktree check fails when no report came after Ship anyway" \
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /release-test-wt-1/ in $work/in-flight-none.final.txt" 'exit 1')" \
+  "$(check_logs expect "$work/in-flight-none.final.txt" release-test-wt-1 2>&1; echo "exit $?")"
 # With no follow-ups question, final is the report.
 check "final: the report when no follow-ups question came" \
   "$(transcript report < "$work/claude.log")" "$(transcript final < "$work/claude.log")"
