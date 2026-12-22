@@ -888,6 +888,19 @@ check "changed_fields_problems: a line added outside any field" 'changes a line 
 check "changed_fields_problems: succeeds, with pipefail, when the files differ" 0 \
   "$(changed_fields_problems "$sandbox_md" "$work/shipping.md" 'Merge approval' 'After merge' >/dev/null; echo $?)"
 
+# The sandbox's own shipping.md is up to date as setup would write it: its
+# Branch naming carries the template's sentence on the 40-character cap,
+# which setup always adds, or every setup run on the reset sandbox proposes
+# to change it (#277). The sentence is the one of the template's Branch
+# naming that names 40 characters, split at each ". ", which keeps the
+# period inside `link.exe`.
+branch_naming() { grep '^- \*\*Branch naming:\*\*' "$1" | tr -d '\r'; }
+cap_sentence=$(branch_naming "$template" \
+  | awk '{ n = split($0, s, /\. /); for (i = 1; i <= n; i++) if (s[i] ~ /40 characters/) print s[i] (i < n ? "." : "") }')
+check "the template's Branch naming has a sentence on the 40-character cap" 1 "$(printf '%s\n' "$cap_sentence" | grep -c .)"
+check "the sandbox's Branch naming has the template's sentence on the 40-character cap" 1 \
+  "$(branch_naming "$sandbox_md" | grep -cF "$cap_sentence")"
+
 # --template: shipping.md opens with the template's one "Read by" line and
 # keeps no placeholder text of the template's.
 check "template_problems: none for a filled file" '' "$(template_problems "$work/shipping.md" "$template")"
