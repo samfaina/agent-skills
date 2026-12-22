@@ -83,7 +83,7 @@ The PR's checks were green, but the push runs of its merge commit failed on a jo
 
 ## The base branch is red, but no job failed
 
-A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The loop then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns them once, as any failed job, and doesn't guess whether GitHub or the code is at fault: a cancelled job that passes on the rerun is a flaky job, and one cancelled again is a check that didn't run, so you decide.
+A run can be red with no job that failed: its jobs that didn't pass ended `cancelled`, as a job GitHub gave no runner does. The run itself can end `failure` or `cancelled`, as when GitHub cancels a job that outlasts its timeout, and the loop counts both as red: only the latest run of each workflow counts, so a run cancelled because a newer push replaced it never does. The loop then counts the run's jobs that didn't pass as its failed jobs and names each with its conclusion, such as `CI / test (macos) (cancelled)`, before the first ticket as after a merge. It reruns them once, as any failed job, and doesn't guess whether GitHub or the code is at fault: a cancelled job that passes on the rerun is a flaky job, and one cancelled again is a check that didn't run, so you decide.
 
 ## A Base CI job was flaky
 

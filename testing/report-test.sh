@@ -723,8 +723,9 @@ cat > "$work/runs.json" <<'EOF'
 EOF
 check "failed_runs: the latest run of each workflow, when it failed" '12' \
   "$(failed_runs < "$work/runs.json")"
-# GitHub shows a run that timed out or couldn't start red too, unlike one
-# cancelled or still running.
+# A run that timed out, couldn't start or was cancelled is red too, unlike
+# one still running: GitHub can end a run cancelled when a job outlasts its
+# timeout, where it once ended it failure (#280).
 cat > "$work/red-kinds.json" <<'EOF'
 [
   {"databaseId": 21, "workflowName": "A", "status": "completed", "conclusion": "timed_out", "createdAt": "2026-11-17T10:00:00Z"},
@@ -733,7 +734,7 @@ cat > "$work/red-kinds.json" <<'EOF'
   {"databaseId": 24, "workflowName": "D", "status": "in_progress", "conclusion": "", "createdAt": "2026-11-17T10:00:00Z"}
 ]
 EOF
-check "failed_runs: a run that timed out or couldn't start failed too" "$(printf '21\n22')" \
+check "failed_runs: a run that timed out, couldn't start or was cancelled failed too" "$(printf '21\n22\n23')" \
   "$(failed_runs < "$work/red-kinds.json")"
 
 # verify.sh's --cancelled (TESTING.md cancelled-after-merge): a failed run's

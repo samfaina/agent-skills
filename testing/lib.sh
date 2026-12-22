@@ -840,11 +840,12 @@ latest_runs='Object.values(d.reduce((latest, r) => { const l = latest[r.workflow
 # Prints the id of each failed Base CI run, one per line, from the JSON of
 # `gh run list --commit <sha> --event push --json
 # databaseId,workflowName,conclusion,status,createdAt` on stdin: a run that
-# failed, timed out or couldn't start. Only the latest run of each workflow
-# counts: a commit pushed again, as a sandbox reset pushes `baseline`, gets a
-# new run, and its result replaces the one before.
+# failed, timed out, couldn't start or was cancelled, as the loop reads red.
+# Only the latest run of each workflow counts: a commit pushed again, as a
+# sandbox reset pushes `baseline`, gets a new run, and its result replaces the
+# one before.
 failed_runs() {
-  js "$latest_runs"'.filter((r) => ["failure", "timed_out", "startup_failure"].includes(r.conclusion)).map((r) => r.databaseId)'
+  js "$latest_runs"'.filter((r) => ["failure", "timed_out", "startup_failure", "cancelled"].includes(r.conclusion)).map((r) => r.databaseId)'
 }
 
 # Prints what keeps a failed run from being red only through the cancelled job
