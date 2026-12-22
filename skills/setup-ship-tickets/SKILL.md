@@ -52,6 +52,8 @@ For each field, take the value from the first source that settles it:
 
 Whatever pattern Branch naming takes, the value written adds the template's sentence on the 40-character cap. The cap isn't a choice: a question about Branch naming offers patterns only, without the cap.
 
+On every run, an update included, read the checks the CI row lists and note each one that fails a PR for lacking a change outside **setup's files** (step 3), such as a check that fails a PR adding no changelog line. The note is for **Report**, not for the CI value in `shipping.md`.
+
 A field is **settled** when one source gives one clear answer. Collect the unsettled ones, plus any inference resting on fewer than three examples, and ask the user about them, each question offering the inferred value first. Ask with your structured question tool and wait for the answers.
 
 Ask about Workers in two rounds. First ask whether every worker role uses the same agent or each role gets its own. Then ask for the Orca agent id: one question for all roles, or one per role. `orca orchestration worker-start --help` lists the ids Orca knows, such as `codex` and `opencode2` (OpenCode 2).
@@ -147,7 +149,7 @@ cd <tmp-dir> && git rev-parse --abbrev-ref HEAD
 
 It must print `agents/shipping-config`. Git checks a branch out in one worktree at a time, so this can't pass in the user's checkout. Checking only that `<tmp-dir>` exists isn't enough: git can see a worktree the shell can't reach. If the `cd` fails or the output is anything else, the worktree check fails. Stop: write nothing, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**.
 
-Write every file there, and nowhere else: setup writes nothing in the user's checkout. Write files by their absolute path under `<tmp-dir>`, and start each shell command that writes there with `cd <tmp-dir> &&`, so a failed `cd` stops it. Write `docs/agents/shipping.md` following the template, with its placeholder text replaced by the values from step 2:
+Write every file there, and nowhere else: setup writes nothing in the user's checkout. **Setup's files** are `docs/agents/shipping.md` and, of `.claude/settings.json`, `.claude/hooks/merge-hook.sh` and `.gitattributes`, those that the change to the merge hook or the rule the user chose in step 2 touches. The PR changes setup's files and no other file, even when the repo's CI, docs or PR template want something more on every PR, such as a changelog line or a version bump. Write files by their absolute path under `<tmp-dir>`, and start each shell command that writes there with `cd <tmp-dir> &&`, so a failed `cd` stops it. Write `docs/agents/shipping.md` following the template, with its placeholder text replaced by the values from step 2:
 
 - Keep the line saying which skill reads the file, taken from the template, and on an update replace an older one with it.
 - Drop the paragraph after it, about running setup or copying the file by hand.
@@ -162,7 +164,7 @@ Apply what the user chose in step 2, in the same worktree:
 
 Keep every other key and entry those files have. Check that `.claude/settings.json` parses as JSON.
 
-Show the user each file you wrote (or the diff, on an update). Then ask for their go-ahead with your structured question tool and wait for the answer: **Go ahead** (offered first) commits and opens the PR; **Stop** commits nothing and opens no PR. On **Stop**, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**.
+Show the user each file you wrote (or the diff, on an update). Then ask for their go-ahead with your structured question tool and wait for the answer. Ask it once, and only for setup's files: never ask to add another file. **Go ahead** (offered first) commits and opens the PR; **Stop** commits nothing and opens no PR. On **Stop**, run `git worktree remove --force <tmp-dir>` and `git branch -D agents/shipping-config` from the user's checkout, and go to **Report**.
 
 Then commit, `git push -u origin agents/shipping-config`, and `gh pr create --base <default> --body-file <file>` with a body listing each value and where it came from, and, when the PR changes them, the merge hook with what it does and the rule with why it goes. Write the body to <file> with your file-writing tool, outside the worktree and the user's checkout, so that no shell rewrites its backticks, quotes or `$`. Remove the worktree with `git worktree remove <tmp-dir>`, run from the user's checkout: on Windows, git can't delete a folder a shell is still in. Then remove the body file.
 
@@ -172,6 +174,7 @@ Done when either the PR is open and the worktree and the body file are removed, 
 
 - The version of the skills that ran, from the version check, or that it is unknown and why.
 - The PR URL. `ship-tickets` can run once it merges. If step 3 was skipped, say instead that `shipping.md` is up to date and `ship-tickets` can run now, or once the preflight failures below are fixed. If the worktree check failed, say so instead: give `<tmp-dir>` and what the check printed, and say that setup wrote nothing and opened no PR. If the user picked **Stop** at the go-ahead, say instead that setup committed nothing and opened no PR, so the default branch's `shipping.md` stays as it was.
+- If a PR is open and step 2 noted a CI check that wants a change outside setup's files: that check may fail on setup's PR, and the user adds the change it wants on that PR, since setup doesn't.
 - If the PR changes the merge hook or the rule: Claude Code reads `.claude/` from the local checkout, not the remote, so pull the default branch into the checkout the coordinator runs in once the PR merges, then start the coordinator in a new session. Until then, that checkout keeps what it had.
 - What happened to GitHub's "Automatically delete head branches" setting: turned on, already on, left off, or couldn't be changed. When it couldn't, give the error or the refusal, the command `gh repo edit --delete-branch-on-merge`, and the setting under **Settings** → **General** → **Pull Requests**, for the user to change themselves. When an update changed After merge to "nothing" because the setting is on, say so.
 - Each preflight failure still open, with the fix the user needs. A failed provenance check names the skill and the path the worker would load it from.
