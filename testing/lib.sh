@@ -38,8 +38,10 @@ setup_questions() {
   # Not the label offer, whose options may be "Sí, crearla" and "No".
   setup_deletion_question="$(offers_when yes no)(?!$(offers_when create))"
   setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
-  # Round 1 isn't round 2, whose options or descriptions may start "All roles".
-  setup_workers_question="$(offers_when same-agent)"'(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
+  # Round 1 names agents, workers or roles: a line of another question can
+  # start with "El mismo" or "The same" too. It isn't round 2, whose options or
+  # descriptions may start "All roles".
+  setup_workers_question="$(offers_when same-agent)"'(?=[\s\S]*(agent|worker|\brol))(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
   setup_agent_question=$(offers_when 'option:^claude$')
   # Branch naming offers a pattern: a label that is one such as `<n>-<title>`,
   # starts with kebab, as in "kebab-case issue title", or names the title or
