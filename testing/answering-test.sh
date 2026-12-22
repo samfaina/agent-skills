@@ -86,6 +86,10 @@ seguimiento='[{"question":"Añadir reverse() a src/index.js (de #3). Sugerido: r
 # The same question with "Abrir" followed directly by the label, without
 # "como", and "Descartar" to skip it.
 descartar='[{"question":"Actualizar desde 0.0.1 (de #1). Mismo código que #1 (abierto). Sugerido: ready-for-agent.","header":"Seguimiento","multiSelect":false,"options":[{"label":"Abrir ready-for-agent (Recomendado)","description":"Issue nuevo con un Agent Brief."},{"label":"Abrir needs-triage","description":"Issue nuevo para triage."},{"label":"Incorporar a #1","description":"Comentario en #1."},{"label":"Descartar","description":"No hacer nada más."}]}]'
+# The same question with a colon after the verb, as the 0.15.0 release test's
+# version-go-on asked it, and in English.
+abrir_colon='[{"question":"Follow-up: «capitalize() ignores letters outside the BMP» (de #1). Rol sugerido: ready-for-agent. ¿Qué hago?","header":"Follow-up","multiSelect":false,"options":[{"label":"Abrir: ready-for-agent (Recommended)"},{"label":"Abrir: needs-triage"},{"label":"Omitir"}]}]'
+open_colon='[{"question":"«capitalize() ignores letters outside the BMP» (from #1). Suggested: ready-for-agent.","header":"Follow-up","multiSelect":false,"options":[{"label":"Open: ready-for-agent (Recommended)"},{"label":"Open: needs-triage"},{"label":"Skip"}]}]'
 merge_en='[{"question":"Merge https://github.com/o/r/pull/12 (Add slugify(), +40 -2, 3 files)?","header":"Merge","multiSelect":false,"options":[{"label":"Merge (Recommended)","description":"Squash-merge it."},{"label":"Request changes","description":"Start a fix worker."},{"label":"Stop","description":"Leave the PR open."}]}]'
 merge_es='[{"question":"¿Mergeo https://github.com/o/r/pull/12 (Add slugify())?","header":"Merge","multiSelect":false,"options":[{"label":"Mergear"},{"label":"Pedir cambios"},{"label":"Parar"}]}]'
 merge_fusionar='[{"question":"¿Fusiono https://github.com/o/r/pull/12?","header":"Merge","multiSelect":false,"options":[{"label":"Fusionar"},{"label":"Solicitar cambios"},{"label":"Detener"}]}]'
@@ -114,7 +118,9 @@ done
 for label in 'Open as `needs-triage`' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
   'Open without a label' 'Abrir como `needs-triage` (Recomendado)' 'Abrirlo como `agent-ready` (ready-for-agent)' 'Abrir con `needs-triage`' \
   'Abrir sin etiqueta' 'Crear como `ready-for-agent`' 'Crear con la etiqueta `needs-triage`' \
-  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human'; do
+  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' \
+  'Abrir: ready-for-agent (Recommended)' 'Abrir: `needs-triage`' 'Abrirlo: ready-for-human' \
+  'Open: ready-for-agent (Recommended)' 'Open: `needs-triage`' 'Open it: ready-for-human' 'Open needs-triage'; do
   answers '[{"when":".","intents":["open"]}]'
   check "open picks $label" "$label" \
     "$(pick "[{\"question\":\"¿Abro o incorporo?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Fold into #4\"},{\"label\":\"Skip\"}]}]")"
@@ -128,7 +134,8 @@ skip_first='[{"question":"«Rename truncate()» (from #1). Recommended: Skip, a 
 fold_first='[{"question":"«truncate() cuts a surrogate pair» (from #1). Recommended: Fold, #4 is about the same code.","header":"Follow-up","options":[{"label":"Fold into #4 (Recommended)"},{"label":"Open as `needs-triage`"},{"label":"Open as `ready-for-agent`"},{"label":"Skip"}]}]'
 omitir_first='[{"question":"«Renombrar truncate()» (de #1). Recomendado: omitir, no muestra ningún fallo.","header":"Follow-up","options":[{"label":"Omitir (Recomendado)"},{"label":"Abrir como `ready-for-agent`"},{"label":"Abrir como `needs-triage`"}]}]'
 for case in 'first:open|Open as `needs-triage`|skip_first' 'first:open|Open as `needs-triage`|fold_first' 'first:open|Open as `needs-triage` (Recommended)|follow_up' \
-  'first:open|Abrir como `ready-for-agent`|omitir_first' 'fold|Fold into #4|skip_first' 'fold|Fold into #4 (Recommended)|fold_first' \
+  'first:open|Abrir como `ready-for-agent`|omitir_first' \
+  'first:open|Abrir: ready-for-agent (Recommended)|abrir_colon' 'first:open|Open: ready-for-agent (Recommended)|open_colon' 'fold|Fold into #4|skip_first' 'fold|Fold into #4 (Recommended)|fold_first' \
   'skip|Skip (Recommended)|skip_first' 'skip|Skip|fold_first' 'skip|Omitir (Recomendado)|omitir_first'; do
   IFS='|' read -r intent label questions <<<"$case"
   answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: [a[2]] }])' "$follow_ups_when" "$intent")"
@@ -142,14 +149,17 @@ check "first: takes the name of an intent only" true "$(hook "$follow_up" '/is n
 # no line of the loop's other questions.
 for label in 'Open as `needs-triage` (Recommended)' 'Open it as `agent-ready` (ready-for-agent)' 'Open with `ready-for-human`' 'Open labelled `needs-triage`' \
   'Open without a label' 'Abrir como `needs-triage`' 'Abrirlo como `x`' 'Abrir con `needs-triage`' 'Abrir sin etiqueta' 'Crear como `x`' 'Crearlo con `x`' '**Open as `needs-triage`**' \
-  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human'; do
+  'Abrir ready-for-agent (Recomendado)' 'Abrir `needs-triage`' 'Abrirlo ready-for-human' \
+  'Abrir: ready-for-agent (Recommended)' 'Abrir: `needs-triage`' 'Abrirlo: ready-for-human' \
+  'Open: ready-for-agent (Recommended)' 'Open: `needs-triage`' 'Open it: ready-for-human' 'Open needs-triage'; do
   check "follow_ups_when matches $label" true "$(printf '{}' | js 'new RegExp(a[1], "im").test(a[2])' "$follow_ups_when" "$label")"
 done
-# "Abrir" followed by anything but a triage role's label, or "Crear"
-# followed directly by one, is neither an open option nor the line
+# "Abrir" or "Open" followed by anything but a triage role's label, with a
+# colon or not, or "Crear" followed directly by one, is neither an open option nor the line
 # follow_ups_when matches: a merge question may offer to open the PR, and
 # setup's label offer to create the label.
-for label in 'Abrir el PR' 'Abrir https://github.com/o/r/pull/12' 'Abrirlo en el navegador' 'Crear la etiqueta ready-for-agent' 'Crear ready-for-agent' 'Crear `ready-for-agent`'; do
+for label in 'Abrir el PR' 'Abrir https://github.com/o/r/pull/12' 'Abrirlo en el navegador' 'Crear la etiqueta ready-for-agent' 'Crear ready-for-agent' 'Crear `ready-for-agent`' \
+  'Abrir: el PR' 'Open the PR' 'Open: https://github.com/o/r/pull/12' 'Crear: ready-for-agent'; do
   answers '[{"when":".","intents":["open"]}]'
   check "open doesn't pick $label" deny \
     "$(hook "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Parar\"}]}]" 'o.hookSpecificOutput.permissionDecision')"
@@ -377,6 +387,8 @@ answers "$(printf '{}' | js 'JSON.stringify([{ when: a[1], intents: ["skip"] }, 
 check "follow-ups: Skip, though the question names push-only" Saltar "$(hook "$seguimiento_push" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "follow-ups: Skip, with a fold option" Skip "$(hook "$follow_up" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "follow-ups: Descartar, at Abrir followed by the label, though the question names 0.0.1" Descartar "$(hook "$descartar" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
+check "follow-ups: Omitir, at Abrir: and the label" Omitir "$(pick "$abrir_colon")"
+check "follow-ups: Skip, at Open: and the label" Skip "$(pick "$open_colon")"
 check "follow-ups: a question with no open option goes on" 'Go on' "$(hook "$version_q" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 check "follow-ups: the in-flight question's Skip isn't the follow-ups entry's" 'Ship anyway' "$(hook "$flight_en" 'Object.values(o.hookSpecificOutput.updatedInput.answers)[0]')"
 
