@@ -4207,11 +4207,24 @@ test('in a browser, picking an option that the last version of the prototype has
   await kept(answer);
   assert.deepEqual([await picked(), await own()], [['B'], [nuance, answer.text]]);
 
-  // Looking at another variant answers nothing.
+  // The prototype opens on the variant to be accepted, also in a page opened later. Looking at another answers nothing.
+  const onShow = () => user.read(() => document.querySelector('.variants [aria-pressed=true]').textContent);
   await user.click('[data-key=see-prototype]');
+  assert.equal(await onShow(), 'B Step by step');
+  await user.read(() => location.reload());
+  await user.until(() => document.querySelector('[data-key=form]') && !document.querySelector('#prototype').checkVisibility());
+  await user.click('[data-key=form]');
+  await user.click('[data-key=see-prototype]');
+  assert.equal(await onShow(), 'B Step by step');
   await user.click('[data-key=variant-A]');
   await shows('#prototype-actions', `To be accepted: Step by step (${answer.text})`);
   await kept(answer);
+  await user.click('[data-key=close-prototype]');
+  // Nor does the one they looked at last stay on show once they pick another.
+  for (const key of 'BB') await user.click(`[data-option=${key}]`);
+  await kept(answer);
+  await user.click('[data-key=see-prototype]');
+  assert.equal(await onShow(), 'B Step by step');
   await user.click('[data-key=close-prototype]');
 
   await user.click('#footer .main');

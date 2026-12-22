@@ -1,6 +1,6 @@
 // The page of the board. The server says what the board holds; this file only
 // shows it and keeps what the user prepares until they send it.
-import { canAsk, canCorrect, canJudge, hasNone, inWords, isAboutPrototype, isAnswer, isLeft, lastVersion, merge, stillGives, titleIn, variantIn } from './drafts.mjs';
+import { canAsk, canCorrect, canJudge, hasNone, inWords, isAboutPrototype, isAnswer, isLeft, lastVersion, merge, stillGives, titleIn, variantFor } from './drafts.mjs';
 import { chain, layout } from './graph.mjs';
 
 let board = null, selected = null, reviewing = false, failed = false;
@@ -445,12 +445,14 @@ function nextButton() {
 // give it up. Seen, it takes the place of the question, with its thread beside it.
 function variantOf(q) {
   const { variants } = lastVersion(q.prototype), named = key => variants.find(v => v.key === key);
-  return named(picked[q.id]) ?? named(q.decision?.accept) ?? named(q.recommended) ?? variants[0];
+  return named(picked[q.id]) ?? named((q.decision ?? q.sent ?? prepared[q.id])?.accept) ?? named(q.recommended) ?? variants[0];
 }
 function buildingLine(q) {
   const name = q.sent?.build && q.progress === 'working' ? 'building' : q.state === 'open' && lastVersion(q.prototype) && q.thread.some(m => m.on && m.progress === 'working') ? 'changing' : null;
   return name && h('p', { class: 'building' }, icon('working'), t(name));
 }
+// What changes in an answer as the user accepts a variant of the version on show.
+const accepting = (q, { key }) => ({ option: null, accept: key, version: lastVersion(q.prototype).version });
 const discardButton = q => h('button', { class: 'action', 'data-key': 'discard-prototype', onclick: () => prepare(q.id, { discard: true }) }, t('discardPrototype'));
 
 // What the user prepared about it, with the cross that takes it back, or null. What they wrote to
@@ -498,7 +500,7 @@ function showPrototype(again = false) {
     h('span', {}, name));
   fill('prototype-actions', buildingLine(q), given,
     q.sent && h('p', {}, icon(q.progress), `${words(q, q.sent)}. `, t(q.progress)), q.decision && h('p', {}, icon('decided'), words(q, q.decision)),
-    !given && answerable(q) && [h('button', { class: 'main', 'data-key': 'accept', onclick: () => prepareAnswer(q.id, { option: null, accept: variant.key, version: version.version }) }, t('accept', { variant: variant.title })), discardButton(q)],
+    !given && answerable(q) && [h('button', { class: 'main', 'data-key': 'accept', onclick: () => prepareAnswer(q.id, accepting(q, variant)) }, t('accept', { variant: variant.title })), discardButton(q)],
     h('button', { class: 'link', 'data-key': 'close-prototype', onclick: () => look(false) }, t('back')));
   const shows = `${q.number}/${version.version}?variant=${encodeURIComponent(variant.key)}`;
   if (framed === shows && !again) return;
@@ -1137,8 +1139,10 @@ function pickOption(id, option, again) {
   const { nextOnPick } = board.settings, q = question(id), isPicked = optionIn(q, prepared[id]) === option, isNew = !prepared[id];
   if (nextOnPick && (again || (leaving && isPicked))) return;
   cancelMove();
-  const accepts = !isPicked && variantIn(q, q.options.find(o => o.key === option));
-  prepareAnswer(id, { option: isPicked || accepts ? null : option, ...(accepts ? { accept: option, version: lastVersion(q.prototype).version } : { accept: null }) });
+  const variant = !isPicked && variantFor(q, q.options.find(o => o.key === option));
+  // The prototype opens on what the user accepts.
+  if (variant) picked[id] = option;
+  prepareAnswer(id, variant ? accepting(q, variant) : { option: isPicked ? null : option, accept: null });
   if (nextOnPick && isNew) leaving = setTimeout(goOn, MOMENT, id, option);
 }
 // Held down, Enter would go on clicking the option.
@@ -1173,7 +1177,8 @@ async function chooseNextOnPick({ target }) {
 }
 
 // Asks for a prototype, with the answer that was there, so that it is one again
-// if the request is taken back. Taking back anything else leaves nothing.
+// if the request is taken back. Taking back anything else leaves nothing,
+// but the cross of a variant accepted, beside it, leaves what qualified it.
 function prepareRequest(id, change, typing) {
   const { inPage, ...given } = { ...prepared[id], ...change };
   prepare(id, { build: true, ...(inPage && { inPage }), ...ownIn(given) }, typing);

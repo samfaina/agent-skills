@@ -19,8 +19,8 @@ export const merge = (kept, change) => ({
 export const hasNone = prototype => !prototype || prototype.state === 'discarded';
 export const lastVersion = prototype => prototype?.state === 'shown' ? prototype.versions.at(-1) : null;
 export const accepted = (prototype, { accept, version }) => prototype?.versions[version - 1]?.variants.find(v => v.key === accept);
-// The variant of the version on show that an option is, if any: one with its key can be called something else.
-export const variantIn = ({ prototype }, { key, title }) => lastVersion(prototype)?.variants.find(v => v.key === key && v.title === title);
+// The variant that shows an option in the version on show, if any: one with its key can be called something else.
+export const variantFor = ({ prototype }, { key, title }) => lastVersion(prototype)?.variants.find(v => v.key === key && v.title === title);
 export const isAboutPrototype = answer => Boolean(answer?.build || answer?.discard);
 // Whether it decides its question. What is kept with a request for a prototype doesn't.
 export const isAnswer = answer => !isAboutPrototype(answer) && Boolean(answer?.option ?? answer?.text ?? answer?.accept);

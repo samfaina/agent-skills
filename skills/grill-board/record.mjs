@@ -212,7 +212,7 @@ function sendEnd(record, { finish, reopen, ...rest }) {
 const changedByEnd = (record, { finish, reopen }) => record.questions.filter(q => finish ? stateOf(q) === 'open' : reopen && q.deferred === 'finish');
 
 function readAnswer({ id, options }, { option, text, defer, reopen, split, with: joined, build, inPage, directions, discard, accept, version }) {
-  // A text goes with an option or a variant, which it qualifies, or alone.
+  // A text goes with an option or a variant, which it qualifies, or alone. An option and a variant don't go together.
   if ([option ?? accept ?? text, option && accept, defer, reopen, split, build, discard].filter(given => given !== undefined).length === 1) {
     if (defer === true) return { defer };
     if (reopen === true) return { reopen };
