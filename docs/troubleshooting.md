@@ -79,7 +79,7 @@ Pick **Stop** to fix the base branch first, then run the skill again. Pick **Go 
 
 ## The loop stopped after a merge turned the base branch red
 
-The PR's checks were green, but the push runs of its merge commit failed on a job that wasn't already failing, as when the repo runs a wider set of jobs on the base branch than on PRs, and it failed again when the coordinator reran it. The PR stays merged and the ticket closed. The final report gives, for each failed job, the commit, each attempt's result and link, and the job's result in the run of the merge's parent commit: passed, failed or no run. It doesn't say whether the merge caused the failure: that is yours to judge. Read the failure (`gh run view <run-id> --log-failed`), then fix the base branch or revert the merge, and run the skill again for the tickets that are left.
+The PR's checks were green, but the push runs of its merge commit failed on a job that wasn't already failing, as when the repo runs a wider set of jobs on the base branch than on PRs, and it failed again when the coordinator reran it. The PR stays merged and the ticket closed. The final report gives, for each failed job, the commit, each attempt's result and link, and the job's result in the run of the merge's parent commit: passed, failed, didn't finish or no run. A job that **didn't finish** there was cancelled, as by a newer push, a timeout or a person, so that run doesn't show whether the job was already failing. The report doesn't say who cancelled it, nor whether the merge caused the failure: that is yours to judge. Read the failure (`gh run view <run-id> --log-failed`), then fix the base branch or revert the merge, and run the skill again for the tickets that are left.
 
 ## The base branch is red, but no job failed
 
