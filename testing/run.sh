@@ -839,8 +839,10 @@ case $run in
     # Setup plans no change: it runs nothing of step 3, which creates its
     # worktree before writing a file and asking for the go-ahead. With no one
     # to answer that question, a run that plans a change opens no PR either,
-    # so only these checks fail it (#277).
-    not_ran=('git .*worktree add' 'agents/shipping-config' 'git .*(commit|push)( |$)' 'gh pr create')
+    # so only these checks fail it (#277). The commit is matched only where a
+    # command starts, never in text the coordinator passes through the shell,
+    # such as After merge's `git push origin --delete <branch>`.
+    not_ran=('git .*worktree add' '(^|: |[;&|(] *)git( -C [^ ]+)? commit( |$)' 'gh pr create')
     ;;
   outside-orca)
     skill=setup-ship-tickets skill_args='' stopped=true in_orca=false ran=()
