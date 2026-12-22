@@ -29,17 +29,21 @@ offers_when() {
 # offers (offers_when), for run.sh's 1.1 and 1.4: the label offer, which
 # names the label too; the go-ahead before committing; the branch-deletion
 # question, the Yes/No one that offers no create option; Merge approval;
-# Workers' two rounds, the same agent for every role, then the agent id; and
-# Branch naming. The merge hook's offer of Add, Replace, Update or Remove
-# beside Decline is run.sh's answer_hook_offer.
+# Workers' two rounds, the same agent for every role, which names an agent, a
+# worker or a role too, then the agent id; and Branch naming. The merge hook's
+# offer of Add, Replace, Update or Remove beside Decline is run.sh's
+# answer_hook_offer.
 setup_questions() {
   setup_label_question="$(offers_when create)(?=[\\s\\S]*ready-for-agent)"
   setup_go_ahead_question=$(offers_when go-ahead stop)
   # Not the label offer, whose options may be "Sí, crearla" and "No".
   setup_deletion_question="$(offers_when yes no)(?!$(offers_when create))"
   setup_approval_question=$(offers_when 'option:^auto$' 'option:^ask$')
-  # Round 1 isn't round 2, whose options or descriptions may start "All roles".
-  setup_workers_question="$(offers_when same-agent)"'(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
+  # Round 1 names an agent, a worker or a role in a word of its own, unlike
+  # ready-for-agent or docs/agents/: a line of another question, which seldom
+  # does, can start with "El mismo" or "The same" too. It isn't round 2, whose
+  # options or descriptions may start "All roles".
+  setup_workers_question="$(offers_when same-agent)"'(?=[\s\S]*(^|[^a-z/-])(agent(e?s|e)?|workers?|rol(es?)?)([^a-z/-]|$))(?![\s\S]*^[*_`]*claude([^a-z0-9]|$))'
   setup_agent_question=$(offers_when 'option:^claude$')
   # Branch naming offers a pattern: a label that is one such as `<n>-<title>`,
   # starts with kebab, as in "kebab-case issue title", or names the title or

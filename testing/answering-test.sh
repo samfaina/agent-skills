@@ -177,10 +177,17 @@ for case in 'create|Create (Recommended)|Skip' 'create|Crear|Saltar' 'create|Cre
   'no|No|Yes' 'no|No|Sí' 'no|No, dejarla desactivada|Sí, activarla' \
   'go-ahead|Go ahead (Recommended)|Stop' 'go-ahead|Adelante|Parar' 'go-ahead|Confirmar|Detener' \
   'same-agent|Same agent for every role|One agent per role' 'same-agent|Mismo agente para todos los roles|Un agente por rol' \
-  'same-agent|El mismo agente|Uno por rol' 'same-agent|El mismo para todos (Recommended)|Uno por rol' 'same-agent|The same for every role|One per role'; do
+  'same-agent|El mismo agente|Uno por rol' 'same-agent|El mismo para todos (Recommended)|Uno por rol' 'same-agent|The same for every role|One per role' \
+  'same-agent|El mismo (Recommended)|Uno por rol' 'same-agent|The same (Recommended)|One per role'; do
   IFS='|' read -r intent label other <<<"$case"
   answers "[{\"when\":\".\",\"intents\":[\"$intent\"]}]"
   check "$intent picks $label" "$label" "$(pick "$(setup_q "$other" "$label")")"
+done
+
+# The option that gives each role its own agent isn't the same agent.
+answers '[{"when":".","intents":["same-agent"]}]'
+for label in 'Uno por rol' 'One per role'; do
+  check "same-agent doesn't pick $label" true "$(hook "$(setup_q "$label" 'Other')" '/no option fulfils same-agent/.test(o.stopReason)')"
 done
 
 # option:<regex> picks the one option whose normalized label matches, for a
@@ -283,6 +290,19 @@ agent_branch="{\"question\":\"$settled ¿Qué agente?\",\"header\":\"Branch nami
 go_ahead_branch='{"question":"Commit this shipping.md and open the PR?\n\n**Branch naming:** kebab-case issue title, prefixed with the issue number.\nNumber and title","options":[{"label":"Go ahead (Recommended)"},{"label":"Stop"}]}'
 check "setup: not Branch naming's question, Merge approval's, Workers' rounds or the go-ahead, though they say Branch naming" 0000000 \
   "$(fits_when "[${approval_q:1:${#approval_q}-2},$approval_es,$approval_branch,$workers_branch,$agent_branch,${agents_q:1:${#agents_q}-2},$go_ahead_branch]" "$setup_branch_question")"
+# Workers' first round, as run 1.1-20261222T091200Z asked it, and with nothing
+# but its options and header to tell it by. A line that starts with "El mismo"
+# or "The same" doesn't make a question that names no agent, worker or role
+# Workers', though it says ready-for-agent or docs/agents/shipping.md.
+workers_mismo='{"question":"¿Todos los roles de worker (implement, PR y fix) usan el mismo agente de Orca o cada uno el suyo?","header":"Workers","options":[{"label":"El mismo (Recommended)"},{"label":"Uno por rol"}]}'
+workers_same='{"question":"Which one?","header":"Workers","options":[{"label":"The same (Recommended)"},{"label":"One per role"}]}'
+branch_mismo='{"question":"¿Cómo se nombran las ramas de los tickets?","header":"Ramas","options":[{"label":"Número y título (Recomendado)","description":"El mismo patrón para todos los tickets."},{"label":"Solo título","description":"The same, without the number."}]}'
+branch_path='{"question":"¿Qué patrón de ramas pongo en docs/agents/shipping.md?","header":"Ramas","options":[{"label":"Número y título (Recomendado)","description":"El mismo patrón de los PR recientes."},{"label":"Solo título"}]}'
+label_same='{"question":"Create the ready-for-agent label?","header":"Label","options":[{"label":"Create (Recommended)","description":"The same label the skills use."},{"label":"Skip"}]}'
+check "setup: Workers' first round, by El mismo or The same, and not another question that says them" 11000 \
+  "$(fits_when "[$workers_mismo,$workers_same,$branch_mismo,$branch_path,$label_same]" "$setup_workers_question")"
+check "setup: Branch naming's question, though a description starts with El mismo" 0011 \
+  "$(fits_when "[$workers_mismo,$workers_same,$branch_mismo,$branch_path]" "$setup_branch_question")"
 # 1.1's answers, in run.sh's order: Branch naming gets its first option, and
 # the questions that can say Branch naming get theirs.
 answers "$(printf '{}' | js 'JSON.stringify([[a[1], "create"], [a[2], "go-ahead"], [a[3], "add"], [a[4], "yes"], [a[5], "option:^auto$"], [a[6], "same-agent"], [a[7], "option:^claude$"], [a[8], "first"]].map(([when, intent]) => ({ when, intents: [intent] })))' \
@@ -291,6 +311,7 @@ check "setup: Branch naming in words gets its first option" 'Número y título (
 check "setup: Branch naming by its header gets its first option" '3-add-slugify (Recomendado)' "$(pick "[$branch_header]")"
 check "setup: Merge approval that says Branch naming gets auto" auto "$(pick "[$approval_branch]")"
 check "setup: Workers that say Branch naming get the same agent" 'Same agent for every role (Recommended)' "$(pick "[$workers_branch]")"
+check "setup: Workers that offer El mismo get it" 'El mismo (Recommended)' "$(pick "[$workers_mismo]")"
 check "setup: the go-ahead that shows Branch naming goes ahead" 'Go ahead (Recommended)' "$(pick "[$go_ahead_branch]")"
 
 # A label is the intent of its longest known label: Fusionar en #4 folds, so
