@@ -3,7 +3,7 @@
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
 # merge_approval_auto, after_merge_nothing,
-# plugin_version_regex, login_regex, failed_runs, cancelled_only_problems,
+# creates_run, plugin_version_regex, login_regex, failed_runs, cancelled_only_problems,
 # flaky_runs, job_result, unlinked_attempts,
 # marketplace_release, plugin_folder, and check_logs, which runs
 # verify.sh's --expect, --absent and --once, and workers.mjs's checks of the
@@ -437,6 +437,24 @@ check "check_logs: the first failed entry ends the checks" \
     "FAIL  coordinator output: nothing matches /closed/ in $logs/said.txt" 'exit 1')" \
   "$(check_logs_out absent "$logs/said.txt" 'closed' expect "$logs/said.txt" 'closed' once "$logs/said.txt" 'merged')"
 check "check_logs: nothing to check passes" 'exit 0' "$(check_logs_out)"
+
+# creates_run: the commands that create a Run, which 3.1 counts with --once. A
+# lookup of run-create's help or a mention of it creates none (#291).
+runs_created() { printf '%s\n' "$@" > "$logs/runs.txt"; matching_lines "$creates_run" "$logs/runs.txt"; }
+run_help='Bash: ls src test; orca orchestration run-create --help | head -30; orca orchestration worker-start --help | head -60'
+run_create='Bash: orca orchestration run-create --objective "Ship tickets #1, #2, #3, #4" --json && git fetch origin'
+check "creates_run: a help lookup before the Run doesn't count" 1 "$(runs_created "$run_help" "$run_create")"
+check "creates_run: a help lookup alone creates no Run" 0 "$(runs_created "$run_help")"
+check "creates_run: another command's --objective doesn't count" 0 \
+  "$(runs_created 'Bash: orca orchestration run-create --help; echo --objective')"
+check "creates_run: a help lookup chained before the Run counts the Run" 1 \
+  "$(runs_created 'Bash: orca orchestration run-create --help; orca orchestration run-create --objective "Ship tickets #1" --json')"
+check "creates_run: two Runs count twice" 2 "$(runs_created "$run_create" "$run_create")"
+check "creates_run: options before --objective" 1 \
+  "$(runs_created 'PowerShell: & $o orchestration run-create --environment local --objective "Ship tickets #1" --json')"
+check "creates_run: a command continued on the next line, in Bash and PowerShell" 2 \
+  "$(runs_created 'Bash: orca orchestration run-create \' '  --objective "Ship tickets #1" --json' \
+    'PowerShell: orca orchestration run-create `' '  --objective "Ship tickets #1" --json')"
 
 # verify.sh's --absent-between: no line between the first line that matches
 # one mark and the next line that matches the other matches the regex. 3.1

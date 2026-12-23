@@ -542,6 +542,13 @@ check "check: --after passes on a question asked after the command" pass "$(chec
 cp "$work/early.log" "$work/answered.log"
 check "check: --after fails on a question asked before the command" fail "$(checked --question '.' --after 'run-create')"
 check "check: --after fails when no command matches" fail "$(checked --question '.' --after 'worker-start')"
+# version-stop's --before is creates_run (lib.sh), as a JavaScript regex here: a
+# lookup of run-create's help may come before the question, a Run may not.
+cp "$work/late.log" "$work/answered.log"
+check "check: a Run created before the question fails" fail "$(checked --question '0\.0\.1' --before "$creates_run|worktree create")"
+sed 's/run-create --objective x --json/run-create --help/' "$work/late.log" > "$work/answered.log"
+check "check: a run-create --help before the question passes" pass "$(checked --question '0\.0\.1' --before "$creates_run|worktree create")"
+cp "$work/early.log" "$work/answered.log"
 
 # --offers: some option of the question fulfils the intent, first or not.
 check "check: --offers each option the question has" pass "$(checked --question '0\.0\.1' --offers go-on --offers stop)"
