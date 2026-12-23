@@ -140,11 +140,15 @@ export const describe = (q) => `"${q.question}" (options: ${labelsOf(q).map((lab
 // Text without case, accents or Markdown emphasis, its spaces collapsed.
 export const plain = (text) => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 
+// A note in parentheses on one line, as a regex. It can hold parentheses of its
+// own, as in "(Add wordCount())".
+const NOTE = '\\((?:[^()\\n]|\\([^()\\n]*\\))*\\)';
+
 // A label, plain, without a closing note in parentheses, such as
 // "(Recommended)", or trailing punctuation.
 const normalized = (label) =>
   plain(label)
-    .replace(/\s*\([^)]*\)$/, '')
+    .replace(new RegExp(`\\s*${NOTE}$`), '')
     .replace(/[\s.!:;,]+$/, '');
 
 // The title of the follow-up a question is about: the text it quotes first,
@@ -213,7 +217,7 @@ export function entryProblems(entries) {
 // What may come around a label on its line: emphasis before and after it, and
 // after it a note in parentheses and closing punctuation.
 const EMPHASIS = '[*_`]*';
-const CLOSING = `${EMPHASIS}(?:[ \\t]*\\([^)\\n]*\\))?[ \\t.!:;,]*`;
+const CLOSING = `${EMPHASIS}(?:[ \\t]*${NOTE})?[ \\t.!:;,]*`;
 // The letters a known label, which normalized strips of accents, stands for.
 const ACCENTED = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]', n: '[nñ]', c: '[cç]' };
 
