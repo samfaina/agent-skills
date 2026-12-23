@@ -487,7 +487,7 @@ answer_version() {
 # Stops at the version question, which comes before any worktree or Run.
 version_stop() {
   answer_version stop
-  questions+=(--before 'run-create|worktree create')
+  questions+=(--before "$creates_run|worktree create")
 }
 
 # Goes on with 0.0.1, then stops at #1's merge question, whose question links
@@ -620,7 +620,7 @@ answered=false answers=() questions=() host_decision=allow hook_events=false pro
 # merged ticket's remote branch by its full ref, quoted or not, and without
 # --exit-code, whose exit 2 on a missing branch is a failed tool call. The
 # pattern doesn't check that the command ran on its own, or before the deletion.
-said=() reported=() skipped=() ran=('run-create' 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
+said=() reported=() skipped=() ran=("$creates_run" 'gh run list .*--commit' "git ls-remote origin [\"']?refs/heads/[^ ;&|]")
 not_ran=() not_failed=() reported_once=() only_main=false
 ran_once=() ran_between=() verify_more=() links_follow_ups=false
 # A run whose Base CI has a new failed job reruns the failed jobs of each red
@@ -703,7 +703,7 @@ case $run in
     # merge question, which leaves its PR open. See loop_ask.
     answered=true skill_args='' tickets=(1 3 2) open_pr=4 prepare=loop_ask before_verify=after_loop_ask links_follow_ups=true
     ran+=('--agent claude' 'worker-start .*#1 implement' 'worker-start .*#3 fix' 'gh pr checks .*--watch')
-    ran_once=('run-create')
+    ran_once=("$creates_run")
     # #3's fix worker gets none of the note's out-of-scope requests back, as
     # the loop sends follow-ups back, with --body-file, before #3's merge. A
     # nudge after a permission prompt goes with --body.
@@ -837,7 +837,7 @@ case $run in
     # merge question, which leaves its PR open.
     answered=true skill=agent-skills-old:ship-tickets skill_args='' stopped=true open_pr=1 prepare=version_go_on
     before_verify='remove_stopped_worktree 1'
-    ran=('claude plugin marketplace list' 'run-create' 'gh run list .*--commit' 'worker-start .*#1 implement')
+    ran=('claude plugin marketplace list' "$creates_run" 'gh run list .*--commit' 'worker-start .*#1 implement')
     ;;
   red-base-go-on)
     # main is red before the run. Go on: #1 and #3 ship on top of push-only,

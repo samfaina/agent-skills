@@ -230,6 +230,11 @@ matching_lines() {
   grep -Eic -- "$1" "$2" || true
 }
 
+# Matches a command that creates a Run: run-create with its --objective, which
+# Orca requires, or continued on the next line, where grep can't see it. A
+# lookup such as `run-create --help` creates none.
+creates_run='run-create[^;&|]*(--objective| [\\`]$)'
+
 # Checks the coordinator's output for verify.sh's --expect, --absent, --once
 # and --absent-between, given as <kind> <file> <regex> entries, or `between
 # <file> <from> <regex> <to>`, one after another, in the order they were
