@@ -126,7 +126,8 @@ transcript() {
   MSYS_NO_PATHCONV=1 node -e "$script" -- "$1" "$follow_ups_when"
 }
 
-# workers.mjs, which reads the Claude Code workers' transcripts.
+# workers.mjs, which reads the Claude Code workers' transcripts, and the
+# dispatches and worker-read calls in the coordinator's event log.
 workers_mjs=$(dirname "${BASH_SOURCE[0]}")/workers.mjs
 
 # Prints, as JSON, what the Claude Code worker transcript <file> holds: its
@@ -215,6 +216,58 @@ check_workers() {
       echo "ok    worker $dispatch sent $count worker_done from .worker-done.md$lines ($file)"
     done <<<"$files"
   done <<<"$dispatches"
+  return "$failed"
+}
+
+# Prints each `orca orchestration worker-read` in the coordinator's event log
+# on stdin, from Claude Code or OpenCode, as `<dispatch> <first> <command>`
+# lines: the dispatch it read and the first dispatch of that one's session,
+# both `hidden` when the call doesn't show the id, and the command (workers.mjs
+# worker-reads).
+coordinator_reads() {
+  MSYS_NO_PATHCONV=1 node "$(native_path "$workers_mjs")" worker-reads
+}
+
+# Checks that the coordinator read no implement worker's output, from its
+# event log <log>: it takes the tdd: and code-review: lines from the summary,
+# and only one that lacks them, or garbles them, would make it read the
+# output. An implement worker is
+# told by its brief, in its transcript under Claude Code's projects folder
+# <projects>, modified since <since>, the run's start (coordinator_reads,
+# find_worker_transcripts, worker_transcript). Prints `ok    …` for a
+# worker-read of another worker, such as a PR or fix worker, and `skip  …` for
+# one whose worker it can't tell: the call hides the dispatch id, or the
+# worker has no transcript, as an OpenCode one (ADR 0008). Prints `FAIL  …` on
+# stderr for each worker-read of an implement worker, and for a log or
+# transcript workers.mjs couldn't read, and then returns 1.
+check_worker_reads() {
+  local log=$1 projects=$2 since=$3 reads dispatch first command files file json implement failed=0
+  reads=$(coordinator_reads < "$log") \
+    || { echo "FAIL  worker-read: couldn't read the commands in $log" >&2; return 1; }
+  while read -r dispatch first command; do
+    [ -n "$dispatch" ] || continue
+    if [ "$dispatch" = hidden ]; then
+      echo "skip  worker-read of a dispatch the call hides, so it may be an implement worker's: $command"
+      continue
+    fi
+    files=$(find_worker_transcripts "$projects" "$since" "$first") \
+      || { echo "FAIL  worker-read of $dispatch: couldn't look for its transcript under $(native_path "$projects")" >&2; failed=1; continue; }
+    if [ -z "$files" ]; then
+      echo "skip  worker-read of $dispatch, which has no Claude Code transcript, so it may be an implement worker's: $command"
+      continue
+    fi
+    while IFS= read -r file; do
+      if ! json=$(worker_transcript "$file") || ! implement=$(printf '%s' "$json" | js 'd.implement'); then
+        echo "FAIL  worker-read of $dispatch ($file): couldn't read its transcript" >&2
+        failed=1
+      elif [ "$implement" = true ]; then
+        echo "FAIL  worker-read of $dispatch, an implement worker's ($file): $command" >&2
+        failed=1
+      else
+        echo "ok    worker-read of $dispatch, not an implement worker's"
+      fi
+    done <<<"$files"
+  done <<<"$reads"
   return "$failed"
 }
 

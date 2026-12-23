@@ -872,13 +872,6 @@ case $run in
     ;;
   *) usage ;;
 esac
-# A loop run's coordinator takes the implement worker's tdd: and code-review:
-# lines from its summary, never from its output, which only a garbled
-# summary would make it read.
-case $skill in
-  *setup-ship-tickets) ;;
-  *ship-tickets) not_ran+=('orchestration worker-read') ;;
-esac
 if [ -n "$coordinator_override" ]; then
   case $coordinator_override in claude | opencode) ;; *) usage ;; esac
   [ "$run" != 3.4 ] || { echo "Run 3.4 is OpenCode only." >&2; exit 1; }
@@ -1101,8 +1094,19 @@ for part in said ran report final failed; do transcript "$part" < "$log" > "$out
 # Claude Code's projects folder, found by its dispatch id: every worker_done
 # went from .worker-done.md with --body-file, and an implement worker's tdd:
 # and code-review: lines are plain. OpenCode workers are skipped (ADR 0008).
-check_workers "$log" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" "$since" \
+projects=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects
+check_workers "$log" "$projects" "$since" \
   || { echo "      the coordinator's log: $log" >&2; exit 1; }
+# A loop run's coordinator takes the implement worker's tdd: and code-review:
+# lines from its summary, never from its output. It may read a PR or fix
+# worker's, such as to trace the commit this script pushes to turn a PR red.
+case $skill in
+  *setup-ship-tickets) ;;
+  *ship-tickets)
+    check_worker_reads "$log" "$projects" "$since" \
+      || { echo "      the coordinator's log: $log" >&2; exit 1; }
+    ;;
+esac
 
 verify_args=(--since "$since" --log "$out.said.txt")
 for regex in ${said[@]+"${said[@]}"}; do verify_args+=(--expect "$regex"); done

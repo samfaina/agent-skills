@@ -1,9 +1,11 @@
 // run.sh's checks of the Claude Code workers' transcripts, in every run whose
-// coordinator started workers. OpenCode workers are left out (ADR 0008).
+// coordinator started workers, and of the workers' output a loop run's
+// coordinator read. OpenCode workers are left out (ADR 0008).
 //
 //   node workers.mjs read <transcript>
 //   node workers.mjs problems < <read's JSON>
 //   node workers.mjs dispatches < <coordinator's event log>
+//   node workers.mjs worker-reads < <coordinator's event log>
 //   node workers.mjs find <projects> <since> <dispatch>
 //
 // read prints, as JSON, what a worker's transcript holds: `dispatch`, the
@@ -33,6 +35,13 @@
 // it runs in that session, so that dispatch's transcript holds its
 // worker_done.
 //
+// worker-reads prints each `orca orchestration worker-read` the coordinator
+// ran, in that log, as `<dispatch> <first> <command>`: the dispatch id it passed with
+// --dispatch; the first dispatch of that one's session, itself unless Orca
+// reopened it; and the whole shell command, on one line. Both ids are `hidden`
+// when the call doesn't show one, as with a shell variable. A mention of
+// worker-read, such as in a grep, counts too, rather than miss a call.
+//
 // find prints the path of each transcript of the worker <dispatch>: a .jsonl
 // in any folder directly under Claude Code's projects folder <projects>,
 // modified at or after <since>, an ISO time, whose brief, its first user
@@ -55,6 +64,10 @@ const WORKER_START = /orchestration\s+worker-start\b/;
 // A command that sends a message, and one that prints a worker's brief.
 const SEND = /orchestration\s+send\b/;
 const BRIEF = /orchestration\s+brief\b/;
+// Each worker-read in a command, with its arguments, up to the next command. It
+// can come apart from `orchestration`, after a flag or a variable, but isn't
+// part of a file's name.
+const WORKER_READ = /(?<![\w./\\-])worker-read(?![\w./\\-])((?:>&|[^;|&)\n])*)/g;
 
 // The events of a JSON Lines file, a line that isn't JSON aside.
 function events(text) {
@@ -149,6 +162,10 @@ export function readTranscript(text) {
   };
 }
 
+// A command of several lines, such as a PowerShell here-string, on one line,
+// with \n for each line break.
+const oneLine = (command) => command.replace(/\r?\n/g, '\\n');
+
 // The path a command passes with --body-file, quoted or not, or null.
 function bodyFile(command) {
   const m = /(?:^|\s)--body-file(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(command);
@@ -186,9 +203,7 @@ export function workerDoneProblems({ implement, sends }) {
     const wrong = [];
     if (!isSummaryFile(bodyFile(command))) wrong.push('passes no --body-file ending in .worker-done.md');
     if (/(^|\s)--body(=|\s|$)/.test(command)) wrong.push('passes --body');
-    // A command of several lines, such as a PowerShell here-string, stays on
-    // one line of the problem, with \n for each line break.
-    if (wrong.length > 0) out.push(`worker_done ${n} ${wrong.join(', and ')}: ${command.replace(/\r?\n/g, '\\n')}`);
+    if (wrong.length > 0) out.push(`worker_done ${n} ${wrong.join(', and ')}: ${oneLine(command)}`);
     if (implement) out.push(...summaryProblems(summary, n));
   });
   return out;
@@ -312,6 +327,29 @@ export function coordinatorDispatches(text) {
   });
 }
 
+// The dispatch id each worker-read in a shell command passes, or null for one
+// that hides it. A line that ends in a shell's continuation, a backslash or a
+// backtick, goes on in the next one.
+function readsOf(command) {
+  return [...command.replace(/[\\`]\r?\n/g, ' ').matchAll(WORKER_READ)]
+    .filter(([, args]) => !/(^|\s)--help\b/.test(args))
+    .map(([, args]) => /(?:^|\s)--dispatch(?:=|\s+)["']?(ctx_[A-Za-z0-9]+)/.exec(args)?.[1] ?? null);
+}
+
+// Each worker-read in a coordinator's event log, from Claude Code or OpenCode,
+// in order, as { dispatch, first, command }: see worker-reads above. dispatch and
+// first are null when the call hides the id.
+export function coordinatorReads(text) {
+  const reopens = Object.fromEntries(coordinatorDispatches(text).map((d) => [d.dispatch, d.reopens]));
+  const commands = events(text).flatMap((e) => {
+    if (e.type === 'assistant' && Array.isArray(e.message?.content)) return e.message.content.map((c) => c.input?.command);
+    return e.type === 'tool_use' ? [e.part?.state?.input?.command] : [];
+  });
+  return commands
+    .filter((command) => typeof command === 'string')
+    .flatMap((command) => readsOf(command).map((dispatch) => ({ dispatch, first: reopens[dispatch] ?? dispatch, command })));
+}
+
 async function stdin() {
   let text = '';
   for await (const chunk of process.stdin) text += chunk;
@@ -328,11 +366,14 @@ async function main([subcommand, ...args]) {
   if (subcommand === 'dispatches') {
     return coordinatorDispatches(await stdin()).map(({ dispatch, agent, reopens }) => `${dispatch} ${agent ?? 'unknown'}${reopens ? ` ${reopens}` : ''}`);
   }
+  if (subcommand === 'worker-reads') {
+    return coordinatorReads(await stdin()).map(({ dispatch, first, command }) => `${dispatch ?? 'hidden'} ${first ?? 'hidden'} ${oneLine(command)}`);
+  }
   if (subcommand === 'find') {
     if (args.length !== 3) throw new Failure('usage: find <projects> <since> <dispatch>');
     return workerTranscripts(...args);
   }
-  throw new Failure('usage: workers.mjs read|problems|dispatches|find …');
+  throw new Failure('usage: workers.mjs read|problems|dispatches|worker-reads|find …');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
