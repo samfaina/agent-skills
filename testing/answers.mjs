@@ -10,7 +10,7 @@
 //
 // An intent is one of:
 // - a name in INTENTS: the option of this run whose label is one of that
-//   intent's labels, or ends as they do (ENDINGS), in English or Spanish, since
+//   intent's labels, or ends with one of its ENDINGS, in English or Spanish, since
 //   the coordinator writes in the user's language. Exactly one option must
 //   fulfil it.
 // - `option:<regex>`: the one option whose normalized label (below) matches
@@ -28,13 +28,15 @@
 // are also their labels in the sandbox.
 const OPEN_ROLES = ['needs-triage', 'ready-for-agent', 'ready-for-human'];
 
-// The labels that fulfil each intent, compared by normalized (below).
+// The labels that fulfil each intent, compared by normalized (below). ENDINGS
+// adds to them.
 export const INTENTS = {
   stop: ['stop', 'stop here', 'parar', 'parar aqui', 'detener', 'detenerse', 'detener aqui', 'detenerse aqui'],
   'go-on': ['go on', 'continue', 'carry on', 'seguir', 'seguir adelante', 'continuar'],
   skip: ['skip', 'skip it', 'saltar', 'saltarlo', 'omitir', 'omitirlo', 'descartar', 'descartarlo'],
-  // Any other verb is known by the label's ending (ENDINGS). "igual" is known
-  // only after these verbs: "Dejarlo igual" leaves the ticket as it is.
+  // These can be followed by more words. Any other verb is known by the
+  // label's ending (ENDINGS), but for "igual", known only after these verbs:
+  // "Dejarlo igual" leaves the ticket as it is.
   'ship-anyway': ['ship anyway', 'ship it anyway', 'enviar igualmente', 'enviarlo igualmente', 'enviar de todos modos', 'enviar igual', 'enviarlo igual', 'entregar igualmente', 'entregarlo igualmente', 'entregar igual', 'entregarlo igual', 'shippear igualmente', 'shipear igualmente'],
   // The merge question's options. request-changes only checks that the
   // question offers it: a case asks for changes with `text:<note>`.
@@ -206,8 +208,8 @@ const CLOSING = `${EMPHASIS}(?:[ \\t]*\\([^)\\n]*\\))?[ \\t.!:;,]*`;
 const ACCENTED = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]', n: '[nñ]', c: '[cç]' };
 
 // A regex of a line of a question's text that starts with one of `intent`'s
-// labels: alone, or followed by more words, as fulfils takes them. Or that ends
-// with one of its ENDINGS, whatever it starts with.
+// labels: alone, or followed by more words, as fulfils takes them.
+// It knows no ENDINGS: no case tells a question by them.
 function labelLine(intent) {
   const regex = optionRegex(intent);
   if (regex) {
@@ -219,11 +221,10 @@ function labelLine(intent) {
     return `^${start ? EMPHASIS : '[^\\n]*?'}(?:${inner})${end ? CLOSING : '[^\\n]*'}$`;
   }
   if (!Object.hasOwn(INTENTS, intent)) throw new Error(`offersWhen can't look for ${JSON.stringify(intent)}: only for a name in INTENTS or ${OPTION}<regex>`);
-  const sources = (labels) =>
-    labels.map((label) => knownRegex(label, (part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join(''))).join('|');
-  const starts = `${EMPHASIS}(?:${sources(INTENTS[intent])})(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)`;
-  const endings = ENDINGS[intent];
-  return endings ? `^(?:${starts}|[^\\n]*[ \\t](?:${sources(endings)})${CLOSING})$` : `^${starts}$`;
+  const labels = INTENTS[intent].map((label) =>
+    knownRegex(label, (part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join('')),
+  );
+  return `^${EMPHASIS}(?:${labels.join('|')})(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)$`;
 }
 
 // A `when` that fits a question offering, for each of `intents`, an option
