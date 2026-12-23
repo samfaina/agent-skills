@@ -1,6 +1,6 @@
 {
   "name": "agent-skills",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Sam Faina's agent skills: grilling you about an idea on a local page, laying out the order to take a project's open tickets in, and shipping GitHub tickets with supervised Orca workers.",
   "author": {
     "name": "samfaina"
