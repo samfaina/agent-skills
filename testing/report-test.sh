@@ -983,6 +983,16 @@ check "template_problems: the template itself keeps its paragraph and its placeh
     'keeps the placeholder "how to derive the worktree"' 'keeps the placeholder "one id for every role"' \
     'keeps the placeholder "the sections, in order, and what each holds"')" \
   "$(template_problems "$template" "$template")"
+# "e.g." is a placeholder only where a field's value starts with it, as the
+# template's Title and After merge do. A filled field may give an example of
+# its own after it, as a 1.1 run's Branch naming did (#311).
+sed 's|^- \*\*Title:\*\* .*|- **Title:** e.g. the issue title, unchanged.|' "$work/shipping.md" > "$work/title.md"
+check "template_problems: a Title left as the template's e.g." 'keeps the placeholder "e.g."' \
+  "$(template_problems "$work/title.md" "$template")"
+sed 's|^\(- \*\*Branch naming:\*\*\) .*|\1 kebab-case issue title, prefixed with the issue number, e.g. `3-add-slugify`. Orca prefixes the branch with `samfaina/`, e.g. `samfaina/3-add-slugify`.|' \
+  "$work/shipping.md" > "$work/example.md"
+check "template_problems: none for a filled Branch naming with an example after e.g." '' \
+  "$(template_problems "$work/example.md" "$template")"
 { sed -n '1,3p' "$work/shipping.md"; echo 'Read by the `ship-tickets` skill.'; sed -n '4,$p' "$work/shipping.md" | grep -v 'Workers'; } > "$work/twice.md"
 check "template_problems: two Read by lines, and a field missing" \
   "$(printf '%s\n' 'has 2 "Read by" lines, not one' 'has no Workers field')" \
