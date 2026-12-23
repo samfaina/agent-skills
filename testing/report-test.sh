@@ -1385,6 +1385,57 @@ check "check_workers: a reopened dispatch is skipped, and the transcript of the 
 check "check_workers: nothing to check when the coordinator started no worker" 'exit 0' \
   "$(check_workers_out "$work/claude.log" "$projects" "$since")"
 
+# check_worker_reads: the coordinator takes an implement worker's tdd: and
+# code-review: lines from its summary, so a worker-read of an implement
+# worker's dispatch fails the run, and one of a PR or fix worker's passes.
+# Prints the exit status of the check of the log <log> with one more Bash
+# command at its end, <command>, given as the text of a JSON string, after its
+# ok, skip and FAIL lines, stderr in line with stdout.
+worker_reads_out() {
+  local log=$1 command=$2 status=0
+  { cat "$log"; printf '{"type":"assistant","parent_tool_use_id":null,"message":{"id":"mr","content":[{"type":"tool_use","id":"tr","name":"Bash","input":{"command":"%s"}}]}}\n' "$command"; } > "$work/reads.log"
+  check_worker_reads "$work/reads.log" "$projects" "$since" 2>&1 || status=$?
+  echo "exit $status"
+}
+# From red-base-go-on-20261223T102846Z.log: the coordinator reads the PR
+# worker's output to see who pushed a commit it doesn't know.
+check "check_worker_reads: a PR worker's output passes" \
+  "$(printf '%s\n' "ok    worker-read of ctx_9697, not an implement worker's" 'exit 0')" \
+  "$(worker_reads_out "$work/reopened.log" "orca orchestration worker-read --dispatch ctx_9697 --limit 3000 --json | grep -oE '.{200}(37bfc51|git push).{200}' | head -20")"
+check "check_worker_reads: an implement worker's output fails" \
+  "$(printf '%s\n' "FAIL  worker-read of ctx_0346, an implement worker's: orca orchestration worker-read --limit 3000 --dispatch=\"ctx_0346\" --json" 'exit 1')" \
+  "$(worker_reads_out "$work/reopened.log" 'orca orchestration worker-read --limit 3000 --dispatch=\"ctx_0346\" --json')"
+# The dispatch Orca reopened the implement worker's session under is that
+# worker's too, though no brief holds its id.
+check "check_worker_reads: a reopened dispatch of an implement worker fails" \
+  "$(printf '%s\n' "FAIL  worker-read of ctx_d6c4, an implement worker's: orca orchestration worker-read --dispatch ctx_d6c4 --json" 'exit 1')" \
+  "$(worker_reads_out "$work/reopened.log" 'orca orchestration worker-read --dispatch ctx_d6c4 --json')"
+# Another id in the same call isn't the one it read.
+check "check_worker_reads: a call that hides the dispatch id is skipped, and says so" \
+  "$(printf '%s\n' "skip  worker-read of a dispatch the call hides, so it may be an implement worker's: d=\$(cat C:/t/id)\\norca orchestration worker-read --dispatch \"\$d\" --json; orca orchestration worker-release --dispatch ctx_9697" 'exit 0')" \
+  "$(worker_reads_out "$work/reopened.log" 'd=$(cat C:/t/id)\norca orchestration worker-read --dispatch \"$d\" --json; orca orchestration worker-release --dispatch ctx_9697')"
+check "check_worker_reads: each worker-read of a call is checked, its flags on another line too" \
+  "$(printf '%s\n' "ok    worker-read of ctx_9697, not an implement worker's" \
+    "FAIL  worker-read of ctx_0346, an implement worker's: orca orchestration worker-read --dispatch ctx_9697; orca orchestration worker-read \\\\n  --dispatch ctx_0346" 'exit 1')" \
+  "$(worker_reads_out "$work/reopened.log" 'orca orchestration worker-read --dispatch ctx_9697; orca orchestration worker-read \\\n  --dispatch ctx_0346')"
+# Nothing tells the role of a worker with no transcript, such as an OpenCode
+# one.
+check "check_worker_reads: a worker with no transcript is skipped, and says so" \
+  "$(printf '%s\n' "skip  worker-read of ctx_bb2, which has no Claude Code transcript, so it may be an implement worker's: orca orchestration worker-read --dispatch ctx_bb2 --json" 'exit 0')" \
+  "$(worker_reads_out "$work/two-dispatches.log" 'orca orchestration worker-read --dispatch ctx_bb2 --json')"
+check "check_worker_reads: a transcript that can't be read fails" \
+  "$(printf '%s\n' "FAIL  worker-read of ctx_9697 ($(native_path "$projects/L--w-1-add-4/pr.jsonl")): couldn't read its transcript" 'exit 1')" \
+  "$(worker_transcript() { return 1; }; worker_reads_out "$work/reopened.log" 'orca orchestration worker-read --dispatch ctx_9697')"
+check "check_worker_reads: worker-read --help reads no output" 'exit 0' \
+  "$(worker_reads_out "$work/reopened.log" 'orca orchestration worker-read --help')"
+{ cat "$work/opencode-dispatches.log"; cat <<'EOF'
+{"type":"tool_use","sessionID":"ses","part":{"messageID":"m2","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"orca orchestration worker-read --dispatch ctx_0346 --json"},"output":"{}"}}}
+EOF
+} > "$work/opencode-read.log"
+check "check_worker_reads: an implement worker's output, in an OpenCode log, fails" \
+  "FAIL  worker-read of ctx_0346, an implement worker's: orca orchestration worker-read --dispatch ctx_0346 --json" \
+  "$(check_worker_reads "$work/opencode-read.log" "$projects" "$since" 2>&1)"
+
 # watch_coordinator: Orca is a stub here, and the clock a file it moves on by
 # STEP seconds (60 unless set) per wait. It appends to the coordinator's log on
 # each wait listed in WRITES, writes the status file on wait FINISH, and
