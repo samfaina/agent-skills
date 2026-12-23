@@ -1001,14 +1001,20 @@ function showUnwritten() {
   // The second click of a double click lands on the backdrop, or on what finishes if the dialog is there.
   fill('unwritten', h('form', { method: 'dialog' }, h('h2', {}, name), h('p', {}, t('unwrittenHint')), titles(adrs), held.length > 0 && [h('p', {}, t('unwrittenOnHold')), titles(held)],
     h('div', {}, h('button', { class: 'action', value: 'finish', 'data-key': 'finish-anyway', onclick: e => { if (e.detail > 1) e.preventDefault(); } }, t('finishAnyway')),
-      h('button', { class: 'main', value: 'see', 'data-key': 'see-them', autofocus: true }, t('seeThem')))));
+      h('button', { type: 'button', class: 'main', 'data-key': 'see-them', autofocus: true, onclick: leaveForUnapproved }, t('seeThem')))));
   $('unwritten').setAttribute('aria-label', name);
+}
+// As it closes, the browser gives the focus back to Finish, and says that it closed only later. The focus
+// goes on to the ADRs at once, so that a key pressed again in between doesn't press Finish.
+function leaveForUnapproved() {
+  $('unwritten').close('see');
+  toUnapproved();
 }
 // Closed with Escape, or by the board, it goes back to the review, on Finish, which stays while
 // something is on its way. Finishing anyway leaves it there, as if Finish itself finished,
 // so that the focus goes where it would, unless finishing can't be done any more.
 $('unwritten').addEventListener('close', () => {
-  if ($('unwritten').returnValue === 'see') return toUnapproved();
+  if ($('unwritten').returnValue === 'see') return;
   ($('footer').querySelector('[data-key=finish]') ?? firstEnd()).focus();
   if ($('unwritten').returnValue === 'finish' && canFinish()) end({ finish: true });
 });
