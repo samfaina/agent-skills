@@ -359,7 +359,7 @@ Ask whether to commit them to a branch apart, `prototype/<grilling>`, so that th
 What was stored of it comes from another grilling, maybe from weeks ago. **The repo wins** here too, so the questions start from what is true today.
 
 1. Run `node <this skill's folder>/board.mjs show <grilling>/q<number>`. If this session took part in that grilling, which the command refuses when it can tell, give the user the command to type in a new session, and stop. If it gives a `grilling`, it has already started: [resume that one](#resume-a-grilling).
-2. Inside a repo, give a subagent everything it printed, and have it compare each decision, each thing discarded, each term and ADR, and what the question takes for granted with the repo as it is now: the code, the glossary, the ADRs, the specs and issues, and the commits since `commit`. It is done when each one is in one of three groups, with the file, ADR, issue or commit that shows it: **still true**, **changed**, or **not in the repo**. In a harness without subagents, do it yourself. Outside a repo, everything goes in the last group.
+2. Inside a repo, give a subagent everything it printed, and have it compare each decision, each thing discarded, each term and ADR, and what the question takes for granted with the repo as it is now: the code, the glossary, the ADRs, the specs and issues, and the commits since `commit`. It is done when each one is in one of three groups, with the file, ADR, issue or commit that shows it: **still true**, **changed**, or **not in the repo**. A fact about something outside the repo that the repo doesn't show, such as what a service gives for free, can be checked again in its own source: it is then **still true** or **changed**, with the address of that source. Unchecked, it is **not in the repo**. Only the repo shows whether something decided still stands. In a harness without subagents, do it yourself. Outside a repo, everything goes in the last group.
 3. Prepare the first round as [step 2](#2-prepare-the-first-round) says, with the question, the ones that go `along`, and the facts just found. Work from what the repo says. Ask in that round about any doubt: a change that looks unfinished, two things that can't both be true, or something the repo doesn't say and the rest hangs on. A decision with `now`, which changed in the first grilling after the split, is a doubt too, and so is one in `pending` that has no answer there, or that has a grilling of its own, if you need it.
 4. [Start the board](#3-start-the-board) with two more fields:
 
@@ -372,7 +372,7 @@ What was stored of it comes from another grilling, maybe from weeks ago. **The r
    }
    ```
 
-   `split` is the one that `show` printed. If the board says that what was stored has changed since, read it again and compare what is new. The page opens on `brief`, so write it for the user, in the language of the board. `where` is what shows it.
+   `split` is the one that `show` printed. If the board says that what was stored has changed since, read it again and compare what is new. The page opens on `brief`, so write it for the user, in the language of the board. `where` is what shows it: the file, ADR, issue or commit, or the address of an outside fact's source.
 
 Then go on as with any other grilling. The first one doesn't change.
 

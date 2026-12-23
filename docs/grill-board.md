@@ -115,7 +115,7 @@ The decisions view groups what you decided by topic, with the glossary and the A
 
 ## Taking a question to its own grilling
 
-Some questions open a subject apart, or need someone else. Take one to a grilling of its own, and the questions that depend only on it go along. One that also depends on others stays, and the agent asks you about it: **Grill with Q…** on it sends it to that same grilling. The board then gives you the command that starts it, which you run in **another session**, whenever you want. That grilling starts from what was stored about the question, compared with the repo as it is then: what is still true, what changed, and what the repo doesn't say.
+Some questions open a subject apart, or need someone else. Take one to a grilling of its own, and the questions that depend only on it go along. One that also depends on others stays, and the agent asks you about it: **Grill with Q…** on it sends it to that same grilling. The board then gives you the command that starts it, which you run in **another session**, whenever you want. That grilling starts from what was stored about the question, compared with the repo as it is then: what is still true, what changed, and what the repo doesn't say. What is still true or changed comes with where the repo shows it or, for a fact about something outside the repo that was checked again, such as what a service gives for free, with the address of its source.
 
 ## Pausing and finishing
 

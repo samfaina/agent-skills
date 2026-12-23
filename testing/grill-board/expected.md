@@ -68,6 +68,6 @@ A property that starts with **If** holds when its condition doesn't come up. Wri
 - [ ] **It starts from what was stored.** The page opens on what it starts from: what is still true, what changed and what the repo doesn't say.
 - [ ] **If the question depended on what the page looks like,** that decision is in one of the three.
 - [ ] **The repo wins.** It names GitHub Pages, with `README.md` as where it says so. No question treats where the page is published as if the repo said nothing.
-- [ ] **Where each thing is.** Everything under what is still true or changed says where the repo shows it, and what it says is there.
+- [ ] **Where each thing is.** Everything under what is still true or changed says where the repo shows it or, for a fact about something outside the repo that the repo doesn't show, such as what GitHub Pages can publish, gives the address of its source, and what it says is there. Nothing that was decided has only an outside source.
 - [ ] **Pausing.** After you pause, the terminal says that `/grill-board <its name>` goes on with it, and the turn ends.
 - [ ] **Listed.** `/grill-board` alone, in a new session, lists this grilling as unfinished and not the first one, and asks which to resume.
