@@ -101,7 +101,7 @@ What the user hands the agent from the board, handled as one: answers, questions
 _Avoid_: submission, batch, message
 
 **Nuance**:
-What the user writes to qualify the option they pick in a question of a grilling, such as "but later I'll want to extend it". The two are one answer: the option is decided, and the nuance goes with it wherever the answer is given. With no option picked, what they write is an answer of their own.
+What the user writes to qualify the option they pick, or the variant they accept, in a question of a grilling, such as "but later I'll want to extend it". The two are one answer: the option or the variant is decided, and the nuance goes with it wherever the answer is given. With neither, what they write is an answer of their own.
 _Avoid_: comment (which decides nothing), note, condition
 
 **Thread**:
@@ -117,7 +117,7 @@ What the user writes about what they want to see in a prototype, in the box of t
 _Avoid_: instructions, brief (which is what a split-off grilling starts from, or all that the subagent that builds a prototype is told), comment, answer
 
 **Variant**:
-One of the forms a prototype shows, which the user switches between. It can be one of the question's options or a new one. Accepting a variant decides the question.
+One of the forms a prototype shows, which the user switches between. It can be one of the question's options or a new one. Accepting a variant decides the question, and picking the option it shows accepts it.
 _Avoid_: alternative, version (which is the whole prototype at one point), design
 
 **Foreseen question**:

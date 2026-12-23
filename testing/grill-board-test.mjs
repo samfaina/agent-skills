@@ -2240,6 +2240,29 @@ test('only the user accepts a variant, the one they saw, and that decides the qu
   await page.until(() => page.question('form').prototype.versions.length === 3);
 });
 
+test('the user qualifies the variant they accept, and both are one answer wherever it is given', async () => {
+  const board = await beginPrototype(), { ok, grilling, page } = board;
+  const accept = { accept: 'B', version: 1, text: 'with bigger buttons' }, answer = 'Step by step (with bigger buttons)';
+  await page.prepare({ answers: { form: accept } });
+  assert.deepEqual((await page.prepared()).answers, { form: accept });
+  for (const bad of [{ ...accept, text: ' ' }, { ...accept, text: 3 }, { ...accept, option: 'B' }, { ...accept, defer: true }]) {
+    assert.equal((await page.send([{ question: 'form', ...bad }])).status, 409, JSON.stringify(bad));
+  }
+  const { send } = await settle(board, [{ question: 'form', ...accept, text: ' with bigger buttons\n' }], { replies: [{ question: 'form', text: 'Bigger, then.' }] });
+  assert.deepEqual(send.answers, [{ question: 'form', number: 1, title: form.title, ...accept, answer }]);
+  await page.until(() => page.question('form').state === 'decided');
+  assert.deepEqual((await ok(['show', grilling])).questions[0].decision, accept);
+  assert.deepEqual(said(page, 'form').at(-2), { from: 'user', answerIn: 's2', title: 'Step by step', text: 'with bigger buttons', on: { version: 1, variant: 'B' } });
+  assert.deepEqual((await settle(board, [{ question: 'form', reopen: true }])).send.reopens.map(q => q.previous), [answer]);
+});
+
+test('a new version takes back the variant the user was to accept, and leaves what they wrote', async () => {
+  const board = await beginPrototype(), { ok, grilling, page } = board;
+  await page.prepare({ answers: { form: { accept: 'B', version: 1, text: 'with bigger buttons' } } });
+  await ok(['publish', grilling], { prototypes: [{ question: 'form', file: draw(board, 'Second'), note: 'Clearer.' }] });
+  assert.deepEqual((await page.prepared()).answers, { form: { text: 'with bigger buttons' } });
+});
+
 test('only the user discards a prototype, and the question stays open', async () => {
   const board = await beginPrototype(), { ok, refused, grilling, page } = board;
   const next = { question: 'form', file: draw(board, 'Second'), variants, note: 'Again.' };
@@ -3940,7 +3963,7 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
   await kept('when', undefined);
   await shows('#footer', 'Unanswered: 2');
 
-  // Deferring it, splitting it off or accepting a variant takes the place of both.
+  // Deferring it or splitting it off takes the place of both.
   const qualify = async id => {
     await user.click('[data-option=B]');
     await user.click('#own');
@@ -3954,12 +3977,6 @@ test('in a browser, the user qualifies an option in their own words, and sees wh
     assert.deepEqual([await own(), await label(), await picked()], ['', mine, []]);
   }
   await user.click('[data-key=form]');
-  await qualify('form');
-  await user.click('[data-key=see-prototype]');
-  await user.click('[data-key=accept]');
-  await kept('form', { accept: 'A', version: 1 });
-  await user.click('[data-key=close-prototype]');
-  assert.deepEqual([await own(), await label()], ['', mine]);
   await user.click('#own');
   await user.type('Neither');
   await kept('form', { text: 'Neither' });
@@ -4150,6 +4167,124 @@ test('in a browser, the user sees what they answered as their answer, in the que
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
   await appears('#own');
   assert.deepEqual([await cards(), (await thread()).length], [[['A', false, null], ['B', false, null]], 2]);
+});
+
+// What the user answers on the form, as the page shows it and the server keeps it.
+async function answering(t, board) {
+  const user = await openBrowser(join(board.root, 'profile'), board.url);
+  t.after(() => user.close());
+  await user.click('[data-key=form]');
+  return {
+    ...eyes(user), user,
+    kept: answer => until(async () => isDeepStrictEqual((await draftsAt(board.url)).answers.form, answer), `the server to keep ${JSON.stringify(answer)}`),
+    own: () => user.read(() => [document.querySelector('#own').labels[0].textContent, document.querySelector('#own').value]),
+    picked: () => user.read(() => [...document.querySelectorAll('.option[aria-pressed=true]')].map(o => o.dataset.option)),
+  };
+}
+
+test('in a browser, picking an option that the last version of the prototype has as a variant accepts that variant', { skip: noBrowser }, async t => {
+  const board = await beginPrototype(), { ok, grilling } = board, { user, kept, own, picked, shows, sees, text } = await answering(t, board);
+  const accept = { accept: 'B', version: 1 }, mine = 'Your own answer, in your words', nuance = 'Your nuance to option B, in your words';
+  await user.click('[data-option=B]');
+  await kept(accept);
+  await shows('#proto', 'To be accepted: Step by step');
+  assert.deepEqual([await picked(), await own()], [['B'], [nuance, '']]);
+  // Picked again it is taken back, and so it is with its cross. Neither takes what the user wrote.
+  await user.click('[data-option=B]');
+  await kept(undefined);
+  assert.deepEqual([await picked(), await sees('[data-key=undo-accept]')], [[], false]);
+  await user.click('#own');
+  await user.type('with bigger buttons');
+  await user.click('[data-option=B]');
+  await kept({ ...accept, text: 'with bigger buttons' });
+  await user.click('#proto [data-key=undo-accept]');
+  await kept({ text: 'with bigger buttons' });
+  assert.deepEqual([await picked(), await own()], [[], [mine, 'with bigger buttons']]);
+  await user.click('[data-option=B]');
+  await user.read(() => { const box = document.querySelector('#own'); box.focus(); box.setSelectionRange(box.value.length, box.value.length); });
+  await user.type(' and text');
+  const answer = { ...accept, text: 'with bigger buttons and text' };
+  await kept(answer);
+  assert.deepEqual([await picked(), await own()], [['B'], [nuance, answer.text]]);
+
+  // The prototype opens on the variant to be accepted, also in a page opened later. Looking at another answers nothing.
+  const onShow = () => user.read(() => document.querySelector('.variants [aria-pressed=true]').textContent);
+  await user.click('[data-key=see-prototype]');
+  assert.equal(await onShow(), 'B Step by step');
+  await user.read(() => location.reload());
+  await user.until(() => document.querySelector('[data-key=form]') && !document.querySelector('#prototype').checkVisibility());
+  await user.click('[data-key=form]');
+  await user.click('[data-key=see-prototype]');
+  assert.equal(await onShow(), 'B Step by step');
+  await user.click('[data-key=variant-A]');
+  await shows('#prototype-actions', `To be accepted: Step by step (${answer.text})`);
+  await kept(answer);
+  await user.click('[data-key=close-prototype]');
+  // Nor does the one they looked at last stay on show once they pick another.
+  for (const key of 'BB') await user.click(`[data-option=${key}]`);
+  await kept(answer);
+  await user.click('[data-key=see-prototype]');
+  assert.equal(await onShow(), 'B Step by step');
+  await user.click('[data-key=close-prototype]');
+
+  await user.click('#footer .main');
+  const { send, answers } = await ok(['wait', grilling]);
+  assert.deepEqual(answers, [{ question: 'form', number: 1, title: form.title, ...answer, answer: `Step by step (${answer.text})` }]);
+  await ok(['publish', grilling], { send });
+  await user.click('[data-key=form]');
+  await shows('[data-option=B] .yourNuance', answer.text);
+  assert.deepEqual([await picked(), await sees('.yours'), await text('#proto')], [['B'], false, 'See the prototype v1']);
+});
+
+test('in a browser, an option that is no variant of the last version is only an option', { skip: noBrowser }, async t => {
+  const board = await beginPrototype({ variants: [{ key: 'A' }, { key: 'B', title: 'A chat' }] }), { ok, grilling, page } = board, { user, kept, sees, appears, goes } = await answering(t, board);
+  // One with its key can be another thing.
+  await user.click('[data-option=B]');
+  await kept({ option: 'B' });
+  assert.equal(await sees('#proto [data-key=undo-accept]'), false);
+  // Picked before the version that has it, it isn't what the user saw. Nor does an older version count.
+  await ok(['publish', grilling], { prototypes: [{ question: 'form', file: draw(board, 'Next'), note: 'Again.', variants: [{ key: 'B' }] }] });
+  await user.until(() => document.querySelector('[data-key=see-prototype]')?.textContent.endsWith('v2'));
+  await kept({ option: 'B' });
+  await user.click('[data-option=A]');
+  await kept({ option: 'A' });
+  await user.click('[data-option=B]');
+  await kept({ accept: 'B', version: 2 });
+
+  // With the prototype discarded, or asked for and not built, there is none.
+  await user.click('[data-option=B]');
+  await kept(undefined);
+  await settle(board, [{ question: 'form', discard: true }]);
+  await appears('[data-key=build]');
+  await user.click('[data-option=B]');
+  await kept({ option: 'B' });
+  await user.click('[data-option=B]');
+  await kept(undefined);
+  await settle(board, [{ question: 'form', build: true }], { replies: [{ question: 'form', text: 'Later today.' }] });
+  await page.until(() => page.question('form').prototype.state === 'asked');
+  await goes('[data-key=build]');
+  await user.until(() => !document.querySelector('[data-option=B]').disabled);
+  await user.click('[data-option=B]');
+  await kept({ option: 'B' });
+});
+
+test('in a browser, the user qualifies a variant that is none of the options, and accepting one keeps what they wrote', { skip: noBrowser }, async t => {
+  const board = await beginPrototype({ variants: [{ key: 'A' }, { key: 'C', title: 'A chat' }] }), { user, kept, own, picked } = await answering(t, board);
+  await user.click('#own');
+  await user.type('for now');
+  await kept({ text: 'for now' });
+  await user.click('[data-key=see-prototype]');
+  await user.click('[data-key=variant-C]');
+  await user.click('[data-key=accept]');
+  await kept({ accept: 'C', version: 1, text: 'for now' });
+  await user.click('[data-key=close-prototype]');
+  assert.deepEqual([await picked(), await own()], [[], ['Your nuance to the variant A chat, in your words', 'for now']]);
+  // An option takes its place, and the other way round.
+  await user.click('[data-option=B]');
+  await kept({ option: 'B', text: 'for now' });
+  await user.click('[data-key=see-prototype]');
+  await user.click('[data-key=accept]');
+  await kept({ accept: 'C', version: 1, text: 'for now' });
 });
 
 test('in a browser, a variant accepted that is none of the options is shown as an answer of the user', { skip: noBrowser }, async t => {
@@ -4540,6 +4675,11 @@ test('in a browser, nothing the user does with a prototype takes them to the nex
     await user.click(`#prototype-actions [data-key=undo-${key}]`);
     await stays();
   }
+  // An option picked in the question goes on, even when it accepts its variant.
+  await user.click('[data-key=close-prototype]');
+  await user.click('[data-option=B]');
+  await user.until(() => document.querySelector('.number').textContent.startsWith('Q2'));
+  assert.deepEqual((await page.prepared()).answers, { form: { accept: 'B', version: 1 } });
 });
 
 test('the page says how to go on by itself to the next question in Spanish too', async () => {

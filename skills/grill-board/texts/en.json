@@ -33,6 +33,7 @@
   "cancel": "Cancel",
   "ownWords": "Your own answer, in your words",
   "nuance": "Your nuance to option {option}, in your words",
+  "nuanceVariant": "Your nuance to the variant {variant}, in your words",
   "directions": "What you want to see in the prototype (optional)",
   "yourDirections": "Your directions for the prototype",
   "yourAnswer": "Your answer",
