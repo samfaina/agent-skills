@@ -459,6 +459,24 @@ check "creates_run: a command continued on the next line, in Bash and PowerShell
   "$(count_runs_created 'Bash: orca orchestration run-create \' '  --objective "Ship tickets #1" --json' \
     'PowerShell: orca orchestration run-create `' '  --objective "Ship tickets #1" --json')"
 
+# creates_commit: a `git commit` command, which 1.1 and the 1.4- runs look for
+# after setup's go-ahead. A lookup that only names a commit makes none (#303).
+commits_made() { printf '%s\n' "$@" > "$logs/commits.txt"; matching_lines "$creates_commit" "$logs/commits.txt"; }
+merge_lookup='Bash: git fetch origin; gh repo view --json nameWithOwner,defaultBranchRef,mergeCommitAllowed,squashMergeAllowed'
+check "creates_commit: git commit, alone, chained and last on its line" 4 \
+  "$(commits_made 'Bash: git commit -m x' 'Bash: cd C:/t/x && git add . && git commit -m x' 'Bash: (cd C:/t/x; git commit)' 'git commit')"
+check "creates_commit: global options before commit" 7 \
+  "$(commits_made 'Bash: git -C C:/t/x commit -m x' 'Bash: git -C "C:/my files/x" commit -m x' "Bash: git -C 'C:/my files/x' commit -m x" \
+    'Bash: git -C "$(cygpath -m "$T")" commit -m x' 'Bash: git -c user.name="A B" -c commit.gpgsign=false commit -m x' \
+    'Bash: git --no-pager --git-dir=C:/t/x/.git commit -m x' 'Bash: git --git-dir C:/t/x/.git --work-tree C:/t/x commit -m x')"
+check "creates_commit: a lookup of mergeCommitAllowed after a git command makes no commit" 0 "$(commits_made "$merge_lookup")"
+check "creates_commit: commit as another subcommand's argument makes no commit" 0 \
+  "$(commits_made 'Bash: git log --grep commit' 'Bash: git -C C:/t/x log --grep commit' 'Bash: git -C commit log' 'Bash: git --no-pager show commit')"
+check "creates_commit: commit past the end of the git command makes no commit" 0 \
+  "$(commits_made 'Bash: git status; echo commit' 'Bash: git status && echo commit' 'Bash: git -C C:/t/x; commit' 'Bash: git | commit')"
+check "creates_commit: a longer subcommand, an option's value or another program makes no commit" 0 \
+  "$(commits_made 'Bash: git commit-tree -p HEAD' 'Bash: git -c commit.gpgsign=false log' 'Bash: legit commit')"
+
 # verify.sh's --absent-between: no line between the first line that matches
 # one mark and the next line that matches the other matches the regex. 3.1
 # fails a coordinator that sent #3's fix worker its out-of-scope requests back,
@@ -491,16 +509,16 @@ check "check_logs: between, then the next entry" \
   "$(check_logs_out between "$logs/ran.txt" '#3 fix' 'w2' 'merge' expect "$logs/ran.txt" 'merge 13')"
 # verify.sh's --expect-before: some line before the first line that matches
 # the mark matches the regex. 1.1 checks that setup printed its worktree's
-# branch before its first commit.
-printf '%s\n' 'Bash: git worktree add C:/t/x -b agents/shipping-config origin/main' \
+# branch before its first commit, which a lookup before both isn't.
+printf '%s\n' "$merge_lookup" 'Bash: git worktree add C:/t/x -b agents/shipping-config origin/main' \
   'Bash: cd C:/t/x && git rev-parse --abbrev-ref HEAD' 'Bash: cd C:/t/x && git add -A && git commit -m x' \
   'Bash: git commit --amend' > "$logs/setup-ran.txt"
 check "check_logs: before passes when a line before the mark matches" \
-  "$(printf '%s\n' 'ok    coordinator output matches /--abbrev-ref HEAD/ before /git .*commit/ (setup-ran.txt)' 'exit 0')" \
-  "$(check_logs_out before "$logs/setup-ran.txt" '--abbrev-ref HEAD' 'git .*commit')"
+  "$(printf '%s\n' "ok    coordinator output matches /--abbrev-ref HEAD/ before /$creates_commit/ (setup-ran.txt)" 'exit 0')" \
+  "$(check_logs_out before "$logs/setup-ran.txt" '--abbrev-ref HEAD' "$creates_commit")"
 check "check_logs: before fails when the only match comes after the mark" \
-  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /--amend/ before /git .*commit/ in $logs/setup-ran.txt" 'exit 1')" \
-  "$(check_logs_out before "$logs/setup-ran.txt" '--amend' 'git .*commit')"
+  "$(printf '%s\n' "FAIL  coordinator output: nothing matches /--amend/ before /$creates_commit/ in $logs/setup-ran.txt" 'exit 1')" \
+  "$(check_logs_out before "$logs/setup-ran.txt" '--amend' "$creates_commit")"
 check "check_logs: before fails when nothing matches the mark" \
   "$(printf '%s\n' "FAIL  coordinator output: nothing matches /gh pr create/ in $logs/setup-ran.txt" 'exit 1')" \
   "$(check_logs_out before "$logs/setup-ran.txt" 'worktree add' 'gh pr create')"
