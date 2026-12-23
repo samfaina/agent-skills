@@ -45,7 +45,7 @@ In Claude Code, install the plugin. Send each command as its own message: pasted
 In any other harness, install with [skills.sh](https://skills.sh/):
 
 ```
-npx skills add samfaina/agent-skills#v0.14.0
+npx skills add samfaina/agent-skills#v0.15.0
 ```
 
 Use one or the other in a given harness, not both, or every skill shows up twice. Install Matt Pocock's skills the same way in each harness your workers run in, and in each one you run `/grill-board` in. [Harnesses](harnesses#install) has the commands for each harness.
