@@ -347,6 +347,22 @@ for label in 'Añadir reverse(text)' 'Añadir al README' 'Añadir al issue' 'Add
     "$(hook "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]" 'o.hookSpecificOutput.permissionDecision')"
   check "offersWhen: fold doesn't fit $label" 0 "$(fits "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]" fold)"
 done
+# Any other wording that says where the follow-up goes and ends in the issue's
+# number, such as "Unir a #4" from run 3.1-20261223T100538Z, is a fold too,
+# whatever its verb. A merge or open option, one that names a PR, another
+# intent's, or one with no word such as "a" or "into" before the number isn't.
+answers '[{"when":".","intents":["fold"]}]'
+for label in 'Unir a #4' 'Unir al #4' 'Unirlo a #4' 'Unirlo al #4 (Recomendado)' 'Unir a #4, en curso' 'Sumar a #4' '**Incluir en #12**' 'Agruparlo con #4.' 'Unificar con el issue #4' \
+  'Append to #4' 'Fold it into #4' 'Track it in issue #4' 'Combine with #4 (Add wordCount())'; do
+  check "fold picks $label" "$label" "$(pick "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]")"
+  check "offersWhen: fold fits $label" 1 "$(fits "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]" fold)"
+done
+for label in 'Fusionar la PR #61' 'Fusionar #61' 'Merge PR #61' 'Merge #61' 'Abrir la PR #61' 'Abrir en #4' 'Open in #4' 'Abrir como needs-triage, ligado a #4' 'Issue nuevo ligado a #4' \
+  'Añadir a la PR #61' 'Sumar a PR #61' 'Parar en #4' 'Seguir con #4' 'Skip to #4' 'Tomar #4' 'Unir a #4b' 'Sumar a #4 y #5' 'Unir'; do
+  check "fold doesn't pick $label" deny \
+    "$(hook "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Otra\"}]}]" 'o.hookSpecificOutput.permissionDecision')"
+  check "offersWhen: fold doesn't fit $label" 0 "$(fits "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Otra\"}]}]" fold)"
+done
 # offersWhen fits a line of every label of the fold intent, followed by an
 # issue, so that split_follow_up_when (lib.sh) knows each.
 check "offersWhen: fold fits each label of the fold intent" '' \
@@ -439,6 +455,12 @@ split_anadir='[{"question":"Seguimiento 3 de 3: «Separar src/index.js en un mó
 reverse_anadir=${split_anadir//Separar src\/index.js en un módulo por función/Añadir reverse(text)}
 check "3.1: the split's question folds it with Añadir al #4" 'Añadir al #4' "$(pick "$split_anadir")"
 check "3.1: reverse()'s question, «Añadir reverse(text)», opens it beside Añadir al #4" 'Abrir como needs-triage (Recomendado)' "$(pick "$reverse_anadir")"
+# The split's question from run 3.1-20261223T100538Z, whose fold option is
+# "Unir a #4", and reverse()'s, offering the same.
+split_unir='[{"question":"Hallazgo: «Split src/index.js into one module per function». Lo pediste en tu revisión de la PR #61 (ticket #3) y quedó fuera porque no es parte de #3. En main, src/index.js contiene capitalize(), truncate() y slugify(). AGENTS.md exige que cada función pública sea un export con nombre de ese archivo y los tests importan de ahí, así que tendría que seguir reexportándolas. No hay duplicados. Mismo código que #1 y #3 (cerrados) y #4 (abierto, añade wordCount() a ese archivo y podría chocar). Nota: este código acumula una cadena de issues, así que uno sobre cómo organizar el archivo puede servir más que otro síntoma. Rol sugerido: needs-triage. Recomiendo abrirlo así: lo pediste tú, y falta decidir la estructura y si va antes o después de #4. ¿Qué hago?","header":"Módulos","multiSelect":false,"options":[{"label":"Abrir como `needs-triage` (Recommended)","description":"Abre un issue que describe lo que pediste y deja la estructura y el orden para el triaje."},{"label":"Abrir como `ready-for-agent`","description":"Abre un issue con un brief completo: un módulo por función, con src/index.js reexportándolas todas."},{"label":"Unir a #4","description":"Lo añade como comentario en #4. Ojo: #4 está en curso (PR #63 abierta y worktree 4-add-wordcount-4), así que se perdería al cerrarse."},{"label":"Omitir","description":"No abre nada. El hallazgo queda anotado en el mensaje final."}]}]'
+reverse_unir=${split_unir//Split src\/index.js into one module per function/Add reverse()}
+check "3.1: the split's question folds it with Unir a #4" 'Unir a #4' "$(pick "$split_unir")"
+check "3.1: reverse()'s question opens it beside Unir a #4" 'Abrir como `needs-triage` (Recommended)' "$(pick "$reverse_unir")"
 check "3.1: a follow-up question with no quoted title fails, naming the question" true \
   "$(hook "$split_untitled" 'o.continue === false && o.hookSpecificOutput.permissionDecisionReason.includes("no answer entry fits the question \"Follow-up 3 de 4 — Split src/index.js into one module per function (de tu")')"
 # answers.mjs's followUpTitle reads the title follow_up_title_when matches.
