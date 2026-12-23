@@ -3630,7 +3630,6 @@ test("in a browser, the review warns about the ADRs the user hasn't answered, an
   assert.equal(await focused(), 'unapproved');
   // Nor does it when the browser is late to say that the dialog closed, which it does some time after closing it.
   await user.read(() => document.addEventListener('close', e => {
-    if (!e.isTrusted) return;
     e.stopImmediatePropagation();
     setTimeout(() => { e.target.dispatchEvent(new Event('close')); document.body.dataset.late = 'said'; }, 300);
   }, { capture: true, once: true }));
@@ -3655,7 +3654,8 @@ test("in a browser, the review warns about the ADRs the user hasn't answered, an
   assert.equal(await focused(), 'see-them');
   await page.give({ adrs: [discard('third')] });
   await goes('#unwritten');
-  assert.equal(await focused(), 'finish');
+  // The Finish that opened it was replaced as the board changed, so the focus gets there once the browser says that it closed.
+  await user.until(() => document.activeElement.dataset.key === 'finish');
   await ok(['publish', grilling], { send: (await ok(['wait', grilling])).send });
 
   // Once they are answered, Finish finishes at once, with the one on hold said apart and left unwritten.
