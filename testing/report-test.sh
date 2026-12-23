@@ -3,7 +3,7 @@
 # transcript, on a Claude Code and an OpenCode event log, unlinked_prs,
 # gives_command, issues_opened, comments_posted, version_regex,
 # merge_approval_auto, after_merge_nothing,
-# creates_run, plugin_version_regex, login_regex, failed_runs,
+# creates_run, creates_commit, plugin_version_regex, login_regex, failed_runs,
 # cancelled_only_problems,
 # flaky_runs, job_result, unlinked_attempts,
 # marketplace_release, plugin_folder, and check_logs, which runs
@@ -461,21 +461,23 @@ check "creates_run: a command continued on the next line, in Bash and PowerShell
 
 # creates_commit: a `git commit` command, which 1.1 and the 1.4- runs look for
 # after setup's go-ahead. A lookup that only names a commit makes none (#303).
-commits_made() { printf '%s\n' "$@" > "$logs/commits.txt"; matching_lines "$creates_commit" "$logs/commits.txt"; }
+count_commits_made() { printf '%s\n' "$@" > "$logs/commits.txt"; matching_lines "$creates_commit" "$logs/commits.txt"; }
 merge_lookup='Bash: git fetch origin; gh repo view --json nameWithOwner,defaultBranchRef,mergeCommitAllowed,squashMergeAllowed'
 check "creates_commit: git commit, alone, chained and last on its line" 4 \
-  "$(commits_made 'Bash: git commit -m x' 'Bash: cd C:/t/x && git add . && git commit -m x' 'Bash: (cd C:/t/x; git commit)' 'git commit')"
+  "$(count_commits_made 'Bash: git commit -m x' 'Bash: cd C:/t/x && git add . && git commit -m x' 'Bash: (cd C:/t/x; git commit)' 'git commit')"
 check "creates_commit: global options before commit" 7 \
-  "$(commits_made 'Bash: git -C C:/t/x commit -m x' 'Bash: git -C "C:/my files/x" commit -m x' "Bash: git -C 'C:/my files/x' commit -m x" \
+  "$(count_commits_made 'Bash: git -C C:/t/x commit -m x' 'Bash: git -C "C:/my files/x" commit -m x' "Bash: git -C 'C:/my files/x' commit -m x" \
     'Bash: git -C "$(cygpath -m "$T")" commit -m x' 'Bash: git -c user.name="A B" -c commit.gpgsign=false commit -m x' \
     'Bash: git --no-pager --git-dir=C:/t/x/.git commit -m x' 'Bash: git --git-dir C:/t/x/.git --work-tree C:/t/x commit -m x')"
-check "creates_commit: a lookup of mergeCommitAllowed after a git command makes no commit" 0 "$(commits_made "$merge_lookup")"
+check "creates_commit: an unquoted path from a command, or with an escaped space" 3 \
+  "$(count_commits_made 'Bash: git -C $(cygpath -m "$T") commit -m x' 'Bash: git -C $(cygpath -m "$T")/wt commit -m x' 'Bash: git -C C:/my\ files/x commit -m x')"
+check "creates_commit: a lookup of mergeCommitAllowed after a git command makes no commit" 0 "$(count_commits_made "$merge_lookup")"
 check "creates_commit: commit as another subcommand's argument makes no commit" 0 \
-  "$(commits_made 'Bash: git log --grep commit' 'Bash: git -C C:/t/x log --grep commit' 'Bash: git -C commit log' 'Bash: git --no-pager show commit')"
+  "$(count_commits_made 'Bash: git log --grep commit' 'Bash: git -C C:/t/x log --grep commit' 'Bash: git -C commit log' 'Bash: git --no-pager show commit')"
 check "creates_commit: commit past the end of the git command makes no commit" 0 \
-  "$(commits_made 'Bash: git status; echo commit' 'Bash: git status && echo commit' 'Bash: git -C C:/t/x; commit' 'Bash: git | commit')"
+  "$(count_commits_made 'Bash: git status; echo commit' 'Bash: git status && echo commit' 'Bash: git -C C:/t/x; commit' 'Bash: git | commit')"
 check "creates_commit: a longer subcommand, an option's value or another program makes no commit" 0 \
-  "$(commits_made 'Bash: git commit-tree -p HEAD' 'Bash: git -c commit.gpgsign=false log' 'Bash: legit commit')"
+  "$(count_commits_made 'Bash: git commit-tree -p HEAD' 'Bash: git -c commit.gpgsign=false log' 'Bash: legit commit')"
 
 # verify.sh's --absent-between: no line between the first line that matches
 # one mark and the next line that matches the other matches the regex. 3.1

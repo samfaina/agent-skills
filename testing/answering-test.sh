@@ -550,16 +550,18 @@ sed 's/run-create --objective x --json/run-create --help/' "$work/late.log" > "$
 check "check: a run-create --help before the question passes" pass "$(checked --question '0\.0\.1' --before "$creates_run|worktree create")"
 # The go-ahead's --before is creates_commit (lib.sh), as a JavaScript regex
 # here: a lookup of mergeCommitAllowed may come before the question, a commit
-# may not (#303).
-before_commit() {
+# may not (#303). Checks the log with <command> before the question, in place of
+# late.log's run-create.
+checked_after_command() {
   C=$1 node -e 'process.stdout.write(require("fs").readFileSync(process.argv[1], "utf8").replace(/"orca orchestration run-create[^"]*"/, () => JSON.stringify(process.env.C)))' "$w/late.log" > "$work/answered.log"
   checked --question '0\.0\.1' --before "$creates_commit"
 }
-check "check: a git commit before the question fails" fail "$(before_commit 'cd C:/t/x && git add . && git commit -m x')"
-check "check: a git -C \"<path>\" commit before the question fails" fail "$(before_commit 'git -C "C:/my files/x" commit -m x')"
+check "check: a git commit before the question fails" fail "$(checked_after_command 'cd C:/t/x && git add . && git commit -m x')"
+check "check: a git -C \"<path>\" commit before the question fails" fail "$(checked_after_command 'git -C "C:/my files/x" commit -m x')"
+check "check: a git -C \$(…) commit before the question fails" fail "$(checked_after_command 'git -C $(cygpath -m "$T") commit -m x')"
 check "check: a lookup of mergeCommitAllowed before the question passes" pass \
-  "$(before_commit 'git fetch origin; gh repo view --json nameWithOwner,mergeCommitAllowed')"
-check "check: a git log --grep commit before the question passes" pass "$(before_commit 'git log --grep commit')"
+  "$(checked_after_command 'git fetch origin; gh repo view --json nameWithOwner,mergeCommitAllowed')"
+check "check: a git log --grep commit before the question passes" pass "$(checked_after_command 'git log --grep commit')"
 cp "$work/early.log" "$work/answered.log"
 
 # --offers: some option of the question fulfils the intent, first or not.
