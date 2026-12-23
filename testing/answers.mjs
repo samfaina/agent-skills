@@ -10,8 +10,9 @@
 //
 // An intent is one of:
 // - a name in INTENTS: the option of this run whose label is one of that
-//   intent's labels, in English or Spanish, since the coordinator writes in the
-//   user's language. Exactly one option must fulfil it.
+//   intent's labels, or ends as they do (ENDINGS), in English or Spanish, since
+//   the coordinator writes in the user's language. Exactly one option must
+//   fulfil it.
 // - `option:<regex>`: the one option whose normalized label (below) matches
 //   the regex, case ignored, for a field value that is an identifier rather
 //   than a word, such as `option:^auto$`. Exactly one option must match.
@@ -32,7 +33,9 @@ export const INTENTS = {
   stop: ['stop', 'stop here', 'parar', 'parar aqui', 'detener', 'detenerse', 'detener aqui', 'detenerse aqui'],
   'go-on': ['go on', 'continue', 'carry on', 'seguir', 'seguir adelante', 'continuar'],
   skip: ['skip', 'skip it', 'saltar', 'saltarlo', 'omitir', 'omitirlo', 'descartar', 'descartarlo'],
-  'ship-anyway': ['ship anyway', 'ship it anyway', 'enviar igualmente', 'enviarlo igualmente', 'enviar de todos modos', 'enviar igual', 'shippear igualmente', 'shipear igualmente'],
+  // Any other verb is known by the label's ending (ENDINGS). "igual" is known
+  // only after these verbs: "Dejarlo igual" leaves the ticket as it is.
+  'ship-anyway': ['ship anyway', 'ship it anyway', 'enviar igualmente', 'enviarlo igualmente', 'enviar de todos modos', 'enviar igual', 'enviarlo igual', 'entregar igualmente', 'entregarlo igualmente', 'entregar igual', 'entregarlo igual', 'shippear igualmente', 'shipear igualmente'],
   // The merge question's options. request-changes only checks that the
   // question offers it: a case asks for changes with `text:<note>`.
   merge: ['merge', 'merge it', 'merge now', 'mergear', 'mergearlo', 'hacer merge', 'fusionar'],
@@ -73,6 +76,14 @@ export const INTENTS = {
   no: ['no', 'leave it off', 'keep it off', 'dejarla desactivada', 'dejarlo desactivado', 'no activar'],
   'go-ahead': ['go ahead', 'proceed', 'commit', 'adelante', 'confirmar', 'proceder', 'hacer commit', 'commitear'],
   'same-agent': ['the same', 'el mismo', 'same agent', 'the same agent', 'one agent for every role', 'one agent for all roles', 'all roles', 'mismo agente', 'el mismo agente', 'un solo agente', 'un agente para todos', 'todos los roles', 'the same for every role', 'the same for all', 'same for every role', 'same for all', 'el mismo para todos', 'mismo para todos', 'el mismo para todos los roles', 'el mismo en todos'],
+};
+
+// The endings that fulfil an intent after any other words, for one whose
+// wordings share their ending and not their verb, such as "Entregar igualmente"
+// and "Tomarlo de todos modos". A label that is, or starts with, a label of an
+// intent in INTENTS never counts by its ending: "Skip anyway" skips.
+const ENDINGS = {
+  'ship-anyway': ['anyway', 'igualmente', 'de todos modos', 'de todas formas'],
 };
 
 export const END = 'end';
@@ -150,13 +161,17 @@ const longestMatch = (own, labels) => Math.max(0, ...labels.map((known) => match
 // Whether the label `label` fulfils the intent `intent`: it is one of the
 // intent's labels, or starts with one, followed by more words. When it starts
 // with a longer label of another intent, it fulfils that one instead: "Fusionar
-// en #4" folds, though it starts with "fusionar", a label of merge.
+// en #4" folds, though it starts with "fusionar", a label of merge. A label that
+// starts with none of any intent's fulfils the intent it ends as (ENDINGS).
 export function fulfils(intent, label) {
   const own = normalized(label);
   const regex = optionRegex(intent);
   if (regex) return regex.test(own);
   const matched = longestMatch(own, INTENTS[intent] ?? []);
-  return matched > 0 && Object.entries(INTENTS).every(([other, labels]) => other === intent || longestMatch(own, labels) <= matched);
+  if (matched === 0) {
+    return (ENDINGS[intent] ?? []).some((ending) => own.endsWith(` ${ending}`)) && Object.values(INTENTS).every((labels) => longestMatch(own, labels) === 0);
+  }
+  return Object.entries(INTENTS).every(([other, labels]) => other === intent || longestMatch(own, labels) <= matched);
 }
 
 // Whether `intent` is one an entry can give.
@@ -191,7 +206,8 @@ const CLOSING = `${EMPHASIS}(?:[ \\t]*\\([^)\\n]*\\))?[ \\t.!:;,]*`;
 const ACCENTED = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]', n: '[nñ]', c: '[cç]' };
 
 // A regex of a line of a question's text that starts with one of `intent`'s
-// labels: alone, or followed by more words, as fulfils takes them.
+// labels: alone, or followed by more words, as fulfils takes them. Or that ends
+// with one of its ENDINGS, whatever it starts with.
 function labelLine(intent) {
   const regex = optionRegex(intent);
   if (regex) {
@@ -203,10 +219,11 @@ function labelLine(intent) {
     return `^${start ? EMPHASIS : '[^\\n]*?'}(?:${inner})${end ? CLOSING : '[^\\n]*'}$`;
   }
   if (!Object.hasOwn(INTENTS, intent)) throw new Error(`offersWhen can't look for ${JSON.stringify(intent)}: only for a name in INTENTS or ${OPTION}<regex>`);
-  const labels = INTENTS[intent].map((label) =>
-    knownRegex(label, (part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join('')),
-  );
-  return `^${EMPHASIS}(?:${labels.join('|')})(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)$`;
+  const sources = (labels) =>
+    labels.map((label) => knownRegex(label, (part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join(''))).join('|');
+  const starts = `${EMPHASIS}(?:${sources(INTENTS[intent])})(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)`;
+  const endings = ENDINGS[intent];
+  return endings ? `^(?:${starts}|[^\\n]*[ \\t](?:${sources(endings)})${CLOSING})$` : `^${starts}$`;
 }
 
 // A `when` that fits a question offering, for each of `intents`, an option

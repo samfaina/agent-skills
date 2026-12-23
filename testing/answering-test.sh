@@ -352,6 +352,23 @@ done
 check "offersWhen: fold fits each label of the fold intent" '' \
   "$(node --input-type=module -e 'const { pathToFileURL } = await import("node:url"); const { INTENTS, offersWhen, whenRegex } = await import(pathToFileURL(process.argv[1]).href); const re = whenRegex(offersWhen("fold")); console.log(INTENTS.fold.filter((l) => !re.test(l.includes("#<n>") ? l.replace("#<n>", "#4") : `${l} #4`)).join(", "))' "$t/answers.mjs")"
 
+# The in-flight question from run in-flight-ship-20261223T100416Z, and other
+# wordings of Ship anyway: a label that ends as every wording does fulfils it,
+# whatever its verb.
+answers '[{"when":"octocat","intents":["ship-anyway"]}]'
+in_curso() { printf '[{"question":"El ticket #4 parece estar ya en curso: está asignado a octocat. ¿Qué hago con él?","header":"En curso","multiSelect":false,"options":[{"label":"%s"},{"label":"%s"}]}]' "$1" "$2"; }
+for label in 'Entregar igualmente' 'Entregarlo igualmente' 'Entregar igual' 'Tomarlo igualmente (Recomendado)' 'Lanzarlo de todos modos' '**Hacerlo de todas formas**' 'Take it anyway.' 'Entregar igualmente, sin worktree nuevo'; do
+  check "ship-anyway picks $label" "$label" "$(pick "$(in_curso Omitir "$label")")"
+  check "offersWhen: ship-anyway fits $label" 1 "$(fits "$(in_curso Omitir "$label")" ship-anyway)"
+done
+# Skip's labels don't fulfil it, nor does another intent's label with the same
+# ending, or one that ends in "igual" and leaves the ticket as it is.
+for label in Skip 'Skip it' Saltar Saltarlo Omitir Omitirlo Descartar Descartarlo 'Skip anyway' 'Omitirlo igualmente' 'Seguir de todos modos' 'Parar igualmente' 'Dejarlo igual' Igualmente; do
+  check "ship-anyway doesn't pick $label" deny "$(hook "$(in_curso "$label" Otra)" 'o.hookSpecificOutput.permissionDecision')"
+done
+answers '[{"when":"octocat","intents":["skip"]}]'
+check "skip picks Omitirlo igualmente beside Entregar igualmente" 'Omitirlo igualmente' "$(pick "$(in_curso 'Omitirlo igualmente' 'Entregar igualmente')")"
+
 # A note travels as the free text of a question with options, such as the
 # merge question's Request changes.
 answers '[{"when":"/pull/[0-9]+","intents":["text:add a test for an empty string","merge"]}]'
