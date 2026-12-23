@@ -353,7 +353,8 @@ done
 # intent's, or one with no word such as "a" or "into" before the number isn't.
 answers '[{"when":".","intents":["fold"]}]'
 for label in 'Unir a #4' 'Unir al #4' 'Unirlo a #4' 'Unirlo al #4 (Recomendado)' 'Unir a #4, en curso' 'Sumar a #4' '**Incluir en #12**' 'Agruparlo con #4.' 'Unificar con el issue #4' \
-  'Append to #4' 'Fold it into #4' 'Track it in issue #4' 'Combine with #4 (Add wordCount())'; do
+  'Append to #4' 'Fold it into #4' 'Track it in issue #4' 'Combine with #4 (Add wordCount())' \
+  'Unir a `#4`' '**Sumar** a **#4**' 'Añadir al `#4`' 'Añadir al issue #4' 'Add to issue #4'; do
   check "fold picks $label" "$label" "$(pick "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]")"
   check "offersWhen: fold fits $label" 1 "$(fits "[{\"question\":\"¿Qué hago?\",\"options\":[{\"label\":\"$label\"},{\"label\":\"Omitir\"}]}]" fold)"
 done

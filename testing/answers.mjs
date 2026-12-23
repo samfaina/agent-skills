@@ -27,6 +27,10 @@
 // The triage roles the loop can open a follow-up as, by their own names, which
 // are also their labels in the sandbox.
 const OPEN_ROLES = ['needs-triage', 'ready-for-agent', 'ready-for-human'];
+// The verbs that open a follow-up when the role's name follows them directly.
+const OPEN_VERBS = ['open', 'open it', 'abrir', 'abrirlo'];
+// An issue's number in a normalized label, as a regex, such as #4 or issue #4.
+const ISSUE_NUMBER = '(?:(?:issue|ticket) )?#[0-9]+';
 
 // The labels that fulfil each intent, compared by normalized (below). SHAPES
 // adds to them.
@@ -57,13 +61,13 @@ export const INTENTS = {
   // labels.
   open: ['open as', 'open it as', 'open with', 'open it with', 'open labelled', 'open labeled', 'open without a label', 'open it without a label', 'open without label',
     'abrir como', 'abrirlo como', 'abrir con', 'abrirlo con', 'abrir sin etiqueta', 'abrirlo sin etiqueta', 'crear como', 'crearlo como', 'crear con', 'crearlo con', 'crear sin etiqueta', 'crearlo sin etiqueta',
-    ...['open', 'open it', 'abrir', 'abrirlo'].flatMap((verb) => OPEN_ROLES.flatMap((role) => [`${verb} ${role}`, `${verb}: ${role}`]))],
+    ...OPEN_VERBS.flatMap((verb) => OPEN_ROLES.flatMap((role) => [`${verb} ${role}`, `${verb}: ${role}`]))],
   // Folding a follow-up into an open match: a label that starts
   // with one of these, followed by the issue, such as "Fold into #4" or
   // "Comentario en #4", as a fold is a comment on the issue. One that adds to
   // the issue names its number (ISSUE), as in "Añadir al #4": a title that
   // starts with Añadir, such as «Añadir reverse(text)», isn't a fold. These can
-  // be followed by more words. Any other verb is known by the label's shape
+  // be followed by more words, as in "Unir a #4, en curso". Any other verb is known by the label's shape
   // (SHAPES).
   fold: ['fold into', 'comment on', 'fusionar en', 'incorporar a', 'integrar en', 'comentario en', 'comentar en',
     'add to #<n>', 'add it to #<n>', 'anadir a #<n>', 'anadir al #<n>', 'anadirlo a #<n>', 'anadirlo al #<n>', 'agregar a #<n>', 'agregar al #<n>',
@@ -84,7 +88,9 @@ export const INTENTS = {
 };
 
 // The shape of a whole label that fulfils an intent whatever its verb, as a
-// regex, for one whose wordings share the rest and not the verb. A label that
+// regex, for one whose wordings share the rest and not the verb. It matches a
+// normalized label, and labelLine matches a line as written with it, so its
+// letters allow for accents, and each space in it is a space between words. A label that
 // is, or starts with, a label of an intent in INTENTS never counts by its
 // shape: "Skip anyway" skips, and "Parar en #4" stops.
 const SHAPES = {
@@ -94,8 +100,9 @@ const SHAPES = {
   // A verb, where the follow-up goes, and the issue's number, such as "Sumar a
   // #4" or "Track it in issue #4". Without a word such as "a" before the number
   // it isn't one, nor when it names a PR, as in "Fusionar la PR #61", or when
-  // the verb opens.
-  fold: '(?!(?:open|abrir|abrirlo) )[a-zà-ÿ]+(?: it)? (?:a|al|en|con|to|into|in|on|with) (?:(?:el |the )?(?:issue|ticket) )?#[0-9]+',
+  // the verb is one of OPEN_VERBS. Any other word counts as the verb, so
+  // "Esperar a #4" would fold too.
+  fold: `(?!(?:${OPEN_VERBS.join('|')}) )[a-zà-ÿ]+(?: it)? (?:a|al|en|con|to|into|in|on|with) (?:el |the )?${ISSUE_NUMBER}`,
 };
 
 export const END = 'end';
@@ -161,8 +168,8 @@ export const followUpTitle = (question) => /^(?:(?![.?!][ \t])[^«"“])*[«"“
 const ISSUE = '#<n>';
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 // A regex of the known label `known`: each part around its ISSUE as `source`
-// makes it, and the ISSUE as any issue number.
-const knownRegex = (known, source) => known.split(ISSUE).map(source).join('#[0-9]+');
+// makes it, and the ISSUE as any issue number (ISSUE_NUMBER).
+const knownRegex = (known, source) => known.split(ISSUE).map(source).join(ISSUE_NUMBER);
 
 // The length of the start of the normalized label `own` that the known label
 // `known` is, followed by nothing or more words, or 0. The ISSUE in a known
@@ -218,6 +225,8 @@ export function entryProblems(entries) {
 // after it a note in parentheses and closing punctuation.
 const EMPHASIS = '[*_`]*';
 const CLOSING = `${EMPHASIS}(?:[ \\t]*${NOTE})?[ \\t.!:;,]*`;
+// What a space of a normalized label can be on its line.
+const SPACE = `${EMPHASIS}[ \\t]+${EMPHASIS}`;
 // The letters a known label, which normalized strips of accents, stands for.
 const ACCENTED = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]', n: '[nñ]', c: '[cç]' };
 
@@ -235,11 +244,12 @@ function labelLine(intent) {
     return `^${start ? EMPHASIS : '[^\\n]*?'}(?:${inner})${end ? CLOSING : '[^\\n]*'}$`;
   }
   if (!Object.hasOwn(INTENTS, intent)) throw new Error(`offersWhen can't look for ${JSON.stringify(intent)}: only for a name in INTENTS or ${OPTION}<regex>`);
-  const anyOf = (labels) =>
-    `(?:${labels.map((label) => knownRegex(label, (part) => [...part].map((c) => ACCENTED[c] ?? (c === ' ' ? '[ \\t]+' : escaped(c))).join(''))).join('|')})`;
+  const onLine = (source) => source.replaceAll(' ', SPACE);
+  const accented = (part) => [...part].map((c) => ACCENTED[c] ?? escaped(c)).join('');
+  const anyOf = (labels) => `(?:${labels.map((label) => onLine(knownRegex(label, accented))).join('|')})`;
   const labelled = `${anyOf(INTENTS[intent])}(?:${CLOSING}|${EMPHASIS}[ \\t,:–—-][^\\n]*)`;
   if (!Object.hasOwn(SHAPES, intent)) return `^${EMPHASIS}${labelled}$`;
-  const shaped = `(?!${anyOf(Object.values(INTENTS).flat())}(?:$|[*_\`\\s,:–—-]))${SHAPES[intent].replaceAll(' ', '[ \\t]+')}${CLOSING}`;
+  const shaped = `(?!${anyOf(Object.values(INTENTS).flat())}(?:$|[*_\`\\s,:–—-]))${onLine(SHAPES[intent])}${CLOSING}`;
   return `^${EMPHASIS}(?:${labelled}|${shaped})$`;
 }
 
