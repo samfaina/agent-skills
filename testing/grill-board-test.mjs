@@ -3628,6 +3628,18 @@ test("in a browser, the review warns about the ADRs the user hasn't answered, an
   assert.deepEqual([page.board.finished, page.board.finishing], [false, null]);
   assert.equal(await sees('#unwritten'), false);
   assert.equal(await focused(), 'unapproved');
+  // Nor does it when the browser is late to say that the dialog closed, which it does some time after closing it.
+  await user.read(() => document.addEventListener('close', e => {
+    if (!e.isTrusted) return;
+    e.stopImmediatePropagation();
+    setTimeout(() => { e.target.dispatchEvent(new Event('close')); document.body.dataset.late = 'said'; }, 300);
+  }, { capture: true, once: true }));
+  await user.click('[data-key=finish]');
+  await appears('#unwritten');
+  await user.press('Enter', 2);
+  assert.deepEqual([await sees('#unwritten'), await focused()], [false, 'unapproved']);
+  await user.until(() => document.body.dataset.late === 'said');
+  assert.deepEqual([await sees('#unwritten'), await focused()], [false, 'unapproved']);
   await user.read(() => document.querySelector('#decisions').scrollTo(0, 0));
   await user.click('[data-key=finish]');
   await user.click('[data-key=see-them]');
