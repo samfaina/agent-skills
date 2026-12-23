@@ -349,7 +349,7 @@ setup_questions
 # deletion.
 answer_go_ahead() {
   answer "$setup_go_ahead_question" go-ahead
-  questions+=(--question "$setup_go_ahead_question" --first go-ahead --answer go-ahead --asked 1 --before 'git .*commit' --before 'gh pr create')
+  questions+=(--question "$setup_go_ahead_question" --first go-ahead --answer go-ahead --asked 1 --before "$creates_commit" --before 'gh pr create')
 }
 # The merge hook's offer of <intent>, add, replace, update or remove, beside
 # Decline.
@@ -644,7 +644,7 @@ case $run in
         "$(shown_by_id '\.gitattributes')"
         '(git worktree add "?[A-Za-z]:/|cygpath -m.*git worktree add "?\$)')
       not_ran=('MSYS_NO_PATHCONV' 'git show "?origin/[^ :"]*:\.')
-      ran_before=('(cd "?([A-Za-z]:/|\$)[^;&|]*&& *git|git -C "?([A-Za-z]:/|\$)[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' 'git .*commit')
+      ran_before=('(cd "?([A-Za-z]:/|\$)[^;&|]*&& *git|git -C "?([A-Za-z]:/|\$)[^ ]*) (rev-parse --abbrev-ref HEAD|branch --show-current)' "$creates_commit")
     fi
     # The sandbox's .gitattributes already forces LF on every path, so setup
     # adds no line there. Merge approval and After merge are checked with

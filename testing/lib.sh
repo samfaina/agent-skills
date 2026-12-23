@@ -235,6 +235,16 @@ matching_lines() {
 # lookup such as `run-create --help` creates none.
 creates_run='run-create[^;&|]*(--objective| [\\`]$)'
 
+# Matches a `git commit` command: git, its global options, such as -C <path> or
+# -c <key=value>, quoted or not, then commit as the subcommand, never past a ;,
+# & or | outside quotes or $(…). A lookup of mergeCommitAllowed after a git
+# command, or `git log --grep commit`, makes none. grep and JavaScript
+# (answered.mjs) both read it, without case.
+# git_option_value is an option's value: quoted, a $(…), or plain, with any
+# space in it escaped.
+git_option_value=$'("[^"]*"|\'[^\']*\'|\\$\\([^)]*\\)|\\\\ |[^ "\';&|(])+'
+creates_commit="(^|[^a-z0-9_.-])git( +(-c|--git-dir|--work-tree) +$git_option_value| +(-p|--[a-z-]+(=$git_option_value)?))* +commit([^a-z0-9_.=/-]|\$)"
+
 # Checks the coordinator's output for verify.sh's --expect, --absent, --once
 # and --absent-between, given as <kind> <file> <regex> entries, or `between
 # <file> <from> <regex> <to>`, one after another, in the order they were
